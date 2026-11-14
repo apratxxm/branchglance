@@ -3258,27 +3258,6 @@ class ClaudeLimitsProvider(ClaudeDesktopProvider):
         self._auth_status = auth_status
         self._auth_clock = monotonic or time.monotonic
 
-    def _current_cli_org(self, cwd: Path) -> str | None:
-        with ClaudeLimitsProvider._auth_cache_lock:
-            now = self._auth_clock()
-            cached = ClaudeLimitsProvider._auth_cache
-            if cached is not None and 0 <= now - cached[0] < 300:
-                return cached[1]
-            try:
-                if self._auth_status is None:
-                    # Local import avoids the providers / limit_reset import cycle.
-                    from .limit_reset import _claude_auth_status
-                    auth = _claude_auth_status(cwd)
-                else:
-                    auth = self._auth_status(cwd)
-                org = auth.get("orgId") if isinstance(auth, dict) and auth.get("ok") is True else None
-                if not isinstance(org, str) or not org.strip():
-                    org = None
-            except Exception:
-                org = None
-            ClaudeLimitsProvider._auth_cache = (self._auth_clock(), org)
-            return org
-
     def _newest_live(self, info: dict[str, Any], now: float | None = None,
                      *, watermarks: bool = False, identity_generation: object = None) -> dict[str, Any]:
         """Retain each window's identity, high-water usage and its observation time."""
