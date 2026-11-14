@@ -51,7 +51,6 @@ _CURRENT: "LedgerService | None" = None
 _MANAGER_LOCK = threading.RLock()
 _RESTART_PENDING = False
 PURGE_WAIT_SECONDS = 10.0  # how long POST /api/ledger/purge waits for its ticket before answering 202
-PURGE_OUTCOMES = ("done", "failed", "cancelled")
 
 
 def current() -> "LedgerService | None":

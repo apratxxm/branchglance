@@ -96,7 +96,3 @@ def current_host() -> HostInfo:
         elevated = False
     return HostInfo(True, build, platform.machine().casefold() in ("amd64", "x86_64"), release,
                     tuple(webview), elevated)
-
-
-def is_windows_reparse(path: Path) -> bool:
-    return bool(path.lstat().st_file_attributes & 0x400)

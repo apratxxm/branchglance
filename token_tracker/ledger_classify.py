@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 CLASSIFICATION_VERSION = 1
-KINDS = ("build", "review", "check", "research", "chore", "design", "explore", "lead", "other")
 DEFAULT_KIND_REGISTRY = {
     "build": "Implementation and creation",
     "review": "Review and audit",
@@ -31,7 +30,6 @@ DEFAULT_KIND_REGISTRY = {
     "design": "Design work",
     "explore": "Exploration",
 }
-TAG_KINDS = frozenset(DEFAULT_KIND_REGISTRY)
 _KIND_WORD = re.compile(r"[a-z]{1,32}")
 _TAG_LINE = re.compile(r"kind: ([a-z]{1,32})")
 _REVIEW_TITLE = re.compile(r"\breview\b")
