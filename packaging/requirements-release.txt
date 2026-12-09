@@ -20,12 +20,12 @@
 # Verification: a clean Python 3.12 venv with `pip install --no-deps -r` on this file, then
 # `pip check`, then the test suite and packaging/build.py. Hashes are not used yet.
 altgraph==0.17.5
-bottle==0.13.4
+bottle==0.13.5
 cffi==2.1.1
 clr_loader==0.3.1
 colorama==0.4.6
 iniconfig==2.3.1
-packaging==26.3
+packaging==26.4
 pefile==2024.8.26
 pillow==13.0.0
 pluggy==1.7.0
