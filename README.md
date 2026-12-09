@@ -42,14 +42,12 @@
 
 ## Features
 
-Items marked **(0.2.0)** are in the development version.
-
 - **One tree for every agent.** Codex and Claude Code chats with their subagents; Codex jobs started from a Claude chat nest under it. A status or parent link appears only when there is evidence for it.
-- **Status at a glance.** The dot beside each name shows its state. Subagents show their timer in the dot's colour with what they are doing underneath, so long names fit **(0.2.0)**.
+- **Status at a glance.** The dot beside each name shows its state. Subagents show their timer in the dot's colour with what they are doing underneath, so long names fit.
 - **Needs-you count.** Waiting chats are marked and counted; click the count to jump to the next one, or click a waiting subagent's timer to open its question.
-- **Usage limits.** 5-hour and weekly limits for both providers, with reset countdowns. Optional live Claude usage (off by default) refreshes about every 180 seconds **(0.2.0)**.
+- **Usage limits.** 5-hour and weekly limits for both providers, with reset countdowns. Optional live Claude usage (off by default) refreshes about every 180 seconds.
 - **Insights.** Compare tokens, estimated cost, models and quota peaks. Models without a known price are listed, never guessed.
-- **Reset actions (off by default).** A greeting keeps Claude's 5-hour window rolling **(0.2.0)**; a one-time `continue` can be queued for chats you pick.
+- **Reset actions (off by default).** A greeting keeps Claude's 5-hour window rolling; a one-time `continue` can be queued for chats you pick.
 - **Out of the way.** The widget collapses to a thin strip (into the notch on macOS) and expands on hover.
 
 ## How it works
@@ -66,7 +64,7 @@ Branchglance currently works with Claude Code and Codex. Support for more agent 
 
 | Platform | Install method | Native testing | Known limits |
 |---|---|---|---|
-| Windows | Alpha installer, or source | Recorded in each release record | v0.1.0 is unsigned; SmartScreen may warn |
+| Windows | Alpha installer, or source | Recorded in each release record | Current releases are unsigned; SmartScreen may warn |
 | macOS | Source build | Not natively verified | No downloadable installer; live usage needs a credentials file |
 
 Full requirements, signing status and verification steps are in the [install guide](docs/INSTALL.md).

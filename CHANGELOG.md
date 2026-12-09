@@ -4,7 +4,9 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-Planned as 0.2.0.
+## [0.2.0] - 2026-12-10
+
+Second public alpha.
 
 ### Added
 
@@ -37,6 +39,11 @@ Planned as 0.2.0.
 - The per-parent "+N more" pager is gone: every child row shows in forest order, and the tree list scrolls within the window's maximum height.
 - A stopped Codex run stays in the tree for 15 minutes after it stops, unless a row under it is still shown.
 - Stopped child agents under a running parent are hidden unless a row under them is still shown.
+- Running parent rows show their timer in the status column, like subagents.
+- Timers and reset countdowns share one format that does not tick every second: `<1m`, `4m`, `1h 04m`, `2d 3h`.
+- When the weekly limit is used up, the 5-hour meter reads "blocked" and counts down to the weekly reset.
+- A parent's yellow title opens the question of the subagent waiting under it.
+- The toolbar counts active chats and active subagents separately, and the pin and recenter icons are redrawn.
 
 ### Fixed
 
@@ -118,5 +125,6 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/apratxxm/branchglance/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/apratxxm/branchglance/releases/tag/v0.1.0
