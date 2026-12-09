@@ -35,4 +35,4 @@ Out of scope: vulnerabilities in Codex, Claude Code, Windows or macOS. Report th
 
 Full detail: [Privacy](docs/PRIVACY.md).
 
-Local builds and v0.1.0 are unsigned. Signing depends on release configuration; check each release for its signing status. See the [signing policy](docs/CODE_SIGNING_POLICY.md).
+Local builds, v0.1.0 and v0.2.0 are unsigned. Signing depends on release configuration; check each release for its signing status. See the [signing policy](docs/CODE_SIGNING_POLICY.md).

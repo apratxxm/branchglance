@@ -44,7 +44,7 @@ const claudeParent={id:"op",key:"Claude:op",parentKey:null,title:"Branchglance l
   assert.equal(T.runInfo(child).seconds,120);
   const markup=T.runwayTelemetryHTML(child,true);
   assert.match(markup,/runway-status-dot[^>]*aria-label="Stopped"/);
-  assert.match(markup,/runway-refined-status t-mute"[^>]*><span class="runway-status-timer" title="Stopped"><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m 00s/,'a retained child shows its stopped duration where the status word was');
+  assert.match(markup,/runway-refined-status t-mute"[^>]*><span class="runway-status-timer" title="Stopped"><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m/,'a retained child shows its stopped duration where the status word was');
   for(const slot of ['status','elapsed','path-column','tokens'])assert.ok(markup.includes('data-runway-slot="'+slot+'"'),slot);
   assert.ok(!markup.includes('data-runway-slot="timing"'),'the child name takes the timing column');
 }
@@ -293,7 +293,7 @@ for(const previouslySeen of [false,true]){
 
   const rendered=[T.state.forest.roots[0],...T.state.forest.roots[0].descendants].map((chat,index)=>index===0?T.rowHTML(chat):T.runwayTelemetryHTML(chat,true));
   const slotOrder=markup=>[...markup.matchAll(/data-runway-slot="(timing|status|activity-column|path-column|tokens)"/g)].map(([,slot])=>slot);
-  assert.deepEqual(slotOrder(rendered[0]),['timing','status','activity-column','path-column','tokens']);
+  assert.deepEqual(slotOrder(rendered[0]),['status','activity-column','path-column','tokens']);
   // Children drop only the timing column (their timer sits in the status column, where the name dot's state word was).
   assert.ok(rendered.slice(1).every(markup=>JSON.stringify(slotOrder(markup))===JSON.stringify(['status','activity-column','path-column','tokens'])),
     'nested child rows keep the status, activity, path and token columns of their parent');
@@ -310,11 +310,11 @@ for(const previouslySeen of [false,true]){
     assert.ok(tokens.indexOf('ctx-tokens')<tokens.indexOf('Cache 98%'),'tokens stay above the muted cache line');
     if(index===0) assert.match(markup,/runway-path-leaf">A: orchestrator/);
     else assert.match(markup,/data-runway-slot="path-column" class="runway-refined-path"><\/span>/);
-    if(index===0) assert.equal(markup.match(/<span class="runway-state-word"[^>]*>([^<]*)<\/span>/)?.[1],'Running');
-    else {
+    {
       assert.doesNotMatch(markup,/runway-state-word/,`row ${index} shows its state by its dot only`);
       assert.match(markup,/runway-status-dot[^>]*aria-label="Running"/,`row ${index} keeps an accessible running dot`);
       assert.match(markup,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running">/,`row ${index} timer takes the running tone`);
+      assert.match(markup,/runway-status-timer"[^>]*>.*?<span class="sr-only"> Running<\/span><\/span>/,`row ${index} tells assistive technology it is running`);
     }
     assert.equal((markup.match(/data-runway-slot="cache"/g)||[]).length,1);
   }
@@ -585,10 +585,10 @@ console.log("unified agent tree contract checks passed");
 {
   const {T}=boot();
   const active={id:'active',key:'Claude:active',title:'Active',status:'running',executionStatus:'running',executionSource:'transcript',executionObservedAt:ago(0),runStartedAt:ago(2)};
-  assert.equal(T.runwayStateElapsed(active),'2m 00s');
-  assert.equal(T.runwayStateElapsed({...active,executionSince:new Date(fixedNow+10000).toISOString()}),'2m 00s');
-  assert.equal(T.runwayStateElapsed({...active,executionSince:new Date(fixedNow+3000).toISOString()}),'0s');
-  assert.equal(T.runwayStateElapsed({...active,runStartedAt:null,firstSeenAt:ago(1)}),'1m 00s');
+  assert.equal(T.runwayStateElapsed(active),'2m');
+  assert.equal(T.runwayStateElapsed({...active,executionSince:new Date(fixedNow+10000).toISOString()}),'2m');
+  assert.equal(T.runwayStateElapsed({...active,executionSince:new Date(fixedNow+3000).toISOString()}),'<1m');
+  assert.equal(T.runwayStateElapsed({...active,runStartedAt:null,firstSeenAt:ago(1)}),'1m');
   // The thread's creation time is not a run start: a resumed run without a run start shows a dash.
   assert.equal(T.runwayStateElapsed({...active,runStartedAt:null,createdAt:ago(600)}),'—');
   const row=workspace=>T.runwayTelemetryHTML({...active,workspace},false);
