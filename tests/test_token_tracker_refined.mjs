@@ -601,7 +601,7 @@ assert.match(node("#notch-counts").innerHTML, /aria-label="1 active chat"/, "the
 assert.doesNotMatch(node("#notch-counts").innerHTML, /t-live/, "counts do not use the green live tone");
 T.renderRunwayCounts({ roots: 2, total: 3, waiting: 1 });
 assert.match(node("#notch-counts").innerHTML, /runway-count-waiting t-attn/, "the waiting badge stays yellow");
-// Collapsed strip keeps the word "used"; a blocked band draws an empty muted bar; the toolbar clock is neutral ink.
-assert.doesNotMatch(css, /runway-compact:not\(\.phone\) \.rr-left i\{display:none;\}/, "the collapsed strip keeps the word used");
+// Collapsed strip shows the percent alone; a blocked band draws a full muted bar; the toolbar clock is neutral ink.
+assert.match(css, /runway-compact:not\(\[data-notch-mode="inspect"\]\):not\(\.phone\) \.rr-left:not\(\.last-known\) i\{display:none;\}/, "the collapsed strip shows the percent without the word used");
 assert.match(css, /\.meter i\.is-blocked\{background:var\(--muted\);\}/, "a blocked band draws its bar muted");
 assert.match(css, /#toolbar-clock\{color:var\(--ink\);\}/, "the toolbar clock is neutral ink");

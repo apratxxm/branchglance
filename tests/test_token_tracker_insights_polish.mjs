@@ -319,6 +319,11 @@ assert.match(quota,/Not available/,"a provider without a weekly reading shows No
 assert.match(quota,/data-quota-shape="Claude:11\|Codex:10"/,"C-601 the shape records each window's reading in its own position");
 window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}},{name:"Codex",usedPercent:null,countdown:"",resetTarget:null,weekly:{usedPercent:72,countdown:"2d 1h",resetTarget:3}}];
 assert.match(dashboard.insightsHTML(),/data-quota-shape="Claude:11\|Codex:01"/,"C-601 a missing 5-hour reading has a different shape from a missing weekly reading, so the switch re-renders");
+window.tokenTrackerQuotaNow=()=>[{name:"Codex",blocked:true,usedPercent:null,countdown:"2d 1h",resetTarget:3,weekly:{usedPercent:100,countdown:"2d 1h",resetTarget:3}},{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}}];
+quota=dashboard.insightsHTML();
+assert.match(quota,/data-quota-shape="Claude:11\|Codex:b1"/,"a blocked 5-hour window has its own shape, so the switch re-renders");
+assert.match(quota,/<span class="dash-quota-main">Blocked<\/span><small class="dash-quota-sub" data-quota-key="Codex" data-quota-part="five">2d 1h<\/small><span class="sr-only">Weekly limit reached/,"a used-up week reads Blocked with its countdown");
+assert.doesNotMatch(quota,/No live reading/,"a blocked window is not reported as a missing reading");
 window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}},{name:"Codex",usedPercent:62,countdown:"1h 5m",resetTarget:3,weekly:{usedPercent:null,countdown:"",resetTarget:null}}];
 dashboard.toggleProvider("Claude");
 quota=dashboard.insightsHTML();

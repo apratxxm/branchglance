@@ -301,7 +301,7 @@ assert.doesNotMatch(stoppedChildTelemetry,/runway-state-word|>Stopped</,"a stopp
 const readingRow=childRowHTML({contextModel:"gpt-6.1-sol",contextObservedAt:activityStamp,activity:{kind:"reading",files:["A:\\src\\app.js"],observedAt:activityStamp}});
 assert.match(readingRow,/data-runway-slot="activity" class="runway-workspace runway-activity" title="Reading app\.js · A:\\src\\app\.js"[^>]*>Reading app\.js/);
 assert.match(readingRow,/class="runway-refined-title"[\s\S]*?data-runway-slot="model"[\s\S]*?class="runway-refined-status/);
-assert.match(readingRow,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running"><span data-runway-slot="elapsed" class="runway-refined-elapsed">[^<]+<\/span><\/span>/,"a measured child action shows its timer in the running tone where the status word was");
+assert.match(readingRow,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running"><span data-runway-slot="elapsed" class="runway-refined-elapsed">[^<]+<\/span><span class="sr-only"> Running<\/span><\/span>/,"a measured child action shows its timer in the running tone where the status word was");
 assert.doesNotMatch(readingRow,/runway-state-word/);
 assert.match(readingRow,/runway-status-dot[^>]*aria-label="Running"/s,"the running child status dot remains accessible");
 assert.equal((readingRow.match(/data-runway-slot="activity"/g)||[]).length,1,"a child displays its current activity once");
@@ -1273,7 +1273,9 @@ console.log("Token Tracker Runway telemetry contracts passed");
   T.renderResets([cappedProvider]);
   assert.match(node('#r0-fiveHour-left').innerHTML,/<span class="rr-value"><b>blocked<\/b><i><\/i><\/span>/,"the 5-hour value reads blocked");
   assert.match(node('#r0-fiveHour-left').className,/t-err/,"the blocked value uses the error tone");
-  assert.equal(node('#r0-fiveHour-bar').className,'is-blocked',"the bar is drawn muted and empty");
+  assert.equal(node('#r0-fiveHour-bar').className,'is-blocked',"the bar is drawn muted");
+  assert.equal(node('#r0-fiveHour-bar').style.width,'100%',"the blocked bar is full width");
+  assert.equal(context.window.tokenTrackerQuotaNow()[0].blocked,true,"Insights is told the window is blocked");
   assert.equal(node('#r0-fiveHour-cd').textContent,'22h 13m',"the countdown is the weekly reset");
   T.renderResets([provider]);
 }
@@ -1282,6 +1284,15 @@ console.log("Token Tracker Runway telemetry contracts passed");
   const titleKid={...child,id:'title-child',parentId:'title-root',status:'needs-input',pendingQuestion:'Ship it?',pendingQuestionAt:ago(1),activity:null};
   T.render({...snapshot,providers:[{...provider,chats:[titleParent,titleKid]}]});
   assert.match(node('#chat-list').innerHTML,/<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="Codex:title-child"/,"a running root's yellow title opens its waiting subagent's question");
+  assert.match(node('#chat-list').innerHTML,/runway-title-question"[^>]*aria-label="Running parent: Open waiting chat/,"the title button is named after its visible title");
   assert.match(node('#chat-list').innerHTML,/runway-refined-status t-live"[^>]*data-child-waiting="true"/,"the root keeps its running status while the title points at the waiting child");
   T.render(snapshot);
+}
+{
+  // A parent with no known start keeps its status word instead of a bare dash.
+  for(const [status,word] of [["running","Running"],["compacting","Compacting"]]){
+    const row=T.rowHTML({...root,id:'untimed',status,stateSince:null,activeRunStartedAt:null,runStartedAt:null,firstSeenAt:null,compactionStartedAt:null});
+    assert.match(row,new RegExp('runway-state-word"[^>]*>'+word),'an untimed '+status+' parent shows its status word');
+    assert.doesNotMatch(row,/runway-status-timer/,'an untimed '+status+' parent shows no timer');
+  }
 }

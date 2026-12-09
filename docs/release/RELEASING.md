@@ -40,7 +40,7 @@ Pushing the tag starts the **Windows release** workflow (you can also run it man
 3. Packages the signed components into `BranchglanceSetup.exe` and submits that to SignPath. **Approve this second request too.**
 4. Creates a **draft** GitHub release containing the signed Setup, the signed components archive and their `.sha256` files.
 
-If the SignPath variables or token are not configured, signing and the draft are skipped and only an unsigned build artifact is kept. One-time SignPath setup is in [SIGNPATH_SETUP.md](SIGNPATH_SETUP.md); the policy is in the [code signing policy](../CODE_SIGNING_POLICY.md).
+If the SignPath variables or token are not configured, signing is skipped. With the repository variable `ALLOW_UNSIGNED_PRERELEASE` set to `true`, the workflow then creates an **unsigned** draft pre-release; otherwise it keeps only an unsigned build artifact. One-time SignPath setup is in [SIGNPATH_SETUP.md](SIGNPATH_SETUP.md); the policy is in the [code signing policy](../CODE_SIGNING_POLICY.md).
 
 ## 4. Publish
 

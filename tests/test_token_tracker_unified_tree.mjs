@@ -314,6 +314,7 @@ for(const previouslySeen of [false,true]){
       assert.doesNotMatch(markup,/runway-state-word/,`row ${index} shows its state by its dot only`);
       assert.match(markup,/runway-status-dot[^>]*aria-label="Running"/,`row ${index} keeps an accessible running dot`);
       assert.match(markup,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running">/,`row ${index} timer takes the running tone`);
+      assert.match(markup,/runway-status-timer"[^>]*>.*?<span class="sr-only"> Running<\/span><\/span>/,`row ${index} tells assistive technology it is running`);
     }
     assert.equal((markup.match(/data-runway-slot="cache"/g)||[]).length,1);
   }

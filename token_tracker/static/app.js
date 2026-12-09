@@ -822,7 +822,7 @@ function renderRunwayCounts(counts) {
   if(!counts){for(const node of nodes){if(node._runwayCountHTML!==''){node.innerHTML='';node._runwayCountHTML='';}if(node.title)node.title='';if(node.getAttribute?.('aria-label'))node.removeAttribute?.('aria-label');}return;}
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
   const chatsWord=counts.roots===1?'chat':'chats';
-  const label=stale?'Live job status unavailable':counts.roots+' chat group'+(counts.roots===1?'':'s')+', '+counts.total+' active, '+counts.waiting+' waiting';
+  const label=stale?'Live job status unavailable':counts.roots+' active chat'+(counts.roots===1?'':'s')+', '+counts.total+' active subagent'+(counts.total===1?'':'s')+', '+counts.waiting+' waiting';
   const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the first':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
   const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2 2h8v6H5l-3 2Z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3 1v8h6M3 4h6M9 2v4M9 7v4',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M6 2v5M6 9h.01','waiting',Boolean(counts.waiting));
   for(const node of nodes){
@@ -1418,7 +1418,7 @@ function bankedResetView(banked) {
 // The widget's last provider list, read by the dashboard through tokenTrackerQuotaNow.
 let resetProviders=[];
 // Current 5-hour quota per provider from the same resetView the widget draws; usedPercent is null when the widget shows no measured or last-known value.
-window.tokenTrackerQuotaNow=()=>resetProviders.map(p=>{const view=resetView(p,"fiveHour"),week=resetView(p,"weekly");return {name:String(p.name||""),usedPercent:view.usedPercent,countdown:view.countdown,resetTarget:view.resetTarget,weekly:{usedPercent:week.usedPercent,countdown:week.countdown,resetTarget:week.resetTarget}};});
+window.tokenTrackerQuotaNow=()=>resetProviders.map(p=>{const view=resetView(p,"fiveHour"),week=resetView(p,"weekly");return {name:String(p.name||""),blocked:view.blocked===true,usedPercent:view.usedPercent,countdown:view.countdown,resetTarget:view.resetTarget,weekly:{usedPercent:week.usedPercent,countdown:week.countdown,resetTarget:week.resetTarget}};});
 function renderResets(providers) {
   resetProviders=Array.isArray(providers)?providers:[];
   const node=$("#resets"),weeklyNode=$("#weekly-resets");if(!node)return;
@@ -1671,7 +1671,7 @@ function runwayTelemetryHTML(chat,agent=false) {
   const waitingLabel=waitingTarget?(isCodexChat(waitingTarget)?'Open waiting chat to answer ':'Show question for ')+(waitingTarget.title||runwayTitle(waitingTarget,hasTreeParent(waitingTarget))):'';
   // A root whose child is waiting shows a yellow title; that title opens the waiting child's question, like the status link does.
   const titleWaitingTarget=!agent&&childWaiting&&!runwayWaiting(chat)&&!chat.canonicalParentKey?(chat.descendants||[]).find(child=>runwayWaiting(child)&&canonicalDescendant(child)):null;
-  if(titleWaitingTarget){const label=(isCodexChat(titleWaitingTarget)?'Open waiting chat to answer ':'Show question for ')+(titleWaitingTarget.title||runwayTitle(titleWaitingTarget,hasTreeParent(titleWaitingTarget)));titleHTML='<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="'+esc(titleWaitingTarget.key)+'" aria-label="'+esc(label)+'" title="'+(isCodexChat(titleWaitingTarget)?'Open this waiting chat':'Show the pending question')+'"><span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</button>';}
+  if(titleWaitingTarget){const label=(isCodexChat(titleWaitingTarget)?'Open waiting chat to answer ':'Show question for ')+(titleWaitingTarget.title||runwayTitle(titleWaitingTarget,hasTreeParent(titleWaitingTarget)));titleHTML='<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="'+esc(titleWaitingTarget.key)+'" aria-label="'+esc(fullTitle+': '+label)+'" title="'+esc(fullTitle+' · '+(isCodexChat(titleWaitingTarget)?'Open the waiting subagent':'Show the pending question'))+'"><span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</button>';}
   {
     const stateIcon=status==='Agents running'?'':runwayStatusGlyph(status==='Waiting'?'needs-input':status==='Compacting'?'compacting':status==='Running'||status==='Agents running'?'running':statusCode);
     const visibleStatus=status;
@@ -1682,9 +1682,9 @@ function runwayTelemetryHTML(chat,agent=false) {
     // Subagents: the name dot carries the status, so the status column shows the timer in the dot's tone instead of a word.
     // A waiting subagent's timer stays the control that opens its question.
     const agentElapsedHTML=elapsed?'<span data-runway-slot="elapsed" class="runway-refined-elapsed">'+esc(elapsed)+'</span>':'';
-    const agentStateContent=status==='Waiting'&&waitingTarget?'<button class="runway-waiting-link runway-status-timer" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'" title="'+(isCodexChat(waitingTarget)?'Open this waiting chat':'Show the pending question')+'">'+(agentElapsedHTML||'Waiting')+'</button>':agentElapsedHTML?'<span class="runway-status-timer" title="'+esc(status)+'">'+agentElapsedHTML+'</span>':'';
+    const agentStateContent=status==='Waiting'&&waitingTarget?'<button class="runway-waiting-link runway-status-timer" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'" title="'+(isCodexChat(waitingTarget)?'Open this waiting chat':'Show the pending question')+'">'+(agentElapsedHTML||'Waiting')+'</button>':agentElapsedHTML?'<span class="runway-status-timer" title="'+esc(status)+'">'+agentElapsedHTML+'<span class="sr-only"> '+esc(status)+'</span></span>':'';
     // Parents and subagents share one status cell: a tone-coloured timer when there is one, the word otherwise.
-    const timerMode=agent||(Boolean(agentElapsedHTML)&&['Running','Waiting','Compacting'].includes(status));
+    const timerMode=agent||(Boolean(agentElapsedHTML)&&elapsed!=='—'&&['Running','Waiting','Compacting'].includes(status));
     const request=chat.lastRequest||chat.latestRequest||{},input=safeNumber(request.input),cached=safeNumber(request.cached);
     const cachePercent=currentEvidence&&!chat.telemetryUnavailable&&!chat.metricsUnavailable&&input>0&&cached!=null?Math.round(cached*100/input):null;
     const workspace=chat.workspace||chat.root?.workspace,workspacePath=runwayWorkspacePath(workspace),workspaceLeaf=runwayWorkspaceLeaf(workspace);
