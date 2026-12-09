@@ -232,7 +232,7 @@ const snapshotOf=({codex=[],claude=[],policy=policies(),claudeQuota=quota}={})=>
   T.render(snapshotOf({codex:[codexChat("c1",running())],claude:[claudeChat("s1",running())]}));
   assert.deepEqual(Array.from(T.state.forest.roots,chat=>chat.key).sort(),["Claude:s1","Codex:c1"]);
   assert.equal(T.state.sourceLive.size,0);
-  assert.match(node("#notch-counts").innerHTML,/data-count-slot="groups"[^>]*aria-label="2 visible chat groups"/);
+  assert.match(node("#notch-counts").innerHTML,/data-count-slot="groups"[^>]*aria-label="2 active chats"/);
 }
 
 // Compact auto-open follows the triggering provider without persisting it as a user choice.

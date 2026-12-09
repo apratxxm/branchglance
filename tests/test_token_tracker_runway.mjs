@@ -246,12 +246,12 @@ assert.match(parentRowMarkup,/runway-path-leaf">D: sample app/);
 assert.equal((html.match(/data-runway-slot="workspace"/g)||[]).length,1,"the parent workspace is shown once in the refined tree");
 assert.equal((html.match(/data-runway-slot="activity"/g)||[]).length,0,"missing execution evidence leaves the reserved activity slot empty");
 assert.doesNotMatch(html,/Task:|reading file from assignment|assignment-only work/,"unobserved assignment text is not rendered as task activity");
-const slotOrder=['data-runway-slot="tree-anchor"','class="runway-refined-title"','runway-refined-timing','runway-refined-status','runway-refined-activity','runway-refined-path','runway-refined-tokens'].map(slot=>parentRowMarkup.indexOf(slot));
+const slotOrder=['data-runway-slot="tree-anchor"','class="runway-refined-title"','runway-refined-status','runway-refined-activity','runway-refined-path','runway-refined-tokens'].map(slot=>parentRowMarkup.indexOf(slot));
 assert.ok(slotOrder.every((index,i)=>index>=0&&(i===0||index>slotOrder[i-1])),"production rows retain the refined telemetry field order");
-assert.ok(parentRowMarkup.indexOf('class="runway-refined-timing"')>0);
+assert.ok(parentRowMarkup.indexOf('class="runway-refined-timing"')<0,"a timed parent has no separate timing column; its title takes that width");
 assert.match(parentRowMarkup,/class="runway-refined-title"[\s\S]*?runway-refined-path/);
 assert.equal((html.match(/class="runway-status-dot"/g)||[]).length,3,"parent and active agent rows use distinct state dots");
-assert.match(parentRowMarkup,/runway-state-word">Running/);
+assert.match(parentRowMarkup,/(?:runway-state-word">Running|runway-status-timer" title="Running")/);
 assert.match(parentRowMarkup,/runway-status-dot[^>]*role="img" aria-label="Running" title="Running"/);
 const parentDoing='[tracker]{"task":"Recover RAM for wake training","doing":"Identifying safe cleanup targets","next":"Measure the recovered memory","blocked":null}[/tracker]';
 const parentDoingRow=T.rowHTML({...root,activeRunStartedAt:ago(3),latestUpdate:parentDoing,latestUpdateAt:ago(1),activity:null});
@@ -310,7 +310,7 @@ const orderedChild=childRowHTML({activeRunStartedAt:ago(2),runStartedAt:ago(3),m
 const childOrder=["class=\"runway-refined-title\"","class=\"runway-refined-status","data-runway-slot=\"elapsed\"","class=\"runway-refined-activity\"","class=\"runway-refined-tokens\""].map(slot=>orderedChild.indexOf(slot));
 assert.ok(childOrder.every((index,i)=>index>=0&&(i===0||index>childOrder[i-1])),"child content follows the refined production row order");
 assert.equal((orderedChild.match(/data-runway-slot="activity"/g)||[]).length,1,"the reordered child row keeps one activity label");
-assert.match(orderedChild,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running"><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m 00s</);
+assert.match(orderedChild,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running"><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m</);
 assert.doesNotMatch(orderedChild,/runway-state-word|data-runway-slot="timing"/);
 const unclassifiedThinking=childRowHTML({activeRunStartedAt:ago(2),activity:{kind:"thinking",files:[],observedAt:activityStamp}});
 assert.match(unclassifiedThinking,/runway-activity[^>]*>Reasoning<\/span>/,"fresh reasoning events use a concise evidence label");
@@ -338,10 +338,10 @@ assert.doesNotMatch(invalidDeclaredFallback,/Reviewing safe cleanup targets/);
 assert.doesNotMatch(childRowHTML({objective:"AGENTS.md instructions\\n# Must not show policy text",latestRequest:"Useful raw prompt fallback"}),/runway-agent-objective|Useful raw prompt fallback|Must not show policy text/,"policy instructions and raw request text do not become an assignment fallback");
 assert.doesNotMatch(childRowHTML({agentName:"agent-worker",title:"Generic worker",objective:"",assignment:"",latestRequest:""}),/runway-agent-objective/,"unknown assignment stays absent rather than falling back to a title");
 const timedRoot=T.rowHTML({...root,stateSince:ago(2),runStartedAt:ago(10),activeRunStartedAt:ago(4)});
-assert.match(timedRoot,/class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m 00s/,"the refined root row shows its measured state duration");
+assert.match(timedRoot,/class="runway-status-timer"[^>]*><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m</,"the refined root row shows its measured state duration in the status cell");
 assert.equal((timedRoot.match(/data-runway-slot="elapsed"/g)||[]).length,1,"a root has one elapsed-time value");
 const timedChild=childRowHTML({...child,stateSince:ago(1),runStartedAt:ago(7),activeRunStartedAt:ago(3)});
-assert.match(timedChild,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running"><span data-runway-slot="elapsed" class="runway-refined-elapsed">1m 00s/,"the refined child row shows its measured state duration in the status column");
+assert.match(timedChild,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running"><span data-runway-slot="elapsed" class="runway-refined-elapsed">1m/,"the refined child row shows its measured state duration in the status column");
 assert.equal((timedChild.match(/data-runway-slot="elapsed"/g)||[]).length,1,"a child has one elapsed-time value");
 const activityOnlyRow=childRowHTML({activity:{kind:"reading",files:["A:\\src\\app.js"],observedAt:activityStamp}});
 assert.doesNotMatch(activityOnlyRow,/class="ctx-tokens"/,"action rendering alone does not invent a context measurement");
@@ -373,7 +373,7 @@ for(const [kind,label] of [['searching','Searching files'],['reading','Reading f
   assert.match(childRowHTML({activity:{kind,label,files:[],observedAt:activityStamp}}),new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
 assert.doesNotMatch(childRowHTML({activity:{kind:'testing',label:'internalFunction(secret)',files:[],observedAt:activityStamp}}),/internalFunction|secret/);
 assert.doesNotMatch(childRowHTML({...child,status:"running",activity:null}),/data-runway-slot="activity"|Activity unavailable|Telemetry unavailable/);
-assert.match(childRowHTML({...child,status:"needs-input",pendingQuestion:"Wait?",pendingQuestionAt:ago(1),activity:null}),/runway-refined-status t-attn"[^>]*><button class="runway-waiting-link runway-status-timer" data-action="runway-question"[^>]*aria-label="Open waiting chat to answer [^"]+"[^>]*><span data-runway-slot="elapsed" class="runway-refined-elapsed">1m 00s<\/span><\/button>/,"a waiting child's timer is its question control, in the waiting tone");
+assert.match(childRowHTML({...child,status:"needs-input",pendingQuestion:"Wait?",pendingQuestionAt:ago(1),activity:null}),/runway-refined-status t-attn"[^>]*><button class="runway-waiting-link runway-status-timer" data-action="runway-question"[^>]*aria-label="Open waiting chat to answer [^"]+"[^>]*><span data-runway-slot="elapsed" class="runway-refined-elapsed">1m<\/span><\/button>/,"a waiting child's timer is its question control, in the waiting tone");
 assert.match(childRowHTML({...child,status:"compacting",compactionStartedAt:ago(1),activity:null}),/>Compacting<\/span>/);
 assert.match(childRowHTML({activity:{kind:"reading",files:["A:\\src\\<unsafe>.js"],observedAt:activityStamp}}),/Reading &lt;unsafe&gt;\.js/);
 for(const staleChild of [{activityUnavailable:true},{telemetryUnavailable:true}])
@@ -385,8 +385,8 @@ assert.doesNotMatch(childRowHTML({status:"compacting",activity:null}),/data-runw
 assert.match(T.rowHTML(root),/data-runway-slot="workspace" class="runway-workspace" title="Workspace · D:\\work\\sample app"/);
 assert.match(T.rowHTML({...root,status:'compacting',compactionStartedAt:ago(1)}),/runway-status-dot[^>]*aria-label="Compacting"/);
 const waitingRow=T.rowHTML({...root,status:'needs-input',pendingQuestion:'Wait?',pendingQuestionAt:ago(1)});
-assert.match(waitingRow,/runway-refined-status t-attn[^>]*>.*?runway-state-word runway-waiting-link[^>]*>Waiting<\/button>/s);
-assert.match(waitingRow,/runway-state-glyph is-waiting/);
+assert.match(waitingRow,/runway-refined-status t-attn[^>]*><button class="runway-waiting-link runway-status-timer"/s);
+assert.match(waitingRow,/runway-status-dot[^>]*aria-label="Waiting"/);
 assert.doesNotMatch(html,/until cold|likely warm|likely cold|~1h|cold time unknown/);
 assert.match(html,/D:\\work\\sample app/);
 assert.doesNotMatch(html,/Fix login test|Refactor parser|ctx-ring|ctx-pct|toggle-chat|toggle-agent-details|toggle-agents|Open chat|Copy resume|Headroom|Recorded context/);
@@ -400,18 +400,18 @@ assert.match(node("#chat-list").innerHTML,/data-key="Codex:grandchild"/); // old
 assert.equal(T.runwayStateElapsed({...root,status:"quiet",provider:"Codex"}),"—"); // session age is not quiet-state duration
 assert.equal(T.runwayStateElapsed({...root,status:"compacting",provider:"Codex"}),"—"); // compaction needs its own start
 assert.equal(T.runwayStateElapsed({...root,status:"needs-input",attentionSince:ago(2)}),"—");
-assert.equal(T.runwayStateElapsed({...root,status:"running",pendingQuestion:"Reply?",pendingQuestionAt:ago(2)}),"2m 00s");
+assert.equal(T.runwayStateElapsed({...root,status:"running",pendingQuestion:"Reply?",pendingQuestionAt:ago(2)}),"2m");
 assert.equal(T.runwayStateElapsed({...root,status:"running",pendingQuestion:"Reply?",stateSince:ago(5),pendingQuestionAt:null}),"—");
-assert.equal(T.runwayStateElapsed({...root,pendingQuestion:"Expired?",pendingQuestionExpired:true,pendingQuestionAt:ago(3)}),"3m 00s");
+assert.equal(T.runwayStateElapsed({...root,pendingQuestion:"Expired?",pendingQuestionExpired:true,pendingQuestionAt:ago(3)}),"3m");
 assert.equal(T.runwayStateElapsed({...root,status:"running",activeRunStartedAt:new Date(fixedNow+60000).toISOString()}),"—");
-assert.equal(T.runwayStateElapsed({...root,status:"running",stateSince:ago(1),activeRunStartedAt:ago(50)}),"1m 00s");
-assert.equal(T.runwayStateElapsed({...root,status:"compacting",stateSince:ago(8),compactionStartedAt:ago(2)}),"2m 00s");
+assert.equal(T.runwayStateElapsed({...root,status:"running",stateSince:ago(1),activeRunStartedAt:ago(50)}),"1m");
+assert.equal(T.runwayStateElapsed({...root,status:"compacting",stateSince:ago(8),compactionStartedAt:ago(2)}),"2m");
 const soloExecution={...root,descendants:[],status:"needs-input",pendingQuestion:"Old question",pendingQuestionExpired:true,pendingQuestionAt:ago(25*60*60),executionStatus:"running",executionSource:"transcript",executionObservedAt:ago(1),executionSince:ago(4),executionActivity:{kind:"testing"}};
 assert.equal(T.runwayWaiting(soloExecution),false);
 assert.equal(T.runwayRunning(soloExecution),true,"a fresh solo execution survives expired attention without children");
-assert.equal(T.runwayStateElapsed(soloExecution),"4m 00s");
+assert.equal(T.runwayStateElapsed(soloExecution),"4m");
 assert.equal(T.runInfo(soloExecution).seconds,240,"run time uses the proven current run start");
-assert.equal(T.runwayCounts({roots:[soloExecution]}).total,1);
+assert.equal(T.runwayCounts({roots:[soloExecution]}).total,0,"the active badge counts subagents, so a solo root adds none");
 assert.match(T.rowHTML(soloExecution),/Running checks/);
 const appExecution={...soloExecution,executionSource:"app"};
 assert.equal(T.runwayRunning(appExecution),true,"fresh app execution may confirm Running");
@@ -437,7 +437,7 @@ assert.equal(T.runInfo(blockingQuestion),null);
 assert.doesNotMatch(T.rowHTML(blockingQuestion),/Running checks/);
 assert.match(T.rowHTML(blockingQuestion),/runway-activity[^>]*>Waiting for input/);
 const compactExecution={...soloExecution,executionStatus:"compacting",executionCompactionStartedAt:ago(2),executionActivity:null};
-assert.equal(T.runwayStateElapsed(compactExecution),"2m 00s");
+assert.equal(T.runwayStateElapsed(compactExecution),"2m");
 assert.equal(T.runwayEffectiveStatus(compactExecution),"compacting");
 assert.match(T.rowHTML(compactExecution),/>Compacting<\/span>/);
 const compactWithoutStart={...compactExecution,executionCompactionStartedAt:null,executionSince:ago(4)};
@@ -448,7 +448,8 @@ assert.doesNotMatch(T.rowHTML({...soloExecution,executionObservedAt:ago(151)}),/
 assert.doesNotMatch(T.rowHTML({...soloExecution,executionStatus:"unavailable",executionSource:"unavailable",executionObservedAt:null}),/data-runway-slot="activity"|Activity unavailable|Telemetry unavailable/);
 const liveChild={...soloExecution,status:"running",executionObservedAt:ago(1)};
 const completedParent={...root,descendants:[liveChild],status:"idle",stateDetail:"completed",executionStatus:"idle",executionSource:"transcript",executionObservedAt:ago(1)};
-assert.match(T.rowHTML(completedParent),/aria-label="Agents running" title="Agents running">Agents active/);
+assert.match(T.rowHTML(completedParent),/runway-state-word">Agents running<\/span>/,"the status word says Agents running");
+assert.match(T.rowHTML(completedParent),/class="runway-refined-activity"><\/span>/,"the activity line does not repeat the status name");
 const freshObservation=new Date(fixedNow).toISOString();
 const globallyFreshRead={...root,executionStatus:"running",executionSource:"transcript",executionObservedAt:freshObservation,executionActivity:{kind:"reading",files:["src/a.js"],observedAt:freshObservation}};
 const globallyFreshReasoning={...globallyFreshRead,executionActivity:{kind:"thinking",files:[],observedAt:freshObservation}};
@@ -457,14 +458,14 @@ const globallyFreshIdleParent={...root,status:"idle",stateDetail:null,executionS
 assert.equal(T.runwayCurrentEvidenceFresh(),true);
 assert.match(T.rowHTML(globallyFreshRead),/Reading a\.js/);
 assert.match(T.rowHTML(globallyFreshReasoning),/Reasoning/);
-assert.match(T.rowHTML(globallyFreshIdleParent),/Agents active/);
+assert.match(T.rowHTML(globallyFreshIdleParent),/runway-state-word">Agents running<\/span>/);
 testNow=fixedNow+8001;
 assert.equal(T.runwayCurrentEvidenceFresh(),false);
 assert.doesNotMatch(T.rowHTML(globallyFreshRead),/data-runway-slot="activity"|Activity unavailable|Telemetry unavailable/);
 assert.doesNotMatch(T.rowHTML(globallyFreshRead),/Reading a\.js/);
 assert.doesNotMatch(T.rowHTML(globallyFreshReasoning),/data-runway-slot="activity"|Activity unavailable|Telemetry unavailable/);
 assert.doesNotMatch(T.rowHTML(globallyFreshReasoning),/Reasoning/);
-assert.doesNotMatch(T.rowHTML(globallyFreshIdleParent),/Agents active/);
+assert.doesNotMatch(T.rowHTML(globallyFreshIdleParent),/Agents running/);
 testNow=fixedNow;
 assert.equal(T.isAsking({...root,status:"needs-input",pendingQuestion:"Stale?",pendingQuestionAt:ago(24*60+1)}),false);
 assert.equal(T.isAsking({...root,status:"needs-input",pendingQuestion:"Recent?",pendingQuestionAt:ago(23*60)}),true);
@@ -556,7 +557,7 @@ assert.equal(Number(afterFuture.match(/data-model-change-at="(\d+)"/)?.[1]),fixe
 testNow=fixedNow;
 const staleMetricsRow=T.rowHTML({...root,metricsUnavailable:true});
 assert.doesNotMatch(staleMetricsRow,/Current lifecycle state is available|Last cache|Last known|data-runway-slot="context"|runway-cache|Cache \d+%/);
-assert.match(staleMetricsRow,/runway-refined-status t-live[^>]*>.*?runway-state-word">Running/);
+assert.match(staleMetricsRow,/runway-refined-status t-live[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/);
 assert.match(T.rowHTML({...root,workspaceKind:'codex-chat'}),/runway-workspace[^>]*title="Per-chat working folder; not a project checkout · D:\\work\\sample app"/);
 const modelSnapshot={...snapshot,providers:[{...provider,chats:[{...root,model:'Codex',statusSource:'transcript'}]}]};
 T.applyLive(modelSnapshot,{generatedAt:ago(0),chats:[{key:'Codex:root',id:'root',provider:'Codex',title:'Live-renamed root',parentId:null,agentName:'',agentRole:null,workspace:'A:\\projects\\renamed',workspaceKind:'project',source:'rollout',activityAt:ago(0),status:'running',model:'gpt-6-luna',latestRequestAt:ago(2),contextDelta:140,contextDeltaObservedAt:ago(0),modelChangeAt:ago(1),trackerUpdate:declaredPhase,trackerUpdateAt:ago(1),activity:{kind:'using_tool',label:'Using tool',files:[],observedAt:ago(0)}}]});
@@ -624,11 +625,11 @@ context.fetch=priorFetch;T.state.live=priorLive;T.state.loading=false;T.state.re
 }const waitingSnapshot={...snapshot,providers:[{...provider,chats:[{...root,id:'waiting-title',title:'Waiting parent',status:'needs-input',pendingQuestion:'Choose?',pendingQuestionAt:ago(1),attentionSince:ago(1)}]}]};
 T.render(waitingSnapshot);
 assert.equal(T.notch.counts.waiting,1);assert.match(node('#notch-counts').innerHTML,/aria-label="1 waiting[",]/);
-assert.equal(T.notch.counts.roots,1);assert.equal(T.notch.counts.total,1);
+assert.equal(T.notch.counts.roots,1);assert.equal(T.notch.counts.total,0,'a waiting root with no subagents is not counted as a subagent');
 assert.match(node('#chat-list').innerHTML,/Waiting parent/);
-assert.match(node('#chat-list').innerHTML,/runway-refined-status t-attn[^>]*>.*?runway-waiting-link[^>]*>Waiting<\/button>/s);
-assert.match(node('#chat-list').innerHTML,/runway-refined-status t-attn[^>]*data-own-waiting="true"[^>]*>.*?runway-waiting-link[^>]*data-key="Codex:waiting-title"[^>]*>Waiting<\/button>/s);
-assert.match(node('#chat-list').innerHTML,/runway-state-glyph is-waiting/);
+assert.match(node('#chat-list').innerHTML,/runway-refined-status t-attn[^>]*>.*?runway-waiting-link[^>]*>(?:Waiting|<span data-runway-slot="elapsed"[^>]*>[^<]*<\/span>)<\/button>/s);
+assert.match(node('#chat-list').innerHTML,/runway-refined-status t-attn[^>]*data-own-waiting="true"[^>]*>.*?runway-waiting-link[^>]*data-key="Codex:waiting-title"[^>]*>(?:Waiting|<span data-runway-slot="elapsed"[^>]*>[^<]*<\/span>)<\/button>/s);
+assert.match(node('#chat-list').innerHTML,/runway-status-dot[^>]*aria-label="Waiting"/);
 const unavailableSnapshot={...snapshot,providers:[{...provider,chats:[{...root,status:'unknown',telemetryUnavailable:true,statusSource:'unavailable',previousStatus:'running',lastValidAt:ago(1)}]}]};
 assert.equal(T.runwayVisibleActive(unavailableSnapshot.providers[0].chats[0]),true);
 assert.equal(T.runwayVisibleActive({...unavailableSnapshot.providers[0].chats[0],stateDetail:'completed'}),false);
@@ -657,11 +658,11 @@ const countChats=[root,child,grandchild,{...root,id:'finished-parent',status:'id
 countChats.push({...child,id:'live-review',agentRole:'auto-review'}, {...child,id:'completed-review',agentRole:'auto-review',status:'idle',stateDetail:'completed'});
 const countSnapshot={...snapshot,providers:[{...provider,chats:countChats}]};
 T.state.query='no matching title';T.render(countSnapshot);
-assert.match(node('#notch-counts').innerHTML,/aria-label="4 visible chat groups"/);
-assert.match(node('#notch-counts').innerHTML,/aria-label="8 active"/);
+assert.match(node('#notch-counts').innerHTML,/aria-label="4 active chats"/);
+assert.match(node('#notch-counts').innerHTML,/aria-label="5 active subagents"/);
 assert.match(node('#notch-counts').innerHTML,/aria-label="2 waiting[",]/);
 assert.equal((node('#notch-counts').innerHTML.match(/class="count-value"/g)||[]).length,3);
-assert.equal(T.notch.counts.roots,4);assert.equal(T.notch.counts.total,8);assert.equal(T.notch.counts.waiting,2);
+assert.equal(T.notch.counts.roots,4);assert.equal(T.notch.counts.total,5);assert.equal(T.notch.counts.waiting,2);
 assert.ok(T.notch.active>0);
 T.state.query='';T.render(countSnapshot);
 assert.doesNotMatch(node('#chat-list').innerHTML,/data-key="Codex:(?:quiet-root|idle-root|stopped|deleted|expired-question)"/);
@@ -673,7 +674,7 @@ testNow=fixedNow;T.render(countSnapshot);
 const parent=T.state.forest.roots.find(chat=>chat.id==='finished-parent');
 assert.match(T.rowHTML(parent),/runway-refined-status t-attn[^>]*data-child-waiting="true"/);
 assert.doesNotMatch(T.rowHTML(parent),/Agent waiting/);
-assert.match(T.rowHTML({...parent,status:'running',stateDetail:'running'}),/runway-refined-status t-live[^>]*data-own-waiting="false" data-child-waiting="true"[^>]*>.*?runway-state-word">Running/s);
+assert.match(T.rowHTML({...parent,status:'running',stateDetail:'running'}),/runway-refined-status t-live[^>]*data-own-waiting="false" data-child-waiting="true"[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/s);
 assert.doesNotMatch(T.rowHTML({...parent,status:'running',stateDetail:'running'}),/runway-waiting-link|>Agent waiting/,"a running parent remains Running while its waiting child exposes its own row control");
 assert.match(T.rowHTML({...parent,status:'failed',stateDetail:'errored'}),/runway-refined-status t-mute[^>]*>.*?runway-state-word">Failed/,"failed jobs use the muted state ink");
 {
@@ -701,8 +702,8 @@ assert.equal(desktopForcedStatsUrl.searchParams.get('background'),'1');assert.eq
 T.state.query='';T.state.windowDays=1;
 const resumedSnapshot={...snapshot,providers:[{...provider,chats:[{...root,pendingQuestion:'Expired?',pendingQuestionExpired:true}]}]};
 T.render(resumedSnapshot);
-assert.equal(T.notch.counts.roots,1);assert.equal(T.notch.counts.total,1);assert.equal(T.notch.counts.waiting,0);
-assert.match(node('#chat-list').innerHTML,/runway-refined-status t-live[^>]*>.*?runway-state-word">Running/);
+assert.equal(T.notch.counts.roots,1);assert.equal(T.notch.counts.total,0,'a running root without subagents adds no subagent count');assert.equal(T.notch.counts.waiting,0);
+assert.match(node('#chat-list').innerHTML,/runway-refined-status t-live[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/);
 assert.doesNotMatch(node('#chat-list').innerHTML,/Waiting|Needs you/);
 T.render(snapshot);
 assert.equal(T.notch.counts.waiting,0);
@@ -774,8 +775,8 @@ assert.equal(T.notch.autoTimer,burstTimer,"a burst of new children shares the fi
 }
 T.setNotch(false);T.notch.manual=false;T.notch.inspecting=false;T.notch.keyboardInspecting=false;T.notch.autoExpanded=false;T.notch.activeKeys=null;T.notch.workStates.clear();
 const quotas=T.resetView(provider,"fiveHour");
-assert.equal(quotas.usedText,"92% used");assert.equal(quotas.countdown,"25m 00s");assert.equal(quotas.tone,"err");
-for(const [seconds,expected] of [[4659,"1h 17m"],[3600,"1h 00m"],[3599,"59m 59s"],[59,"59s"]]){
+assert.equal(quotas.usedText,"92% used");assert.equal(quotas.countdown,"25m");assert.equal(quotas.tone,"err");
+for(const [seconds,expected] of [[4659,"1h 17m"],[3600,"1h 00m"],[3599,"59m"],[59,"<1m"]]){
   assert.equal(T.resetView({...provider,fiveHour:{percent:92,resetAt:fixedNow/1000+seconds}},"fiveHour").countdown,expected);
 }
 assert.equal(T.resetView(provider,"weekly").countdown,"22h 13m","weekly countdowns show hours/minutes while the target is within a day");
@@ -840,15 +841,15 @@ const staleQuota=T.resetView({...provider,limitsUpdatedAt:ago(11)},"fiveHour");
   assert.equal(partial._quotaWindowObservedAt.fiveHour,ago(1));
   assert.equal(partial.weekly.percent,47);assert.equal(partial._quotaWindowObservedAt.weekly,new Date(fixedNow).toISOString());
 }
-assert.equal(staleQuota.measured,false);assert.equal(staleQuota.lastKnown,true);assert.equal(staleQuota.usedLabel,"92%");assert.equal(staleQuota.lastKnownAge,"11m ago");assert.equal(staleQuota.countdown,"25m 00s");assert.equal(staleQuota.tone,"");assert.equal(staleQuota.stale,"");
+assert.equal(staleQuota.measured,false);assert.equal(staleQuota.lastKnown,true);assert.equal(staleQuota.usedLabel,"92%");assert.equal(staleQuota.lastKnownAge,"11m ago");assert.equal(staleQuota.countdown,"25m");assert.equal(staleQuota.tone,"");assert.equal(staleQuota.stale,"");
 assert.equal(T.resetView({...provider,limitsUpdatedAt:ago(11)},"weekly").countdown,"22h 13m");
 T.renderResets([{...provider,limitsUpdatedAt:ago(11)}]);
-assert.equal(node('#r0-fiveHour-left').innerHTML,'<span class="rr-value"><b>92%</b><i>11m ago</i></span><span class="sr-only">Codex 5-hour: 92% used, resets in 25m 00s. Last reported 11m ago.</span>');
-assert.equal(node('#r0-fiveHour-left').className,'rr-left last-known');assert.equal(node('#r0-fiveHour-left').title,'Codex 5-hour: 92% used, resets in 25m 00s. Last reported 11m ago.');assert.match(node('#r0-fiveHour-left').title,/Last reported 11m ago/);assert.equal(node('#r0-fiveHour-left').getAttribute('aria-label'),null,"screen-reader wording is nested text rather than a name on the generic span");
+assert.equal(node('#r0-fiveHour-left').innerHTML,'<span class="rr-value"><b>92%</b><i>11m ago</i></span><span class="sr-only">Codex 5-hour: 92% used, resets in 25m. Last reported 11m ago.</span>');
+assert.equal(node('#r0-fiveHour-left').className,'rr-left last-known');assert.equal(node('#r0-fiveHour-left').title,'Codex 5-hour: 92% used, resets in 25m. Last reported 11m ago.');assert.match(node('#r0-fiveHour-left').title,/Last reported 11m ago/);assert.equal(node('#r0-fiveHour-left').getAttribute('aria-label'),null,"screen-reader wording is nested text rather than a name on the generic span");
 assert.equal(node('#r0-fiveHour-row').title,'Last reported by Codex 11m ago');
 assert.equal(node('#r0-fiveHour-meter').className,'meter last-known');assert.equal(node('#r0-fiveHour-meter').getAttribute('aria-valuetext'),'Last known: 92% used');assert.equal(node('#r0-fiveHour-bar').className,'last-known');
 assert.notEqual(node('#r0-fiveHour-day').textContent,'');assert.notEqual(node('#r0-fiveHour-time').textContent,'');assert.equal(node('#r0-fiveHour-cd').textContent,'');
-assert.match(node('#r0-fiveHour-left').title,/resets in 25m 00s/);assert.match(node('#r0-fiveHour-left').innerHTML,/sr-only">[^<]*resets in 25m 00s/);assert.equal(node('#r0-fiveHour-cd').title,'Resets in 25m 00s');
+assert.match(node('#r0-fiveHour-left').title,/resets in 25m/);assert.match(node('#r0-fiveHour-left').innerHTML,/sr-only">[^<]*resets in 25m/);assert.equal(node('#r0-fiveHour-cd').title,'Resets in 25m');
 assert.doesNotMatch(node('#r0-fiveHour-cd').className,/unknown/);
 assert.match(node('#r0-fiveHour-cd').className,/last-known/);
 {
@@ -890,9 +891,9 @@ T.renderResets([provider]);
     assert.equal(node(`#r0-${window}-cd`).getAttribute("aria-hidden"),"true");
   }
   T.renderResets([provider]);
-  assert.equal(node('#r0-fiveHour-left').title,'Codex 5-hour: 92% used, resets in 25m 00s.','a quota reading names its provider and window on hover');
+  assert.equal(node('#r0-fiveHour-left').title,'Codex 5-hour: 92% used, resets in 25m.','a quota reading names its provider and window on hover');
   assert.equal(node('#r0-fiveHour-left').getAttribute('aria-label'),null,'a quota reading uses nested text rather than naming the generic span');
-  assert.match(node('#r0-fiveHour-left').innerHTML,/<span class="sr-only">Codex 5-hour: 92% used, resets in 25m 00s\.<\/span>/,'a quota reading exposes the provider and window to assistive technology');
+  assert.match(node('#r0-fiveHour-left').innerHTML,/<span class="sr-only">Codex 5-hour: 92% used, resets in 25m\.<\/span>/,'a quota reading exposes the provider and window to assistive technology');
 }
 {
   const countdown=node('#r0-fiveHour-cd');let writes=0,value=countdown.textContent;
@@ -971,7 +972,7 @@ const questionParent={...root,id:"question-parent",status:"running"};
 const questionSnapshot={...snapshot,providers:[{...provider,chats:[questionParent,exactAsk]}]};
 T.render(questionSnapshot);
 const questionRoot=T.state.forest.roots.find(chat=>chat.id==="question-parent");
-assert.match(T.rowHTML(questionRoot),/runway-refined-status t-live[^>]*>.*?runway-state-word">Running/);
+assert.match(T.rowHTML(questionRoot),/runway-refined-status t-live[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/);
 assert.doesNotMatch(T.rowHTML(questionRoot),/runway-waiting-link|>Waiting<|data-runway-slot="question"|>\?</,"a running parent keeps its own state and has no waiting-question control");
 const actualQuestionChild=T.trayEntries(questionRoot,T.parseQuery("")).find(entry=>entry.key==="Codex:exact-ask").html;
 assert.match(actualQuestionChild,/runway-refined-status t-attn[^>]*data-own-waiting="true"[^>]*>.*?runway-waiting-link[^>]*data-key="Codex:exact-ask"[^>]*><span data-runway-slot="elapsed"[^>]*>[^<]+<\/span><\/button>/s,"a waiting child exposes its question action as its timer in the refined status column");
@@ -989,14 +990,14 @@ assert.deepEqual(bridgeOpens,["exact-ask"]);
 assert.equal(T.state.popover,null);assert.equal(T.notch.manual,false);
 const ownAsk={...questionParent,status:"needs-input",pendingQuestion:"Own question"};
 T.render({...snapshot,providers:[{...provider,chats:[ownAsk,exactAsk]}]});
-assert.match(T.rowHTML(T.state.forest.roots.find(chat=>chat.id==="question-parent")),/runway-refined-status t-attn[^>]*data-own-waiting="true"[^>]*>.*?runway-waiting-link[^>]*data-key="Codex:question-parent"[^>]*>Waiting<\/button>/s);
+assert.match(T.rowHTML(T.state.forest.roots.find(chat=>chat.id==="question-parent")),/runway-refined-status t-attn[^>]*data-own-waiting="true"[^>]*>.*?runway-waiting-link[^>]*data-key="Codex:question-parent"[^>]*>(?:Waiting|<span data-runway-slot="elapsed"[^>]*>[^<]*<\/span>)<\/button>/s);
 const ownButton={dataset:{action:"runway-question",key:"Codex:question-parent"}};
 T.handleClick({target:{closest:selector=>selector==="[data-action]"?ownButton:null}});
 await Promise.resolve();
 assert.equal(bridgeOpens.at(-1),"question-parent","the parent's own pending question takes precedence");
 const noTextWait={...exactAsk,pendingQuestion:"",status:"needs-input"};
 T.render({...snapshot,providers:[{...provider,chats:[questionParent,noTextWait]}]});
-assert.match(T.rowHTML(T.state.forest.roots.find(chat=>chat.id==="question-parent")),/runway-refined-status t-live[^>]*>.*?runway-state-word">Running/);
+assert.match(T.rowHTML(T.state.forest.roots.find(chat=>chat.id==="question-parent")),/runway-refined-status t-live[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/);
 assert.doesNotMatch(T.rowHTML(T.state.forest.roots.find(chat=>chat.id==="question-parent")),/runway-waiting-link|>Waiting<|data-runway-slot="question"/);
 const noTextChild=T.trayEntries(T.state.forest.roots.find(chat=>chat.id==="question-parent"),T.parseQuery("")).find(entry=>entry.key==="Codex:exact-ask").html;
 assert.match(noTextChild,/runway-waiting-link runway-status-timer" data-action="runway-question" data-key="Codex:exact-ask"[^>]*><span data-runway-slot="elapsed"[^>]*>[^<]+<\/span><\/button>/,"a waiting child remains directly openable without recorded question text");
@@ -1131,7 +1132,7 @@ assert.equal(T.notch.expanded,true);
 notchDocumentEvents.get('keydown')({key:'Escape'});assert.equal(T.notch.expanded,false);
 T.syncNotch(T.notch.active);assert.equal(T.notch.expanded,false); // a refresh cannot undo Escape
 T.state.query='';T.render(waitingOnly);
-assert.match(node('#chat-list').innerHTML,/>Waiting<\/button>/);
+assert.match(node('#chat-list').innerHTML,/runway-waiting-link[^>]*>(?:Waiting|<span data-runway-slot="elapsed"[^>]*>[^<]*<\/span>)<\/button>/);
 assert.doesNotMatch(node('#chat-list').innerHTML,/Agent waiting/);
 T.render(refreshedSnapshot);
 
@@ -1259,3 +1260,28 @@ console.log("Token Tracker Runway telemetry contracts passed");
   assert.deepEqual(keys([live('lead'),stopped('mid','lead'),live('leaf','mid')]).sort(),['Claude:leaf','Claude:mid'],'a stopped middle agent stays while its descendant runs');
 }
 {const runwayCss=fs.readFileSync(new URL("../token_tracker/static/runway.css",import.meta.url),"utf8");assert.match(runwayCss,/(?:^|[\s}])\.sr-only\{position:absolute;width:1px;height:1px;[^}]*clip-path:inset\(50%\)/,"widget screen-reader text is visually hidden outside the dashboard too");}
+// ---------- widget logic: a capped week blocks the 5-hour band; a running root's yellow title opens its waiting subagent ----------
+{
+  const cappedProvider={...provider,weekly:{percent:100,resetAt:fixedNow/1000+80000}};
+  const cappedFive=T.resetView(cappedProvider,"fiveHour"),cappedWeek=T.resetView(cappedProvider,"weekly");
+  assert.equal(cappedFive.blocked,true,"a measured weekly cap blocks the 5-hour band");
+  assert.equal(cappedFive.usedPercent,null,"routing gets no 5-hour reading from a blocked band");
+  assert.equal(cappedFive.countdown,cappedWeek.countdown,"the blocked band counts down to the weekly reset");
+  assert.equal(cappedFive.countdown,"22h 13m");
+  assert.equal(cappedFive.tip,"Weekly limit reached · 5-hour window unavailable until the weekly reset");
+  assert.notEqual(T.resetView({...provider,weekly:{percent:99,resetAt:fixedNow/1000+80000}},"fiveHour").blocked,true,"99% weekly is not a cap");
+  T.renderResets([cappedProvider]);
+  assert.match(node('#r0-fiveHour-left').innerHTML,/<span class="rr-value"><b>blocked<\/b><i><\/i><\/span>/,"the 5-hour value reads blocked");
+  assert.match(node('#r0-fiveHour-left').className,/t-err/,"the blocked value uses the error tone");
+  assert.equal(node('#r0-fiveHour-bar').className,'is-blocked',"the bar is drawn muted and empty");
+  assert.equal(node('#r0-fiveHour-cd').textContent,'22h 13m',"the countdown is the weekly reset");
+  T.renderResets([provider]);
+}
+{
+  const titleParent={...root,id:'title-root',title:'Running parent'};
+  const titleKid={...child,id:'title-child',parentId:'title-root',status:'needs-input',pendingQuestion:'Ship it?',pendingQuestionAt:ago(1),activity:null};
+  T.render({...snapshot,providers:[{...provider,chats:[titleParent,titleKid]}]});
+  assert.match(node('#chat-list').innerHTML,/<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="Codex:title-child"/,"a running root's yellow title opens its waiting subagent's question");
+  assert.match(node('#chat-list').innerHTML,/runway-refined-status t-live"[^>]*data-child-waiting="true"/,"the root keeps its running status while the title points at the waiting child");
+  T.render(snapshot);
+}

@@ -93,7 +93,7 @@ async function acceptRunwayLive(sample){
   R.render(initial);
   assert.equal(R.runway,true);
   assert.equal(R.runwayCurrentEvidenceFresh(),true);
-  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:2,waiting:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:1,waiting:1});
   const coldExpiredAt=runwayNow+R.RUNWAY_EVIDENCE_MAX_AGE_MS+1;
   runwayNow=coldExpiredAt;
   assert.equal(R.runwayCurrentEvidenceFresh(),false,"cold full stats anchor expires after eight seconds");
@@ -136,14 +136,16 @@ async function acceptRunwayLive(sample){
   await acceptRunwayLive(runwayLive(runwayNow,recoveryChats));
   assert.equal(R.runwayCurrentEvidenceFresh(),true);
   assert.equal(R.state.liveRecoveryPending,false);
-  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:2,waiting:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:1,waiting:1});
   const root=R.state.forest.roots[0],child=R.state.forest.rows.find(chat=>chat.id==="run-worker");
   const rootMarkup=R.rowHTML(root),childMarkup=R.rowHTML(child,true);
   assert.match(rootMarkup,/runway-status-dot[\s\S]*aria-label="Running"/);
   // Rows show fixed activity labels from executionActivity; free-text detail is never rendered.
   assert.match(rootMarkup,/data-runway-slot="activity"[^>]*>Reading live_telemetry\.py</);
   assert.doesNotMatch(rootMarkup,/Read live telemetry/);
-  assert.match(rootMarkup,/class="runway-refined-timing"/);
+  // A running parent shows its timer in the status cell, like its subagents, and has no separate timing column.
+  assert.doesNotMatch(rootMarkup,/class="runway-refined-timing"/);
+  assert.match(rootMarkup,/runway-refined-status t-live[^>]*><span class="runway-status-timer"/);
   assert.match(rootMarkup,/title="Context occupancy: 80000 \/ 200000 tokens"/);
   assert.notEqual(R.runwayStateElapsed(root),"—");
   assert.match(childMarkup,/runway-refined-status t-attn[^>]*data-own-waiting="true"/);
@@ -161,7 +163,7 @@ async function acceptRunwayLive(sample){
   await acceptRunwayLive(runwayLive(runwayNow,[...runwayChats(runwayNow),newWorker]));
   assert.ok(R.state.pendingOutside.has("Codex:new-worker"));
   assert.ok(R.state.snapshot.providers[0].chats.some(chat=>chat.id==="new-worker"&&chat.parentId==="run-root"),"live-only worker is upserted with its parent link");
-  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:3,waiting:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:2,waiting:1});
   assert.ok(R.notch.autoTimer!==null||R.notch.autoExpanded,"new active identities still reveal the tree");
 }
 
@@ -181,9 +183,12 @@ assert.equal(T.countdown(42*60+10),"42m");
 assert.equal(T.countdown(9*60+41),"9:41");
 assert.equal(T.countdown(5*86400+19*3600),"5d 19h");
 assert.equal(T.countdown(2*86400+6*3600),"2d 06h");
-assert.equal(T.runSpan(247),"4m 07s");
-assert.equal(T.runSpan(12*60+30),"12m 30s");
+assert.equal(T.runSpan(247),"4m");
+assert.equal(T.runSpan(12*60+30),"12m");
 assert.equal(T.runSpan(3600+4*60),"1h 04m");
+// Row timers and quota countdowns share one non-ticking format: "<1m", "4m", "1h 04m", "2d 3h".
+assert.equal(T.quotaCountdown(0),"<1m");assert.equal(T.quotaCountdown(59),"<1m");assert.equal(T.quotaCountdown(60),"1m");
+assert.equal(T.quotaCountdown(3599),"59m");assert.equal(T.quotaCountdown(3600+240),"1h 04m");assert.equal(T.quotaCountdown(2*86400+3*3600),"2d 3h");
 for(const seconds of [5,59,61,247,600,3599,3600,3661,90000,266400]) {
   const elapsed=T.runwayStateElapsed({status:"running",stateSince:new Date(fixedNow-seconds*1000).toISOString()});
   assert.equal(elapsed,T.quotaCountdown(seconds),`elapsed and widget quota countdowns match at ${seconds}s`);
@@ -239,7 +244,7 @@ assert.equal(T.ageShort(fixedNow-2*86400000),"2d");
   assert.equal(T.resetParts("reset unavailable").time,"—:—");
   assert.equal(T.resetAt({reset:"resets 1h 00m"},new Date(fixedNow-60000).toISOString()),fixedNow+3540000);
   const low=T.resetView({fiveHour:{percent:94,resetAt:at(0,3,8)},limitsUpdatedAt:new Date(fixedNow).toISOString()},"fiveHour");
-  assert.equal(low.usedText,"94% used");assert.equal(low.usedPercent,94);assert.equal(low.tone,"err");assert.equal(low.countdown,"38m 00s");assert.equal(low.stale,"");
+  assert.equal(low.usedText,"94% used");assert.equal(low.usedPercent,94);assert.equal(low.tone,"err");assert.equal(low.countdown,"38m");assert.equal(low.stale,"");
   const weeklyLow=T.resetView({weekly:{percent:88,resetAt:at(2,8,30)},limitsUpdatedAt:ago(120)},"weekly");
   assert.equal(weeklyLow.tone,"");assert.equal(weeklyLow.usedText,"88% used");assert.equal(weeklyLow.stale,"");
   assert.equal(T.resetView({weekly:{percent:81},limitsUpdatedAt:new Date(fixedNow).toISOString()},"weekly").tone,"err");

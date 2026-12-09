@@ -70,14 +70,14 @@ const provider = { name: "Codex", connected: true, chats: [parent, child], fiveH
 T.render({ generatedAt: stamp(0), enabledProviders: ["Codex"], providers: [provider] });
 const parentHTML = T.rowHTML(T.state.forest.rows.find(chat => chat.id === parent.id));
 const childHTML = T.rowHTML(T.state.forest.rows.find(chat => chat.id === child.id));
-for (const slot of ["title", "timing", "status", "activity-column", "path-column", "tokens"]) assert.ok(parentHTML.includes(`data-runway-slot="${slot}"`), `parent has ${slot} slot`);
+for (const slot of ["title", "status", "activity-column", "path-column", "tokens"]) assert.ok(parentHTML.includes(`data-runway-slot="${slot}"`), `parent has ${slot} slot`);
 assert.match(parentHTML, /title="Context occupancy: 160000 \/ 258400 tokens"/);
 assert.match(parentHTML, /Cache 80%/);
-assert.match(parentHTML, /runway-refined-elapsed">2m 00s/);
-assert.match(parentHTML, /runway-state-word runway-waiting-link[^>]*>Waiting/);
+assert.match(parentHTML, /runway-refined-elapsed">2m</);
+assert.match(parentHTML, /runway-waiting-link runway-status-timer[^>]*><span data-runway-slot="elapsed"/, "a waiting parent opens its question from its timer, like a waiting subagent");
 assert.match(parentHTML, /data-runway-slot="status"[^>]*data-own-waiting="true" data-child-waiting="false"/);
 assert.match(parentHTML, /data-runway-slot="tree-anchor"/);
-assert.match(parentHTML, /runway-state-glyph/);
+assert.match(parentHTML, /runway-status-dot[^>]*aria-label="Waiting"/);
 assert.doesNotMatch(parentHTML, /runway-context-label">Context/, "the context label remains omitted");
 assert.match(parentHTML, /D:\\work\\sample-app/);
 assert.doesNotMatch(parentHTML, /must not appear/);
@@ -103,7 +103,7 @@ assert.match(T.runwayQuestionPopover(T.state.forest.rows.find(chat => chat.id ==
 const compacting = { ...T.state.forest.rows.find(chat => chat.id === child.id), status: "compacting", compactionStartedAt: stamp(0), stateSince: stamp(0), latestMessageAt: null };
 const compactingHTML = T.rowHTML(compacting);
 assert.equal((compactingHTML.match(/>Compacting</g) || []).length, 1, "Compacting appears once");
-assert.doesNotMatch(parentHTML, /Waiting for input/, "Waiting is not repeated as activity");
+assert.equal((parentHTML.match(/>Waiting for input</g) || []).length, 1, "a timed waiting parent says Waiting for input once, in its activity line, like a subagent");
 
 const noCache = T.rowHTML({ ...T.state.forest.rows.find(chat => chat.id === child.id), lastRequest: { input: 0, cached: 0 } });
 assert.doesNotMatch(noCache, /Cache \d+%/);
@@ -594,3 +594,14 @@ T.renderRunwayCounts({ roots: 2, total: 3, waiting: 1 });
 assert.match(node("#notch-counts").innerHTML, /data-count-slot="waiting"[^>]*data-action="jump-waiting"[^>]*role="button"/);
 T.renderRunwayCounts({ roots: 2, total: 3, waiting: 0 });
 assert.doesNotMatch(node("#notch-counts").innerHTML, /jump-waiting/, "no jump target when nothing waits");
+// Counts: neutral ink with subagent-only tooltips; the waiting badge keeps its yellow attention tone.
+T.renderRunwayCounts({ roots: 1, total: 1, waiting: 0 });
+assert.match(node("#notch-counts").innerHTML, /aria-label="1 active subagent"/, "the active badge names subagents");
+assert.match(node("#notch-counts").innerHTML, /aria-label="1 active chat"/, "the chats badge names active chats");
+assert.doesNotMatch(node("#notch-counts").innerHTML, /t-live/, "counts do not use the green live tone");
+T.renderRunwayCounts({ roots: 2, total: 3, waiting: 1 });
+assert.match(node("#notch-counts").innerHTML, /runway-count-waiting t-attn/, "the waiting badge stays yellow");
+// Collapsed strip keeps the word "used"; a blocked band draws an empty muted bar; the toolbar clock is neutral ink.
+assert.doesNotMatch(css, /runway-compact:not\(\.phone\) \.rr-left i\{display:none;\}/, "the collapsed strip keeps the word used");
+assert.match(css, /\.meter i\.is-blocked\{background:var\(--muted\);\}/, "a blocked band draws its bar muted");
+assert.match(css, /#toolbar-clock\{color:var\(--ink\);\}/, "the toolbar clock is neutral ink");
