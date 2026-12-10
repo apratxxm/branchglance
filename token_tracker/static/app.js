@@ -422,7 +422,7 @@ function syncCompactNotch(count,items) {
       if(item.active)notch.activeKeys?.add(item.key);
     }
     // Nor is a run that ended while its hidden parent made it look like a top-level chat.
-    for(const item of current.values()){const was=notch.workStates.get(item.key);if(was&&!was.active&&was.subagent!==item.subagent){was.finished=true;was.wasActive=false;}}
+    for(const item of current.values()){const was=notch.workStates.get(item.key);if(was&&!was.active&&!item.active&&was.subagent!==item.subagent){was.finished=true;was.wasActive=false;}}
     notch.quietProviders.clear();
   }
   const lifecycle=lifecycleStates(current);
