@@ -333,9 +333,9 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .dash-view-notes{position:relative;flex:1;min-width:0;display:grid;justify-items:end;}
 .dash-view-notes>span{grid-area:1/1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--d-mute);font-size:var(--in-text);font-variant-numeric:tabular-nums;opacity:0;visibility:hidden;transition:opacity 180ms ease,visibility 0s 180ms;}
 .dash-views[data-view="usage"] .dash-view-notes>[data-pane="usage"],.dash-views[data-view="work"] .dash-view-notes>[data-pane="work"]{opacity:1;visibility:visible;transition:opacity 180ms ease;}
-.dash-stage{flex:1 1 auto;min-height:0;margin-top:12px;overflow:clip;}
+.dash-stage{flex:1 1 auto;min-height:0;margin:12px -8px 0;overflow:clip;}
 .dash-track{display:flex;height:100%;transform:translateX(calc(var(--view,0)*-100%));transition:transform 320ms cubic-bezier(.22,1,.36,1);}
-.dash-pane{flex:0 0 100%;min-width:0;height:100%;display:flex;flex-direction:column;opacity:1;transition:opacity 240ms ease;}
+.dash-pane{flex:0 0 100%;min-width:0;box-sizing:border-box;padding:0 8px;height:100%;display:flex;flex-direction:column;opacity:1;transition:opacity 240ms ease;}
 .dash-pane[inert]{opacity:0;}
 .dash-pane[data-pane="usage"] .dash-plot{flex:1 1 auto;min-height:0;}
 

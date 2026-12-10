@@ -149,7 +149,7 @@
     const format=value=>cost?compactMoney(value):number(value),top=totals.reduce((a,b)=>b.value>a.value?b:a);
     if(!(top.value>0))return "";
     const when=data.hourly?clockLabel(Number(String(top.date).slice(11,13))):dayLabel(top.date);
-    return `${format(totals.reduce((sum,row)=>sum+row.value,0)/totals.length)} ${data.hourly?"an hour":"a day"} on average, most on ${when}`;
+    return `${format(totals.reduce((sum,row)=>sum+row.value,0)/totals.length)} ${data.hourly?"an hour":"a day"} on average, most ${data.hourly?"at":"on"} ${when}`;
   }
   // The split: a bar under the total, and one switch per provider that also hides it from Insights.
   function providersHTML(data){
@@ -507,6 +507,9 @@
     root.addEventListener("pointerout",event=>{if(activeMode==="pointer"&&pointOf(event)&&!event.relatedTarget?.closest?.(".dash-point"))dismissTooltip();});
     root.addEventListener("focusout",event=>{if(activeMode==="focus"&&pointOf(event)&&!event.relatedTarget?.closest?.(".dash-point"))dismissTooltip();});
     root.addEventListener("scroll",()=>dismissTooltip(),true);
+    // A readout placed while the window was still growing would stay in the wrong place. The next pointer move brings it back.
+    window.addEventListener("resize",()=>dismissTooltip());
+    root.addEventListener("pointermove",event=>{const point=pointOf(event);if(point&&activePoint==null)show(point,"pointer");});
     // Escape dismisses a visible readout and is consumed so the dashboard stays open. With none, Escape is left alone.
     window.addEventListener("keydown",event=>{if(event.key!=="Escape"||!tip.classList?.contains?.("is-visible"))return;dismissTooltip();event.stopPropagation();event.preventDefault();},true);
     // Roving focus: one point is in the tab order. Arrows move focus (and the tooltip with it); Home and End jump to the ends.

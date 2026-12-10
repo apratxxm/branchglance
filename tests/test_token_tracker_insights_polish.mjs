@@ -237,11 +237,11 @@ dashboard.state.insights={range:"24h",generatedAt:today.toISOString(),providers:
 dashboard.state.range="24h";dashboard.state.metric="tokens";
 values.set("branchglanceClockFormat","12");
 let hourly=dashboard.insightsHTML();
-assert.match(hourly,/dash-chart-note">[^<]*most on 11 PM<\/span>/,"12-hour stamps read 11 PM with no minutes");
+assert.match(hourly,/dash-chart-note">[^<]*most at 11 PM<\/span>/,"12-hour stamps read 11 PM with no minutes");
 assert.match(hourly,/&quot;date&quot;:&quot;Fri, 11 PM&quot;/,"12-hour tooltip stamps read 11 PM");
 values.set("branchglanceClockFormat","24");
 hourly=dashboard.insightsHTML();
-assert.match(hourly,/dash-chart-note">[^<]*most on 23:00<\/span>/,"24-hour stamps read 23:00");
+assert.match(hourly,/dash-chart-note">[^<]*most at 23:00<\/span>/,"24-hour stamps read 23:00");
 values.set("branchglanceClockFormat","12");
 
 // Work figures: the kind rings carry exact kind totals; the matrix table's number formats, title and sr-only texts, folded-column labels and cost-cell lower-bound formats no longer exist (removed, see report).

@@ -424,7 +424,7 @@ const content={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
 const tip={replaceChildren(){},classList:{add:x=>tipClasses.add(x),remove:x=>tipClasses.delete(x)},style:{},setAttribute(k,v){this[k]=v;},getBoundingClientRect:()=>({width:100,height:40})};
 const root={dataset:{},addEventListener:(name,fn)=>{listeners[name]=fn;}};
 const docs={querySelector:sel=>({"#dashboard-content":content,"#dashboard-view":root,"#dash-tooltip":tip}[sel]||null),querySelectorAll:()=>[],addEventListener(){},createElement:tag=>({tagName:tag,style:{},classList:{add(){},remove(){}}})};
-const win={__TOKEN_TRACKER_DASHBOARD_TEST__:true,addEventListener(){},innerWidth:800,innerHeight:600};
+const winListeners={},win={__TOKEN_TRACKER_DASHBOARD_TEST__:true,addEventListener:(name,fn)=>{winListeners[name]=fn;},innerWidth:800,innerHeight:600};
 const fake={window:win,document:docs,Intl,Date,Math,Number,JSON,Map,Set,Array,Promise,localStorage,AbortSignal:{timeout:ms=>({timeout:ms})},location:{origin:"http://localhost"},fetch:async()=>({ok:false}),setTimeout:fn=>{const id=++nextTimer;scheduled.set(id,fn);return id;},clearTimeout:id=>scheduled.delete(id),setInterval:()=>1,clearInterval(){},requestAnimationFrame:fn=>frames.push(fn)};
 vm.createContext(fake);vm.runInContext(source,fake);
 const ui=win.__tokenTrackerDashboardTest;ui.state.open=true;ui.state.range="30d";ui.state.tab="insights";
@@ -444,6 +444,10 @@ assert.equal(tip["aria-hidden"],"true");
 listeners.scroll();docs.activeElement=null;
 frames.splice(0).forEach(fn=>fn());
 assert.equal(tip["aria-hidden"],"true","scroll cannot restore a stale tooltip");
+listeners.pointermove({target:point});
+assert.equal(tip["aria-hidden"],"false","moving the pointer brings the tooltip back");
+winListeners.resize();
+assert.equal(tip["aria-hidden"],"true","a tooltip placed before a resize does not stay in the old place");
 
 // Existing fallback refreshes from a newer stats snapshot, retaining it if the next refresh fails.
 dashboard.state.insights=dashboard.normalizeStats({providers:[{name:"Old",tracked31Days:2,activity:[]}]});
