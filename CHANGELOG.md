@@ -4,6 +4,11 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Providers has Auto, Show and Hide for each provider. Auto leaves out limits a provider does not have.
+- With one provider on screen, the widget is a row shorter: both limits share the top row.
+
 ### Changed
 
 - On Windows, the chat list grows to the height of the monitor before it scrolls, instead of stopping at 420 px.

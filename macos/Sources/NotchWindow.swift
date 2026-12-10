@@ -14,6 +14,7 @@ let compactSizes: [String: CGSize] = [
     "dashboard": CGSize(width: 720, height: 608),
 ]
 let compactInspectMaxHeight: CGFloat = 420
+let compactOneLimitSaving: CGFloat = 34
 let notchWidth: CGFloat = 680, notchCollapsedHeight: CGFloat = 148
 
 final class NotchPanel: NSPanel {

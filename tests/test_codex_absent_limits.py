@@ -221,11 +221,17 @@ def test_absent_plan_clears_a_far_retry_even_with_nothing_scheduled(tmp_path):
 
 
 def test_a_slow_clock_does_not_stop_a_known_five_hour_window(tmp_path):
-    watcher = make(tmp_path, Clock(), Codex=Sender())
+    clock, sender = Clock(), Sender()
+    watcher = make(tmp_path, clock, Codex=sender)
     deadline = T0 + 7 * 3600  # this PC's clock is two hours behind
     for step in (0, 2):
         watcher.check_provider("Codex", LimitSample(20, 12, T0 + step, deadline, five_hour_length_known=True))
     assert provider(watcher, "Codex")["nextGreetingAt"] == deadline
+    clock.now = deadline + 1
+    for _ in range(2):  # at 0% the reported deadline always looks 7 hours away
+        watcher.check_provider("Codex", LimitSample(0, 12, clock.now, clock.now + 7 * 3600, five_hour_length_known=True))
+        clock.now += 2
+    assert sender.calls == 1
 
 
 def test_a_far_unlabelled_deadline_ends_verification(tmp_path):
@@ -233,3 +239,22 @@ def test_a_far_unlabelled_deadline_ends_verification(tmp_path):
     _seed_far_schedule(watcher)
     watcher.check_provider("Codex", LimitSample(25, None, T0, T0 + FAR))
     assert provider(watcher, "Codex")["awaitingVerification"] is False
+
+
+def test_not_installed_is_told_apart_from_a_failed_read(monkeypatch):
+    from token_tracker.codex_client import CodexAppServer, CodexNotInstalled, CodexUnavailable
+    client = CodexAppServer.__new__(CodexAppServer)
+    client.executable = None
+    with pytest.raises(CodexNotInstalled):
+        client.snapshot()
+    assert issubclass(CodexNotInstalled, CodexUnavailable)
+    for error, expected in ((CodexNotInstalled("x"), True), (CodexUnavailable("x"), None)):
+        codex = providers.CodexProvider()
+
+        def fail(error=error):
+            raise error
+
+        monkeypatch.setattr(codex.client, "snapshot", fail)
+        monkeypatch.setattr(codex, "_local_threads", lambda **_: [])
+        monkeypatch.setattr(codex, "_with_agents", lambda chats, **_: chats)
+        assert codex.snapshot().get("notInstalled") is expected

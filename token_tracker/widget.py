@@ -627,6 +627,7 @@ COMPACT_NOTCH_SIZES = {"idle": (328, 100), "rest": (328, 100),
                        "controls": (328, 110), "inspect": (560, 114),
                        "dashboard": (720, 608)}
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
+COMPACT_ONE_LIMIT_SAVING = 34  # one row of limits
 COMPACT_DRAG_LEASE_SECONDS = 60
 COMPACT_DRAG_WATCHDOG_SECONDS = 0.10
 # Keep the open movement proportional to the chat-list fade delay (midpoint).
@@ -1062,6 +1063,9 @@ def _compact_notch_dimensions(mode, height=None):
     if mode == "inspect":
         # No limit here: _notch_target fits the list to the usable height of the widget's monitor.
         return width, round(max(default_height, height if height is not None else default_height))
+    if mode in ("idle", "rest", "controls") and height is not None:
+        # One limit column drops the bottom row.
+        return width, round(min(default_height, max(default_height - COMPACT_ONE_LIMIT_SAVING, height)))
     if mode == "dashboard" and height is not None:
         # The 24h panel is shorter; every other dashboard view keeps the full 608px.
         return width, round(min(default_height, max(COMPACT_DASHBOARD_MIN_HEIGHT, height)))
@@ -2680,7 +2684,7 @@ class WidgetApp:
         if self.compact_profile:
             mode = self._compact_notch_mode or "idle"
             width_logical, height_logical = _compact_notch_dimensions(
-                mode, self.notch_height if mode in ("inspect", "dashboard") else None)
+                mode, self.notch_height)
             width = min(round(width_logical * scale), right-left)
             height = min(round(height_logical * scale), bottom-top)
             x, y = left + (right-left-width) // 2, top
@@ -3832,7 +3836,7 @@ class WidgetApp:
             on_top=True,
             resizable=True,
             min_size=(min(300, window_width),
-                      min(100 if self.compact_profile else NOTCH_COLLAPSED_HEIGHT, window_height)
+                      min(66 if self.compact_profile else NOTCH_COLLAPSED_HEIGHT, window_height)
                       if self.notch_mode else 100),
             js_api=WindowApi(self.minimize, self.toggle_maximize, self.hide, self.size, self.resize,
                              self.fit_opening_size, self.set_notch, self.get_monitors, self.select_monitor, self.recenter,

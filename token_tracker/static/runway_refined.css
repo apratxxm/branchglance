@@ -634,3 +634,9 @@ body.runway-refined.runway-compact:not([data-notch-mode="inspect"]):not(.phone) 
 .quiet-row{display:flex;justify-content:space-between;gap:12px;height:22px;line-height:22px;white-space:nowrap;}
 .quiet-row span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .quiet-child{padding-left:12px;}
+
+/* One limit column: the 5-hour and weekly limits share the top row. */
+body.runway-refined.runway-compact.one-limit:not(.phone) .resets{width:50%;}
+body.runway-refined.runway-compact.one-limit:not(.phone) .weekly-resets{position:absolute;top:2px;right:0;width:50%;}
+body.runway-refined.runway-compact.one-limit:not(.phone) #resets[data-provider-count="1"],
+body.runway-refined.runway-compact.one-limit:not(.phone) .weekly-resets[data-provider-count="1"]{grid-template-columns:46px minmax(0,1fr);}

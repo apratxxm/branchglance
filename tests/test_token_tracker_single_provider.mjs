@@ -27,7 +27,7 @@ assert.match(app, /visible=names\.length>=2/, "source switch is visible only wit
 assert.match(app, /const group=\$\('#source-switch'\);if\(!group\)\{/, "missing switch group returns early");
 
 // Both providers present: the source list still offers both, in fixed order (nothing changes).
-assert.match(app, /function sourceNames\(snapshot\) \{ const visible=visibleProviderNames\(snapshot\);return SOURCES\.filter\(name=>visible\.has\(name\)\); \}/,
+assert.match(app, /function policySourceNames\(snapshot\) \{ const visible=visibleProviderNames\(snapshot\);return SOURCES\.filter\(name=>visible\.has\(name\)\); \}/,
   "source names are the visible providers in fixed order");
 
 // Empty tree: one quiet line when the visible provider(s) have no chats; nothing changes when chats exist.

@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from .codex_client import CodexAppServer, CodexUnavailable
+from .codex_client import CodexAppServer, CodexNotInstalled, CodexUnavailable
 from .claude_statusline import merge_usage
 
 CLAUDE_DISPLAY_USAGE_AGE_SECONDS = 600  # matches the widget's quota freshness (app.js resetView)
@@ -5181,6 +5181,7 @@ class CodexProvider:
         local = self._local_usage(session_paths=session_paths)
         chat_errors: list[str] = []
         appserver_rows = True
+        not_installed = False
         try:
             snap = self.client.snapshot()
             rate = snap.rate_limits.get("rateLimits") or {}
@@ -5195,8 +5196,9 @@ class CodexProvider:
             banked = _banked_resets(snap.rate_limits)
             limits_updated_at = datetime.now(timezone.utc).isoformat()
             source = "Codex app server + local session telemetry"
-        except CodexUnavailable:
+        except CodexUnavailable as exc:
             appserver_rows = False
+            not_installed = isinstance(exc, CodexNotInstalled)
             usage_summary = {}
             buckets = []
             chats = self._local_threads(session_paths=session_paths)
@@ -5253,6 +5255,7 @@ class CodexProvider:
             "fiveHour": five_hour,
             "weekly": weekly,
             "bankedResets": banked,
+            **({"notInstalled": True} if not_installed else {}),
             "cache": cache,
             "modelUsage": [
                 {"model": model, **usage}
