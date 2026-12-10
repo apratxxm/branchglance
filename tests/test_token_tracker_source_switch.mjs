@@ -469,6 +469,22 @@ console.log("Branchglance source switch tests passed");
   assert.equal(empty.T.visibleRoots(empty.T.state.forest).length,0,"stopped subagents alone don't give a quiet chat a row");
   assert.equal(line(empty.node).hidden,false);
 
+  const idle=claudeChat("q"),ended=extra=>({...stopped,...extra});
+  assert.equal(label([idle,ended()]),"1 stopped","a stopped run under an idle parent joins the line");
+  {const held=show([idle,ended()]).T;assert.equal(held.visibleRoots(held.state.forest).length,0);}
+  assert.equal(label([idle,ended({stoppedAt:ago(16)})]),"","for 15 minutes");
+  assert.equal(label([claudeChat("q",running()),ended()]),"","not under a working parent");
+  assert.equal(label([idle,ended(),claudeChat("w",quiet(5))]),"1 quiet · 1 stopped");
+  {const held=show([idle,ended()]);held.T.state.quietOpen=true;held.T.renderChats(held.T.state.snapshot.providers);assert.match(line(held.node).innerHTML,/>Stopped 1m</);
+  held.T.state.quietDismissed.set("Claude:q:a",stopped.stoppedAt);held.T.renderChats(held.T.state.snapshot.providers);assert.equal(line(held.node).hidden,true,"a dismissed stopped run stays hidden");}
+
+  for(const [chats,mode] of [[[idle,ended()],"controls"],[[claudeChat("q",quiet(5))],"inspect"]]){
+    const held=show(chats).T;held.applyKeepOpen({ok:true,keepOpen:true,keepOpenRevision:1});held.setNotch(false);
+    assert.equal(held.notch.mode,mode,"keep-open holds for quiet chats, not for stopped ones");
+  }
+  {const held=show([claudeChat("q",{status:"idle"}),ended(),claudeChat("q:b",running({parentId:"q:a"}))]).T;
+  assert.equal(held.trayEntries(held.state.forest.roots[0],{active:false}).map(entry=>entry.key).join(),"Claude:q:a,Claude:q:b","a stopped run still anchors a running one");}
+
   const live=show([claudeChat("q",quiet(5)),claudeChat("q:a",quiet(6,{parentId:"q",silentSince:null,retainedRun:true,runVerified:true}))]);
   assert.equal(live.T.visibleRoots(live.T.state.forest).length,1,"a quiet chat keeps its row while a retained run is alive");
   assert.equal(line(live.node).hidden,true);

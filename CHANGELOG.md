@@ -10,7 +10,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Clicking the waiting count again goes to the next waiting chat.
 - An old Claude limit reading says when it will refresh.
 - A Claude chat that goes quiet while it may still be working folds into one grey "quiet" line under the list. Click it to see the chats, or the × to hide them until they do something new.
-- Stopped subagents no longer reappear while their parent chat is quiet.
+- Stopped subagents no longer reappear while their parent chat is quiet, and stopped runs join the same line instead of taking up rows.
 
 ### Fixed
 

@@ -119,8 +119,9 @@ function compactModeForState(){
   if(dashboardState.open)return 'dashboard';
   if(dashboardState.restoreMode)return dashboardState.restoreMode;
   const focus=compactHasFocus(),explicit=notch.manual||notch.keyboardInspecting||state.searchOpen||Boolean(state.popover);
+  // Keep-open ignores a list holding only stopped runs.
   // With no active chats there is nothing to show: keep-open, hover and focus stay on the toolbar.
-  if(explicit||(notch.active>0||notch.quiet>0)&&(keepOpenState.value||notch.autoExpanded||notch.inspecting||focus))return 'inspect';
+  if(explicit||(notch.active>0||notch.quiet>0)&&(keepOpenState.value&&(notch.active>0||notch.quietHolds)||notch.autoExpanded||notch.inspecting||focus))return 'inspect';
   return 'controls';
 }
 function blurPointerToolbarFocus(mode){
@@ -157,7 +158,7 @@ async function syncWidgetLock() {
   const initial=!widgetLock.known;
   try{
     const result=await waitForBridge(window.pywebview?.api?.get_widget_lock?.(),10000,"Widget lock status timed out.");if(!applyWidgetLock(result))return null;
-    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(runwayVisibleActive).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
+    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(chat=>runwayVisibleActive(chat)&&!runwayStoppedRun(chat)).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
     return result;
   }catch{return null;}
 }
@@ -1159,7 +1160,7 @@ function visibleRoots(forest, days=state.windowDays) {
     const rows=[chat,...chat.descendants],matches=!query.active||rows.some(row=>matchesQuery(row,query));
     const hiddenMatch=query.flags.has("hidden")&&rows.some(row=>state.hiddenChats.has(row.key)&&matchesQuery(row,query));
     return (state.showHidden||!state.hiddenChats.has(chat.key)||hiddenMatch)&&
-      (hiddenMatch||rows.some(row=>state.pins.has(row.key)||!(row.retainedRun===true&&stamp(row.stoppedAt)&&runwayQuiet(chat))&&(row.retainedRun===true||runwayVisibleActive(row)))||runwayActionable(chat)||chat.descendants.some(runwayActionable))&&matches;
+      (hiddenMatch||rows.some(row=>state.pins.has(row.key)||!runwayStoppedRun(row)&&(row.retainedRun===true||runwayVisibleActive(row)))||runwayActionable(chat)||chat.descendants.some(runwayActionable))&&matches;
   });
 }
 function nextWindowWithChats(forest) {
@@ -1780,7 +1781,9 @@ function noteLiveness(chat, live) {
 // The tray is a live control surface, not agent history. Never retain completed or failed children.
 // Auto-review/guardian sessions are internal bookkeeping; surface them only when they need a reply.
 const runwayActionable = a => runwayCurrentEvidenceFresh()&&!runwayTerminated(a)&&(runwayWaiting(a)||recentFail(a)||runwayEffectiveStatus(a)==='failed');
-const isVisibleAgent = a => a.retainedRun===true||runwayVisibleActive(a)||runwayActionable(a);
+// A run kept after it ended: it joins the quiet line instead of taking a row.
+const runwayStoppedRun = a => a.retainedRun===true&&stamp(a.stoppedAt)>0;
+const isVisibleAgent = a => !runwayStoppedRun(a)&&(a.retainedRun===true||runwayVisibleActive(a))||runwayActionable(a);
 function trayState(chat) {
   return chat.descendants.some(isVisibleAgent)?"active":"resting";
 }
@@ -1795,19 +1798,26 @@ function runwayQuiet(chat) {
   const since=stamp(chat.silentSince),age=Date.now()-since;
   return Boolean(since)&&age>QUIET_AFTER_MS&&age<=QUIET_MAX_MS;
 }
-// Quiet chats with no row of their own, grouped by top-level chat: one job counts once.
+const quietToken=chat=>runwayQuiet(chat)?chat.silentSince:chat.stoppedAt;
+// Stopped children of a working parent aren't shown at all.
+const hiddenStopped=(a,parent)=>Boolean(parent&&(runwayRunning(parent)||runwayQuiet(parent))&&(runwayTerminated(a)||a.stateDetail==='stopped'||a.executionTerminalAt));
+// Quiet chats and stopped runs with no row of their own, grouped by top-level chat: one job counts once.
 function quietGroups(forest, roots, query) {
   const drawn=new Set();
   for(const root of roots){drawn.add(root.key);for(const key of shownAgents(root))drawn.add(key);}
+  const byKey=new Map(forest.rows.map(chat=>[chat.key,chat])),fresh=runwayCurrentEvidenceFresh();
+  const stopped=chat=>fresh&&runwayStoppedRun(chat)&&Date.now()-stamp(chat.stoppedAt)<900000&&!hiddenStopped(chat,byKey.get(treeParentKey(chat)));
   return forest.roots.filter(root=>!state.hiddenChats.has(root.key)).map(root=>[root,...root.descendants].filter(chat=>
-    runwayQuiet(chat)&&!drawn.has(chat.key)&&state.quietDismissed.get(chat.key)!==chat.silentSince&&(!query.active||matchesQuery(chat,query)))).filter(rows=>rows.length);
+    (runwayQuiet(chat)||stopped(chat))&&!drawn.has(chat.key)&&state.quietDismissed.get(chat.key)!==quietToken(chat)&&(!query.active||matchesQuery(chat,query)))).filter(rows=>rows.length);
 }
 function renderQuietLine(groups) {
   const line=$('#quiet-line');if(!line)return;
   line.hidden=!groups.length;
-  const open=state.quietOpen,html=!groups.length?'':'<div class="quiet-head"><button class="quiet-toggle" data-action="quiet-toggle" aria-expanded="'+open+'" title="No events for a few minutes; may still be working">'+groups.length+' quiet</button>'+
-    '<button class="quiet-dismiss" data-action="quiet-dismiss" aria-label="Hide quiet chats" title="Hide until they do something new"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button></div>'+
-    (open?'<div class="quiet-rows">'+groups.flatMap(rows=>rows.map(chat=>'<div class="quiet-row'+(hasTreeParent(chat)?' quiet-child':'')+'"><span>'+esc(chat.title||chat.agentName||'Chat')+'</span><span>Quiet '+Math.floor((Date.now()-stamp(chat.silentSince))/60000)+'m</span></div>')).join('')+'</div>':'');
+  const quiet=groups.filter(rows=>rows.some(runwayQuiet)).length,stopped=groups.length-quiet;
+  const label=[quiet?quiet+' quiet':'',stopped?stopped+' stopped':''].filter(Boolean).join(' · ');
+  const open=state.quietOpen,html=!groups.length?'':'<div class="quiet-head"><button class="quiet-toggle" data-action="quiet-toggle" aria-expanded="'+open+'" title="Quiet chats may still be working">'+label+'</button>'+
+    '<button class="quiet-dismiss" data-action="quiet-dismiss" aria-label="Hide these chats" title="Hide until they do something new"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button></div>'+
+    (open?'<div class="quiet-rows">'+groups.flatMap(rows=>rows.map(chat=>'<div class="quiet-row'+(hasTreeParent(chat)?' quiet-child':'')+'"><span>'+esc(chat.title||chat.agentName||'Chat')+'</span><span>'+(runwayQuiet(chat)?'Quiet ':'Stopped ')+Math.floor((Date.now()-stamp(quietToken(chat)))/60000)+'m</span></div>')).join('')+'</div>':'');
   if(line._html!==html){
     const focused=line.contains?.(document.activeElement)&&document.activeElement.dataset?.action;
     line.innerHTML=html;line._html=html;
@@ -1817,8 +1827,7 @@ function renderQuietLine(groups) {
 // Keys of the subagents that get a row: the visible ones and the parents that hold them in place.
 function shownAgents(chat) {
   const allDescendants=chat.descendants||[],byParent=new Map([chat,...allDescendants].map(a=>[a.key,a]));
-  const hiddenStopped=a=>{const parent=byParent.get(treeParentKey(a));return Boolean(parent&&(runwayRunning(parent)||runwayQuiet(parent))&&(runwayTerminated(a)||a.stateDetail==='stopped'||a.executionTerminalAt));};
-  const needed=new Set(allDescendants.filter(a=>!hiddenStopped(a)&&isVisibleAgent(a)).map(a=>a.key));
+  const needed=new Set(allDescendants.filter(a=>!hiddenStopped(a,byParent.get(treeParentKey(a)))&&isVisibleAgent(a)).map(a=>a.key));
   const byKey=new Map(allDescendants.map(a=>[a.key,a]));
   for(const key of [...needed]){let row=byKey.get(key),seen=new Set();while(row){const parent=treeParentKey(row);if(!parent||seen.has(parent)||!byKey.has(parent))break;seen.add(parent);needed.add(parent);row=byKey.get(parent);}}
   return needed;
@@ -1966,7 +1975,7 @@ function renderChats(providers) {
         state.liveRecoveryPending=false;
       }
       if(evidenceFresh)for(const item of workItems)if(item.questionId){if(state.seenQuestions.size>500)state.seenQuestions.clear();state.seenQuestions.add(item.questionId);}
-      const quiet=quietGroups(forest,roots,query);notch.quiet=quiet.length;renderQuietLine(quiet);
+      const quiet=quietGroups(forest,roots,query);notch.quiet=quiet.length;notch.quietHolds=quiet.some(rows=>rows.some(runwayQuiet));renderQuietLine(quiet);
       syncNotch(activeCount,workItems);
       updateSourceSwitch();
     const available=activeCount>0||roots.length>0||notch.quiet>0||state.hiddenChats.size>0||keepOpenState.value||state.searchOpen||Boolean(state.popover)||compactHasFocus();
@@ -2732,7 +2741,7 @@ function handleClick(event) {
   else if(action==="jump"){jumpTo(button.dataset.target,button.dataset.sub);return;}
   else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
   else if(action==='quiet-dismiss'){
-    const forest=state.forest;if(forest)for(const rows of quietGroups(forest,visibleRoots(forest),parseQuery(state.query)))for(const chat of rows)state.quietDismissed.set(chat.key,chat.silentSince);
+    const forest=state.forest;if(forest)for(const rows of quietGroups(forest,visibleRoots(forest),parseQuery(state.query)))for(const chat of rows)state.quietDismissed.set(chat.key,quietToken(chat));
     state.quietOpen=false;if(state.snapshot)renderChats(providersFor(state.snapshot));return;
   }
   else if(action==='hide-chat'){state.hiddenChats.has(key)?state.hiddenChats.delete(key):state.hiddenChats.add(key);saveHiddenChats();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
