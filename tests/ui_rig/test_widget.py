@@ -331,7 +331,7 @@ def test_settings_rerender_keeps_reset_form_loaded(page, settings_window):
     open_settings(page)
     expect(page.locator(ui.RESET_GROUP)).to_be_visible()
     summary = page.locator(ui.RESET_GROUP).inner_text()
-    assert "Saved choice:" in summary and "Manage in Settings" in summary, summary
+    assert "Saved choice:" in summary and "Manage automation and data" in summary, summary
     page.get_by_role("switch", name="Lock widget position").click()
     page.locator(f'{ui.CLOCK}[aria-pressed="false"]').click()
     expect(page.locator(f'{ui.CLOCK}[aria-pressed="true"]')).to_have_count(1)
@@ -357,8 +357,8 @@ def test_settings_reachable(page):
     # The widget retains a read-only reset summary; the editable Settings form is a native window.
     expect(page.locator(ui.RESET_GROUP)).to_be_visible()
     expect(page.locator(ui.RESET_GROUP)).to_contain_text("Saved choice:")
-    expect(page.locator(ui.RESET_GROUP)).to_contain_text("managed in the native Settings window")
-    expect(page.locator(ui.RESET_GROUP).get_by_role("button", name="Manage in Settings")).to_be_visible()
+    expect(page.locator(ui.RESET_GROUP)).to_contain_text("changed in their own protected window")
+    expect(page.locator(ui.RESET_GROUP).get_by_role("button", name="Manage automation and data")).to_be_visible()
     content.evaluate("el => new Promise(resolve => { let last = -1, stable = 0; const tick = () => { const h = el.scrollHeight; stable = h === last ? stable + 1 : 0; last = h; if (stable >= 3) resolve(); else requestAnimationFrame(tick); }; tick(); })")
     size = content.evaluate("el => ({scroll: el.scrollHeight, client: el.clientHeight})")
     assert size["scroll"] > size["client"]

@@ -12,6 +12,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 ### Changed
 
 - On Windows, the chat list grows to the height of the monitor before it scrolls, instead of stopping at 420 px.
+- Settings has one link to the protected window, under Automation and data, instead of two.
 - Clicking the waiting count again goes to the next waiting chat.
 - An old Claude limit reading says when it will refresh.
 - A Claude chat that goes quiet while it may still be working folds into one grey "quiet" line under the list. Click it to see the chats, or the × to hide them until they do something new.
@@ -23,6 +24,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - A failed Claude or Codex greeting shows a red dot beside that provider's 5-hour limit.
 - A successful Claude greeting clears earlier failures.
 - A subagent that only goes quiet, or whose connection drops, no longer opens the widget as if it had finished.
+- With three counters showing, the close button of the small widget no longer runs past its edge.
 - If a new hotkey cannot be saved, the old one keeps working.
 - A Codex plan without a 5-hour or weekly limit no longer shows its monthly limit as a 5-hour one.
 - A failure to link chats is recorded by error type for the debug report.

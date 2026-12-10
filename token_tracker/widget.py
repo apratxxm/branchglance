@@ -3424,7 +3424,7 @@ class WidgetApp:
         gui = getattr(webview, "guilib", None)
         if gui is None:
             child = webview.create_window(
-                "Reset action settings", f"{RESET_ACTIONS_URL}#t={token}",
+                "Automation and data", f"{RESET_ACTIONS_URL}#t={token}",
                 width=440, height=540, min_size=(360, 360), resizable=True,
                 background_color="#111316", js_api=settings_api)
             if not register_child(child):
@@ -3444,7 +3444,7 @@ class WidgetApp:
         # BrowserForm, EdgeChrome and the first CoreWebView2 navigation.
         uid = "child_" + secrets.token_hex(4)
         child = webview.Window(
-            uid, "Reset action settings", f"{RESET_ACTIONS_URL}#t={token}",
+            uid, "Automation and data", f"{RESET_ACTIONS_URL}#t={token}",
             width=440, height=540, min_size=(360, 360), resizable=True,
             background_color="#111316", js_api=settings_api)
         webview.windows.append(child)
