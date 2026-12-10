@@ -753,6 +753,23 @@ def test_transient_failure_stays_armed_and_retries_after_15_minutes(tmp_path):
     assert provider(watcher, "Codex")["armed"] is False
 
 
+def test_failed_greeting_waits_literal_900_seconds_before_resend(tmp_path):
+    clock = Clock()
+    sender = Sender({"ok": False, "error": "connection reset", "returnCode": 1}, {"ok": True})
+    watcher = make(tmp_path, clock, Codex=sender)
+    watcher.check_provider("Codex", LimitSample(100, 20, T0))
+    clock.advance(60)
+    watcher.check_provider("Codex", LimitSample(0, 20, T0 + 60))
+    assert sender.calls == 1
+    assert provider(watcher, "Codex")["lastFailureKind"] == "transient"
+    clock.advance(899)
+    watcher.check_provider("Codex", LimitSample(0, 20, T0 + 959))
+    assert sender.calls == 1
+    clock.advance(1)
+    watcher.check_provider("Codex", LimitSample(0, 20, T0 + 960))
+    assert sender.calls == 2
+
+
 def test_auth_failure_needs_login_backs_off_and_records_one_event(tmp_path):
     clock = Clock()
     auth = {

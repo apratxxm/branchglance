@@ -169,7 +169,7 @@ def test_compact_profile_sizes_modes_and_validates_before_mutating(native_notch,
     assert (rect[2], rect[3]) == (560, 114)
     assert rect[0] + rect[2] / 2 == 960
     app.set_notch(True, 500, False, "inspect")
-    assert (rect[2], rect[3]) == (560, 420)
+    assert (rect[2], rect[3]) == (560, 500)
     assert app.select_monitor("display-two")[1]["selected"] is True
     app.set_notch(True, 200, False, "inspect")
     assert rect == [-1630, 40, 700, 250]
@@ -187,6 +187,46 @@ def test_compact_profile_sizes_modes_and_validates_before_mutating(native_notch,
     assert app._notch_transition[3] == widget.COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS
     app.set_notch(True, 180, False, "inspect")
     assert app._notch_transition[3] == widget.COMPACT_NOTCH_TRANSITION_SECONDS
+
+
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_the_list_grows_to_the_monitors_usable_height_and_shrinks_back(native_notch):
+    app, monitors, rect, _calls = native_notch
+    sizes = lambda *heights: [app.set_notch(True, height, False, "inspect") or rect[:] for height in heights]
+    assert sizes(200, 900, 5000, 114) == [[680, 0, 560, 200], [680, 0, 560, 900], [680, 0, 560, 1080], [680, 0, 560, 114]]
+
+    # Scaled monitor: 1400 px of usable height below a taskbar at the top.
+    app.select_monitor("display-two")
+    assert sizes(5000, 400) == [[-1630, 40, 700, 1400], [-1630, 40, 700, 500]]
+
+    # Small monitor: 600 px of usable height at 150 percent.
+    monitors[0].update(area=(0, 0, 1366, 600), scale=1.5)
+    app.select_monitor("display-one")
+    assert sizes(380, 900, 120) == [[263, 0, 840, 570], [263, 0, 840, 600], [263, 0, 840, 180]]
+    app.set_notch(False, None, False, "controls")
+    assert rect == [437, 0, 492, 165], "the dock keeps its size and place"
+
+
+@pytest.mark.parametrize("locked", [False, True])
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_a_tall_list_moves_up_only_while_it_needs_the_room(native_notch, locked):
+    app, _monitors, rect, _calls = native_notch
+    app._notch_manual_position, app._notch_position, app._notch_reference_width = True, (500, 700), 328
+    app.set_widget_lock(locked, False)
+    app.set_notch(False, None, False, "controls")
+    assert rect == [500, 700, 328, 110]
+    app.set_notch(True, 300, False, "inspect")
+    assert rect == [384, 700, 560, 300]
+    app.set_notch(True, 900, False, "inspect")
+    assert rect == [384, 180, 560, 900]
+    assert app._notch_position == (500, 700), "the saved place is kept"
+    app.set_notch(True, 300, False, "inspect")
+    assert rect == [384, 700, 560, 300]
+    app.set_notch(False, None, False, "controls")
+    assert rect == [500, 700, 328, 110]
+    app.set_notch(True, 900, False, "inspect")
+    app.recenter()
+    assert rect == [680, 0, 560, 900]
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)

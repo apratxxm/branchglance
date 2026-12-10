@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -38,6 +39,21 @@ LIMIT_ONLY_PROVIDERS = ("Claude",)
 _snapshot_executor_lock = threading.Lock()
 _snapshot_executors: set[ThreadPoolExecutor] = set()
 _snapshot_shutdown = False
+
+# A failure that never clears repeats every refresh; more records would push the rest out of the debug report.
+_LINK_FAILURE_LOG_SECONDS = 600.0
+_LINK_FAILURE_LOGGED_AT: dict[tuple[str, str], float] = {}
+
+
+def _log_link_failure(where: str, exc: Exception) -> None:
+    """Record only the error type, at most every 10 minutes: the message may name private paths or chats."""
+    error_type, now = type(exc).__name__, time.monotonic()
+    if now - _LINK_FAILURE_LOGGED_AT.get((where, error_type), float("-inf")) < _LINK_FAILURE_LOG_SECONDS:
+        return
+    _LINK_FAILURE_LOGGED_AT[where, error_type] = now
+    # The class alone, with no traceback, lets the debug report name the error type.
+    logging.getLogger(__name__).warning("Exact chat linking failed in %s (%s)", where, error_type,
+                                        exc_info=(type(exc), None, None))
 
 
 class SnapshotShutdown(BaseException):
@@ -1316,10 +1332,6 @@ def _question_options(value: Any) -> list[str]:
     return []
 
 
-def _claude_transcript_status(path: Path) -> str:
-    return _claude_transcript_state(path)["status"]
-
-
 def _claude_transcript_state(path: Path) -> dict[str, Any]:
     state = _file_memo("claude-status", path, lambda: _claude_recorded_state(path))
     status = _expire_running(path, state["status"])
@@ -1353,10 +1365,6 @@ def _claude_recorded_state(path: Path) -> dict[str, Any]:
         elif item_type in {"user", "assistant"}:
             status, question, detail = "running", None, None
     return {"status": status, "question": question, "detail": detail, **({"options": options} if status == "needs input" and options else {})}
-
-
-def _codex_rollout_status(path_value: str | None) -> str:
-    return _codex_rollout_state(path_value)["status"]
 
 
 def _codex_rollout_state(path_value: str | None) -> dict[str, Any]:
@@ -2640,24 +2648,6 @@ def _codex_activity_detail(args: Any) -> str | None:
     if re.search(r"\b(?:sk-[A-Za-z0-9_-]{12,}|Bearer\s+\S+|AKIA[0-9A-Z]{16})\b|https?://", detail, re.I):
         return None
     return detail
-
-
-def _file_changes(operations: list[tuple[str, str]]) -> dict[str, int]:
-    """Net effect per path over a run: created, modified or deleted (created-then-deleted is no change)."""
-    first: dict[str, str] = {}
-    last: dict[str, str] = {}
-    for op, path in operations:
-        first.setdefault(path, op)
-        last[path] = op
-    counts = {"created": 0, "modified": 0, "deleted": 0}
-    for path, op in last.items():
-        if first[path] == "Add":
-            counts["created"] += op != "Delete"
-        elif op == "Delete":
-            counts["deleted"] += 1
-        else:
-            counts["modified"] += 1
-    return counts
 
 
 def _chat_source(value: Any) -> str | None:
@@ -5976,8 +5966,8 @@ def live_state(budget_seconds: float | None = None) -> dict[str, Any]:
             # A collapsed thread keeps its thread key's position, whichever execution was selected.
             linked.sort(key=lambda row: original_order.get(str(row.get("key")), len(original_order)))
             chats = linked
-        except Exception:
-            pass
+        except Exception as exc:
+            _log_link_failure("live update", exc)
     for chat in chats:
         chat["provider"] = "Codex" if str(chat.get("key") or "").startswith("Codex:") else "Claude"
     from .agent_links import snapshot_graph
@@ -6261,8 +6251,8 @@ def build_snapshot() -> dict[str, Any]:
         try:
             from .agent_links import apply_exact_links
             apply_exact_links(visible_provider_data)
-        except Exception:
-            pass
+        except Exception as exc:
+            _log_link_failure("full refresh", exc)
     graph_rows = []
     for provider in visible_provider_data:
         for row in provider.get("chats") or []:

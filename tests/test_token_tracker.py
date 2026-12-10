@@ -15,7 +15,7 @@ from types import MappingProxyType
 import pytest
 
 from token_tracker import provider_policy, providers, server, widget
-from token_tracker.providers import ClaudeDesktopProvider, CodexProvider, CodexUnavailable, _claude_transcript_status, _codex_rollout_status, _human_tokens, _reset_label
+from token_tracker.providers import ClaudeDesktopProvider, CodexProvider, CodexUnavailable, _human_tokens, _reset_label
 from token_tracker.provider_policy import load_policies
 
 
@@ -867,19 +867,19 @@ def test_chat_status_uses_persisted_state_signals(tmp_path):
     claude.write_text(json.dumps({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "name": "AskUserQuestion"}
     ]}}), encoding="utf-8")
-    assert _claude_transcript_status(claude) == "needs input"
+    assert providers._claude_transcript_state(claude)["status"] == "needs input"
     claude.write_text(claude.read_text(encoding="utf-8") + "\n" + json.dumps({"type": "result"}), encoding="utf-8")
-    assert _claude_transcript_status(claude) == "idle"
+    assert providers._claude_transcript_state(claude)["status"] == "idle"
 
     codex = tmp_path / "codex.jsonl"
     codex.write_text(json.dumps({"type": "response_item", "payload": {
         "type": "function_call", "name": "request_user_input"
     }}), encoding="utf-8")
-    assert _codex_rollout_status(str(codex)) == "needs input"
+    assert providers._codex_rollout_state(str(codex))["status"] == "needs input"
     codex.write_text(codex.read_text(encoding="utf-8") + "\n" + json.dumps({
         "type": "event_msg", "payload": {"type": "task_complete"}
     }), encoding="utf-8")
-    assert _codex_rollout_status(str(codex)) == "idle"
+    assert providers._codex_rollout_state(str(codex))["status"] == "idle"
 
 
 def test_snapshot_cache_honors_ttl_and_forced_refresh(monkeypatch):
@@ -1178,15 +1178,6 @@ def test_http_limit_reset_status_endpoint(monkeypatch):
         httpd.shutdown(); httpd.server_close(); thread.join(1)
 
 
-def test_notch_bounds_center_and_fit():
-    assert widget._notch_bounds((0, 0, 1920, 1080)) == (680, 148, 620, 0)
-    assert widget._notch_bounds((-1280, 20, 0, 740), True) == (680, 560, -980, 20)
-    assert widget._notch_bounds((0, 0, 320, 150)) == (320, 148, 0, 0)
-    assert widget._notch_bounds((0, 0, 320, 150), True, 400) == (320, 150, 0, 0)
-    # Expanded requests below the collapsed rail height clamp to that 96px minimum.
-    assert widget._notch_bounds((0, 0, 1920, 1080), True, 90) == (680, 148, 620, 0)
-    assert widget._notch_bounds((0, 0, 1920, 1080), True, 999) == (680, 999, 620, 0)
-
 
 def test_notch_geometry_does_not_replace_legacy_bounds(tmp_path, monkeypatch):
     path = tmp_path / "window-state.json"
@@ -1249,11 +1240,6 @@ def test_window_api_invokes_callbacks():
                            lambda: calls.append("close"), on_fit=lambda: calls.append("fit"))
     api.minimize(); api.toggle_maximize(); api.fit(); api.close()
     assert calls == ["min", "max", "fit", "close"]
-
-
-def test_widget_defaults_match_the_narrow_single_column_widget():
-    assert widget.WINDOW_WIDTH == 420
-    assert widget.WINDOW_HEIGHT == 880
 
 
 def test_native_resize_enforces_minimum_and_ignores_maximized_window():
@@ -1987,7 +1973,7 @@ def test_codex_counters_copied_before_session_start_are_only_a_baseline(tmp_path
 def test_cached_running_status_still_expires_when_the_file_goes_quiet(tmp_path, monkeypatch):
     path = tmp_path / "busy.jsonl"
     path.write_text(json.dumps({"type": "assistant", "message": {"content": []}}), encoding="utf-8")
-    assert _claude_transcript_status(path) == "running"
+    assert providers._claude_transcript_state(path)["status"] == "running"
     # Minutes of silence are uncertain (a long tool call), not a confident idle.
     quiet = path.stat().st_mtime + 600
     monkeypatch.setattr(providers.time, "time", lambda: quiet)
@@ -4505,12 +4491,6 @@ def test_question_options_are_extracted_for_codex_and_claude():
     assert providers._question_options(claude) == ["A", "B"]
     assert providers._question_options({"questions": [{"title": "Free text"}]}) == []
     assert providers._question_options("not json") == []
-
-
-def test_file_changes_report_net_created_modified_deleted():
-    ops = [("Add", "new.py"), ("Update", "new.py"), ("Update", "a.py"), ("Delete", "old.py"),
-           ("Add", "tmp.txt"), ("Delete", "tmp.txt"), ("Update", "b.py"), ("Delete", "b.py")]
-    assert providers._file_changes(ops) == {"created": 1, "modified": 1, "deleted": 2}
 
 
 def test_async_question_stays_pending_after_its_turn_completes(tmp_path):

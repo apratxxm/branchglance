@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -73,19 +72,14 @@ def _record(root):
 
 
 def _save_record(root, value):
-    name = None
     with claude_statusline._guard_directories(root, create=True):
         path = root / "statusline-chain.json"
-        claude_statusline._check_path(path, allow_missing=True, directory=False)
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as f:
-                name = f.name
-                json.dump(value, f)
-            os.replace(name, path)
-            name = None
-        finally:
-            if name:
-                os.unlink(name)
+
+        def still_safe():
+            claude_statusline._check_path(path, allow_missing=True, directory=False)
+            return True
+        still_safe()
+        product.atomic_write_bytes(path, json.dumps(value).encode("utf-8"), before_replace=still_safe)
 
 
 def _drop_record(root):

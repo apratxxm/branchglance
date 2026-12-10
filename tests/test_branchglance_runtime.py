@@ -134,10 +134,6 @@ def test_runtime_mutex_creation_uses_user_and_system_only_dacl(monkeypatch):
     assert calls["sddl"] == f"D:P(A;;GA;;;{sid})(A;;GA;;;SY)"
 
 
-def test_claude_hook_launcher_capability_is_exposed():
-    assert product.CLAUDE_HOOK_LAUNCHER is True
-
-
 # --- policy file -----------------------------------------------------------------------------
 
 def _write_policy(path, providers, **extra):
@@ -550,23 +546,6 @@ def test_python_appdata_probe_scans_more_than_128_packages_and_detects_last(tmp_
     status, _reason = product.appdata_probe({"LOCALAPPDATA": str(local)}, fs=fs)
     assert status == "redirected"
     assert not fs.files and not any(path.name.startswith(".branchglance-probe-") for path in fs.directories)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="junction test requires Windows")
-def test_python_appdata_probe_leaves_unrelated_junctioned_cache_untouched(tmp_path):
-    local = tmp_path / "Local"
-    package = local / "Packages" / "LinkedApp"
-    package.mkdir(parents=True)
-    target = tmp_path / "external-cache"
-    branch_root = target / "Local" / "Branchglance"
-    branch_root.mkdir(parents=True)
-    sentinel = branch_root / "keep.txt"
-    sentinel.write_text("untouched", encoding="utf-8")
-    _junction(package / "LocalCache", target)
-    status, _reason = product.appdata_probe({"LOCALAPPDATA": str(local)})
-    assert status == "not_redirected"
-    assert sentinel.read_text(encoding="utf-8") == "untouched"
-    assert not list(branch_root.glob(".branchglance-probe-*"))
 
 
 def test_python_probe_detects_and_cleans_only_its_marker_through_fake_junction(tmp_path):

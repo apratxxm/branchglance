@@ -118,6 +118,7 @@ def test_titles_prefer_v2_follow_wal_and_clear_on_archive_rebind_and_deletion(tm
         db.execute("CREATE TABLE provider_session_runtime(thread_id TEXT,provider_name TEXT,resume_cursor_json TEXT)")
         db.execute("INSERT INTO projection_threads VALUES ('old','Old title',NULL,NULL)")
         db.execute("INSERT INTO provider_session_runtime VALUES ('old','claudeAgent',?)", (json.dumps({"resume": PARENT}),))
+    db.close()
     old_writer = sqlite3.connect(old)
     old_writer.execute("PRAGMA journal_mode=WAL")
     old_writer.execute("UPDATE projection_threads SET title=title")

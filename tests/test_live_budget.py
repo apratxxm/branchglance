@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -594,3 +595,33 @@ def test_live_overlay_sends_explicit_nulls_for_cleared_execution_fields(lineage_
         for field in ("retainedRun", "stoppedAt", "runPid", "runBindingUnresolved", "parentId", "parentProvider"):
             assert field in chat, (chat["key"], field)
         assert chat["retainedRun"] is None and chat["stoppedAt"] is None
+
+
+def test_a_linking_failure_is_recorded_by_type_only(lineage_roster, monkeypatch, caplog):
+    from token_tracker import debug_report
+
+    def fail(grouped):
+        raise KeyError(r"C:\Users\someone\private chat")
+    monkeypatch.setattr(agent_links, "apply_exact_links", fail)
+    monkeypatch.setattr(providers, "_provider_snapshot", lambda factory, name, *args: {
+        "name": name, "connected": True, "chats": [], "activity": []})
+    monkeypatch.setattr(providers, "_LINK_FAILURE_LOGGED_AT", {})
+    report, logger = debug_report.ReportLogHandler(), logging.getLogger(providers.__name__)
+    logger.addHandler(report)
+    try:
+        for _ in range(2):  # repeats stay quiet
+            assert providers.live_state()["chats"]
+            assert len(providers.build_snapshot()["providers"]) == 2
+        started = min(providers._LINK_FAILURE_LOGGED_AT.values())
+        monkeypatch.setattr(providers.time, "monotonic", lambda: started + 599)
+        providers._log_link_failure("live update", KeyError())
+        providers._log_link_failure("full refresh", KeyError())
+    finally:
+        logger.removeHandler(report)
+    assert [record.getMessage() for record in caplog.records if record.name == providers.__name__] == [
+        "Exact chat linking failed in live update (KeyError)", "Exact chat linking failed in full refresh (KeyError)"]
+    assert "private" not in caplog.text and "Traceback" not in caplog.text
+    assert [(row[0], row[3]) for row in report.records] == [("token_tracker.providers", "KeyError")] * 2
+    monkeypatch.setattr(providers.time, "monotonic", lambda: started + 700)
+    providers._log_link_failure("live update", KeyError())
+    assert len([record for record in caplog.records if record.name == providers.__name__]) == 3, "it still shows after ten minutes"

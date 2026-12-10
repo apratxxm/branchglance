@@ -4,6 +4,19 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On Windows, the chat list grows to the height of the monitor before it scrolls, instead of stopping at 420 px.
+- Clicking the waiting count again goes to the next waiting chat.
+- An old Claude limit reading says when it will refresh.
+
+### Fixed
+
+- A settings or window file that cannot be read for a moment no longer loses its other saved values on the next save.
+- A failed Claude or Codex greeting shows a red dot beside that provider's 5-hour limit.
+- A successful Claude greeting clears earlier failures.
+- A failure to link chats is recorded by error type for the debug report.
+
 ## [0.2.0] - 2026-12-10
 
 Second public alpha.

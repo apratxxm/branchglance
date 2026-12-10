@@ -626,7 +626,6 @@ COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard"}
 COMPACT_NOTCH_SIZES = {"idle": (328, 100), "rest": (328, 100),
                        "controls": (328, 110), "inspect": (560, 114),
                        "dashboard": (720, 608)}
-COMPACT_INSPECT_MAX_HEIGHT = 420
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
 COMPACT_DRAG_LEASE_SECONDS = 60
 COMPACT_DRAG_WATCHDOG_SECONDS = 0.10
@@ -643,14 +642,37 @@ def _window_state_path() -> Path:
     return _runtime_dir() / "window-state.json"
 
 
-def _load_window_bounds(path: Path) -> dict | None:
-    """Last normal (un-maximized) bounds in pywebview logical pixels, if valid."""
+WINDOW_STATE_RETRY_SECONDS = 0.05
+
+
+def _read_window_state_bytes(path: Path, attempts: int) -> bytes | None:
+    """The saved file, or None when there is none. Waits out a brief lock by another program, then raises OSError."""
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(WINDOW_STATE_RETRY_SECONDS)
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+
+
+def _saved_window_state(source: Path | dict) -> dict:
+    """Saved state from a file or an already-read dict; {} when the file is missing or unusable."""
+    if isinstance(source, dict):
+        return source
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
+        state = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _load_window_bounds(source: Path | dict) -> dict | None:
+    """Last normal (un-maximized) bounds in pywebview logical pixels, if valid."""
+    data = _saved_window_state(source)
     bounds = {}
     for key in ("x", "y", "width", "height"):
         value = data.get(key)
@@ -668,24 +690,27 @@ def _load_window_bounds(path: Path) -> dict | None:
 _WINDOW_STATE_LOCK = threading.Lock()
 
 
-def _save_window_bounds(path: Path, bounds: dict) -> None:
+def _update_window_state(path: Path, change) -> None:
+    """Apply ``change`` to the saved state and write it back, or raise OSError with the file untouched.
+
+    A file that cannot be read is never replaced: that would erase every other saved value.
+    Damaged JSON is first copied to ``<name>.bad``, which keeps only the newest damaged copy.
+    """
     with _WINDOW_STATE_LOCK:
-        state = {}
+        raw = _read_window_state_bytes(path, attempts=3)
         try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(saved, dict):
-                state.update(saved)
-        except (OSError, ValueError):
-            pass
-        state.update(bounds)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        try:
-            temporary.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
-            os.replace(temporary, path)
-        finally:
-            with suppress(OSError):
-                temporary.unlink()
+            state = {} if raw is None else json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
+            product.atomic_write_bytes(path.with_name(path.name + ".bad"), raw)
+            state = {}
+        if not isinstance(state, dict):
+            raise OSError("saved window state is not in a known format")
+        change(state)
+        product.atomic_write_bytes(path, json.dumps(state, sort_keys=True).encode("utf-8"))
+
+
+def _save_window_bounds(path: Path, bounds: dict) -> None:
+    _update_window_state(path, lambda state: state.update(bounds))
 
 
 def _system_scale() -> float:
@@ -936,9 +961,9 @@ def _monitor_descriptors() -> list[dict]:
     return monitors
 
 
-def _load_notch_placement(path: Path) -> dict:
+def _load_notch_placement(source: Path | dict) -> dict:
     try:
-        placement = json.loads(path.read_text(encoding="utf-8")).get("notch", {})
+        placement = _saved_window_state(source).get("notch", {})
         if not isinstance(placement, dict):
             return {}
         valid = {"monitor_id": placement.get("monitor_id")} if isinstance(placement.get("monitor_id"), str) else {}
@@ -954,17 +979,12 @@ def _load_notch_placement(path: Path) -> dict:
         return {}
 
 
-def _monitor_names(path: Path) -> dict[str, str]:
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        values = state.get("monitor_names", {}) if isinstance(state, dict) else {}
-        if not isinstance(values, dict):
-            return {}
-        return {key.casefold(): value.strip() for key, value in values.items()
-                if _is_stable_monitor_id(key) and isinstance(value, str)
-                and _valid_monitor_name(value) is not None}
-    except (OSError, ValueError, TypeError):
+def _monitor_names(source: Path | dict) -> dict[str, str]:
+    values = _saved_window_state(source).get("monitor_names", {})
+    if not isinstance(values, dict):
         return {}
+    return {key.casefold(): value.strip() for key, value in values.items()
+            if _is_stable_monitor_id(key) and _valid_monitor_name(value) is not None}
 
 
 def _valid_monitor_name(value) -> str | None:
@@ -978,27 +998,19 @@ def _valid_monitor_name(value) -> str | None:
     return name
 
 
-def _load_widget_lock(path: Path) -> dict[str, bool]:
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(state, dict):
-            return {"locked": False, "expanded": False, "keep_open": False}
-        return {"locked": state.get("widget_locked") is True,
-                "expanded": state.get("widget_lock_expanded") is True,
-                "keep_open": state.get("keep_open") is True}
-    except (OSError, ValueError, AttributeError):
-        return {"locked": False, "expanded": False, "keep_open": False}
+def _load_widget_lock(source: Path | dict) -> dict[str, bool]:
+    state = _saved_window_state(source)
+    return {"locked": state.get("widget_locked") is True,
+            "expanded": state.get("widget_lock_expanded") is True,
+            "keep_open": state.get("keep_open") is True}
 
 
 INSPECTION_HOTKEYS = {"ctrl_shift_t", "ctrl_alt_t", "off"}
 
 
-def _load_inspection_hotkey(path: Path) -> str:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8")).get("inspection_hotkey")
-    except (OSError, ValueError, AttributeError):
-        value = None
-    return value if value in INSPECTION_HOTKEYS else "ctrl_shift_t"
+def _load_inspection_hotkey(source: Path | dict) -> str:
+    value = _saved_window_state(source).get("inspection_hotkey")
+    return value if isinstance(value, str) and value in INSPECTION_HOTKEYS else "ctrl_shift_t"
 
 
 def _restorable_bounds(bounds: dict | None, areas: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int] | None:
@@ -1048,8 +1060,8 @@ def _compact_notch_dimensions(mode, height=None):
                                or (isinstance(height, float) and not math.isfinite(height))):
         raise ValueError("Notch height must be a finite number")
     if mode == "inspect":
-        return width, round(min(COMPACT_INSPECT_MAX_HEIGHT,
-                                max(default_height, height if height is not None else default_height)))
+        # No limit here: _notch_target fits the list to the usable height of the widget's monitor.
+        return width, round(max(default_height, height if height is not None else default_height))
     if mode == "dashboard" and height is not None:
         # The 24h panel is shorter; every other dashboard view keeps the full 608px.
         return width, round(min(default_height, max(COMPACT_DASHBOARD_MIN_HEIGHT, height)))
@@ -1065,13 +1077,6 @@ def _notch_animation_enabled():
     except (AttributeError, OSError, ctypes.ArgumentError):
         pass
     return True
-
-
-def _notch_bounds(area, expanded=False, height=None):
-    left, top, right, bottom = area
-    width = min(NOTCH_WIDTH, max(1, right - left))
-    height = min(_notch_height(height) if expanded else NOTCH_COLLAPSED_HEIGHT, max(1, bottom - top))
-    return width, height, left + (right - left - width) // 2, top
 
 
 def _notch_smootherstep(progress):
@@ -1323,14 +1328,25 @@ class WidgetApp:
         self._webview_storage: Path | None = None
         # Reopen where the user left it: last normal bounds plus the maximized flag.
         self.window_state_path = _window_state_path()
-        self.bounds: dict | None = _load_window_bounds(self.window_state_path)
-        widget_lock = _load_widget_lock(self.window_state_path)
+        # A file that stays unreadable leaves this session on defaults, which must never be saved over it.
+        self._window_state_unread = False
+        saved_state = {}
+        try:
+            saved_state = json.loads((_read_window_state_bytes(self.window_state_path, attempts=20) or b"{}").decode("utf-8"))
+        except (ValueError, RecursionError):
+            pass
+        except OSError:
+            self._window_state_unread = True
+        if not isinstance(saved_state, dict):
+            saved_state = {}
+        self.bounds: dict | None = _load_window_bounds(saved_state)
+        widget_lock = _load_widget_lock(saved_state)
         self.widget_locked = widget_lock["locked"]
         self.keep_open = widget_lock.get("keep_open", False)
         self._keep_open_revision = 0
         self.notch_expanded = widget_lock["expanded"] if self.widget_locked else False
         self._widget_lock_revision = 0
-        self.inspection_hotkey = _load_inspection_hotkey(self.window_state_path)
+        self.inspection_hotkey = _load_inspection_hotkey(saved_state)
         self._hotkey_lock = threading.RLock()
         self._hotkey_config_lock = threading.Lock()
         self._inspection_hotkey_thread = None
@@ -1341,7 +1357,7 @@ class WidgetApp:
         self._inspection_hotkey_status = "off" if self.inspection_hotkey == "off" else "pending"
         self._window_loaded = False
         self._inspection_pending = False
-        self._notch_placement = _load_notch_placement(self.window_state_path)
+        self._notch_placement = _load_notch_placement(saved_state)
         self.selected_monitor_id = self._notch_placement.get("monitor_id")
         self._notch_manual_position = bool(self._notch_placement.get("manual"))
         self._notch_position = ((self._notch_placement["x"], self._notch_placement["y"])
@@ -1372,7 +1388,8 @@ class WidgetApp:
         self._bounds_timer: threading.Timer | None = None
         if self._recenter_on_start:
             self._remember_notch_placement()
-            self._persist_widget_lock()
+            with suppress(OSError):
+                self._persist_widget_lock()
         # One widget-owned service is the sole state writer; Handler shares it.
         self.limit_reset = LimitResetService(
             list_candidates=reset_delivery.list_candidates,
@@ -1590,7 +1607,13 @@ class WidgetApp:
                 bounds["notch"] = dict(self._notch_placement)
         if {"x", "y", "width", "height"} <= set(bounds) or "notch" in bounds:
             with suppress(OSError):
-                _save_window_bounds(self.window_state_path, bounds)
+                self._save_session_state(bounds)
+
+    def _save_session_state(self, state: dict) -> None:
+        """Save placement and lock values together, unless they grew from defaults of an unreadable file."""
+        if self._window_state_unread:
+            raise OSError("saved window state could not be read at startup")
+        _save_window_bounds(self.window_state_path, state)
 
     def initial_bounds(self) -> tuple[int, int, int, int]:
         """Logical creation bounds; the exact physical rectangle is applied once the window loads."""
@@ -1629,7 +1652,8 @@ class WidgetApp:
             self._apply_notch_bounds(animate=False, expanded=False)
             if self.widget_locked and not self._notch_manual_position:
                 self._capture_widget_lock_anchor()
-                self._persist_widget_lock()
+                with suppress(OSError):
+                    self._persist_widget_lock()
                 self._apply_notch_bounds(animate=False, expanded=False)
             self._notch_placement_ready = True
             self._notify_widget_lock()
@@ -2459,8 +2483,10 @@ class WidgetApp:
             if self.keep_open != keep_open:
                 self.keep_open = keep_open
                 self._keep_open_revision += 1
-                self._persist_widget_lock()
+                unsaved = self._try_persist_widget_lock()
                 self._notify_widget_lock()
+                if unsaved:
+                    raise unsaved
             return self.get_keep_open()
 
     def _persist_widget_lock(self):
@@ -2475,7 +2501,18 @@ class WidgetApp:
             }
             if self._notch_placement:
                 state["notch"] = dict(self._notch_placement)
-            _save_window_bounds(self.window_state_path, state)
+            self._save_session_state(state)
+
+    def _try_persist_widget_lock(self) -> OSError | None:
+        """Save, or return the error so the caller can finish applying the change before raising it.
+
+        Raising rejects the page's call, which shows the change as not saved and rereads the live state.
+        """
+        try:
+            self._persist_widget_lock()
+        except OSError as exc:
+            return exc
+        return None
 
     def _notify_widget_lock(self):
         if not self.window:
@@ -2540,11 +2577,13 @@ class WidgetApp:
                 self.notch_height = normalized_height
             if changed:
                 self._widget_lock_revision += 1
-            self._persist_widget_lock()
+            unsaved = self._try_persist_widget_lock()
             self._cancel_notch_transition()
             if self.window and self.visible and not self.minimized and not self.maximized:
                 self._apply_notch_bounds(animate=False)
             self._notify_widget_lock()
+            if unsaved:
+                raise unsaved
             return self.get_widget_lock()
 
     def get_monitors(self):
@@ -2566,6 +2605,7 @@ class WidgetApp:
             return result
 
     def set_monitor_name(self, monitor_id, name):
+        """Rename a monitor; a failed save raises, so the page's call is rejected rather than answered with old names."""
         if not isinstance(monitor_id, str) or not _is_stable_monitor_id(monitor_id):
             return self.get_monitors()
         if not isinstance(name, str):
@@ -2578,13 +2618,17 @@ class WidgetApp:
                        if _monitor_key(monitor.get("stableId")) == _monitor_key(monitor_id)]
             if len(matches) != 1:
                 return self.get_monitors()
-            with self._bounds_lock:
-                names = _monitor_names(self.window_state_path)
+
+            def rename(state):
+                # Runs on the state just read for this save, so another name can't be lost in between.
+                names = _monitor_names(state)
                 if normalized is None:
                     names.pop(_monitor_key(monitor_id), None)
                 else:
                     names[_monitor_key(matches[0]["stableId"])] = normalized
-                _save_window_bounds(self.window_state_path, {"monitor_names": names})
+                state["monitor_names"] = names
+            with self._bounds_lock:
+                _update_window_state(self.window_state_path, rename)
             return self.get_monitors()
 
     def select_monitor(self, monitor_id):
@@ -2620,10 +2664,12 @@ class WidgetApp:
             self._notch_reference_width = None
             self._widget_lock_render_position = None
             self._remember_notch_placement()
-            self._persist_widget_lock()
+            unsaved = self._try_persist_widget_lock()
             self._notify_widget_lock()
             if self.window and self.visible and not self.minimized:
                 self._apply_notch_bounds(animate=False)
+            if unsaved:
+                raise unsaved
             return self.get_monitors()
 
     def _notch_target(self, expanded=None):
@@ -3006,7 +3052,8 @@ class WidgetApp:
                 self._notch_reference_width = None
                 self._widget_lock_render_position = None
                 self._remember_notch_placement()
-                self._persist_widget_lock()
+                with suppress(OSError):
+                    self._persist_widget_lock()
                 if self.window and self.visible and not self.minimized:
                     self._apply_notch_bounds(animate=False)
 
