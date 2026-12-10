@@ -1920,3 +1920,11 @@ def test_inspect_request_matching_a_stale_rect_ends_behind_queued_controls_frame
     app.set_notch(True, 170, False, "inspect")
     pump()
     assert tuple(rect) == inspect_rect
+
+
+def test_one_limit_column_makes_the_small_widget_a_row_shorter():
+    for mode, full in (("idle", 100), ("rest", 100), ("controls", 110)):
+        assert widget._compact_notch_dimensions(mode) == (328, full)
+        assert widget._compact_notch_dimensions(mode, full - 34) == (328, full - 34)
+        assert widget._compact_notch_dimensions(mode, 1) == (328, full - 34)
+        assert widget._compact_notch_dimensions(mode, 900) == (328, full)

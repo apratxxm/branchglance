@@ -4,6 +4,11 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Settings → Providers has Auto, Show and Hide for each provider. Auto leaves out limits a provider does not have.
+- With one provider on screen, the widget is a row shorter: both limits share the top row.
+
 ### Changed
 
 - On Windows, the chat list grows to the height of the monitor before it scrolls, instead of stopping at 420 px.
@@ -18,6 +23,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - A failed Claude or Codex greeting shows a red dot beside that provider's 5-hour limit.
 - A successful Claude greeting clears earlier failures.
 - A subagent that only goes quiet, or whose connection drops, no longer opens the widget as if it had finished.
+- If a new hotkey cannot be saved, the old one keeps working.
+- A Codex plan without a 5-hour or weekly limit no longer shows its monthly limit as a 5-hour one.
 - A failure to link chats is recorded by error type for the debug report.
 
 ## [0.2.0] - 2026-12-10

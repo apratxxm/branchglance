@@ -60,7 +60,7 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null};
+const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
@@ -220,7 +220,7 @@ function closeDashboard(){
   };
   const shrink=()=>{if(gen!==dashboardState.generation||!dashboardState.closing)return;
     dashboardState.finish=finish;
-    const mode=dashboardState.restoreMode,expanded=mode==='inspect',height=dashboardState.returnHeight,reduced=reducedMotion();
+    const mode=dashboardState.restoreMode,expanded=mode==='inspect',height=mode==='inspect'?dashboardState.returnHeight:notchHeight(mode),reduced=reducedMotion();
     const api=window.pywebview?.api?.set_notch,signature=mode+':'+expanded+':'+height+':'+reduced+':'+gen;
     if(api&&widgetLock.known)sendCompactNotch(api,[expanded,height,reduced,mode,gen],signature);
     if(reduced)finish();else if(dashboardState.closing)dashboardState.timer=setTimeout(finish,340);
@@ -246,7 +246,7 @@ const COMPACT_FALLBACK_MAX_HEIGHT=420;
 // Height of everything around the tree list: the window is sized to this plus the list's content.
 function notchChromeHeight() {
   const visibleHeight=selector=>{const node=$(selector);if(!node||node.hidden||node.getAttribute?.('aria-hidden')==='true')return 0;const rects=node.getClientRects?.();if(rects&&rects.length===0)return 0;return node.offsetHeight||0;};
-  const fixed=['.titlebar','.resets','#weekly-resets','.totals'].reduce((sum,selector)=>sum+visibleHeight(selector),0)+
+  const fixed=['.titlebar','.resets',...(notch.oneLimit?[]:['#weekly-resets']),'.totals'].reduce((sum,selector)=>sum+visibleHeight(selector),0)+
     (state.searchOpen?visibleHeight('#chats-head'):0);
   return fixed+16;
 }
@@ -255,11 +255,14 @@ function runwayMaxNotchHeight() {
   const monitor=monitorState.current,height=Number(monitor?.workArea?.height)/Number(monitor?.scale);
   return Number.isFinite(height)&&height>0?height:COMPACT_FALLBACK_MAX_HEIGHT;
 }
-function notchHeight() {
-  if(notch.mode==='dashboard')return dashboardState.height;
-  if(notch.mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
-  if(notch.mode==='idle'||notch.mode==='rest')return 100;
-  if(notch.mode==='controls')return 110;
+// One limit column puts both limits in the top row, so the widget is a row shorter.
+const ONE_LIMIT_SAVING=34;
+const limitRowSaving=()=>notch.oneLimit?ONE_LIMIT_SAVING:0;
+function notchHeight(mode=notch.mode) {
+  if(mode==='dashboard')return dashboardState.height;
+  if(mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
+  if(mode==='idle'||mode==='rest')return 100-limitRowSaving();
+  if(mode==='controls')return 110-limitRowSaving();
   const list=$('#chat-list');
   if(!notch.expanded||!list?.querySelectorAll)return 148;
   const chrome=notchChromeHeight();
@@ -267,7 +270,7 @@ function notchHeight() {
   // while avoiding the flex-filled height of its parent layout.
   const children=[...list.children||[]];
   const content=(children.length?children.reduce((sum,node)=>sum+(node.offsetHeight||0),0):0)||(notch.quiet?0:list.scrollHeight)||[...list.querySelectorAll('.chat')].reduce((sum,row)=>sum+(row.offsetHeight||0),0)||children.reduce((sum,node)=>sum+(node.offsetHeight||0),0);
-  const measured=Math.max(148,Math.ceil(chrome+content+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
+  const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
   return Math.min(runwayMaxNotchHeight(),Math.max(114,measured));
 }
 function scheduleNotchSize() {
@@ -412,6 +415,16 @@ function lifecycleStates(current,now=Date.now()) {
 function syncCompactNotch(count,items) {
   const fresh=runwayCurrentEvidenceFresh(),current=fresh?new Map(items.map(item=>typeof item==="string"?[item,{key:item,active:true}]:[item.key,item])):new Map();
   const activeKeys=new Set([...current.values()].filter(item=>item.active).map(item=>item.key));
+  if(fresh&&notch.quietProviders.size){
+    // Chats already running when their provider is shown again are not news.
+    for(const item of current.values())if(notch.quietProviders.has(item.provider)&&!notch.workStates.has(item.key)){
+      notch.workStates.set(item.key,{...item,wasActive:item.active,finished:false,inactiveSince:0});
+      if(item.active)notch.activeKeys?.add(item.key);
+    }
+    // Nor is a run that ended while its hidden parent made it look like a top-level chat.
+    for(const item of current.values()){const was=notch.workStates.get(item.key);if(was&&!was.active&&!item.active&&was.subagent!==item.subagent){was.finished=true;was.wasActive=false;}}
+    notch.quietProviders.clear();
+  }
   const lifecycle=lifecycleStates(current);
   let newWork=notch.activeKeys===null?activeKeys.size>0:lifecycle.changed;
   const newWorkItems=notch.activeKeys===null?[...current.values()].filter(item=>item.active):lifecycle.changedItems;
@@ -824,7 +837,7 @@ function jumpToWaiting() {
   notch.manual=true;setNotch(true);
   const reveal=()=>{
     if(state.query){state.query='';const search=$('#chat-search');if(search)search.value='';}
-    renderChats(providersFor(state.snapshot));
+    renderChats(treeProvidersFor(state.snapshot));
     const link=[...(document.querySelectorAll?.('.runway-waiting-link')||[])].find(item=>item.dataset?.key===target.key);if(!link)return;
     link.scrollIntoView?.({block:'nearest'});link.focus?.({preventScroll:true});if(state.popover===link&&!$('#popover')?.hidden)return;link.click?.();
   };
@@ -996,10 +1009,67 @@ function loadProviderPolicy() {
   let shared;shared=operation.finally(()=>{if(providerPolicyLoader.promise===shared)providerPolicyLoader.promise=null;});
   providerPolicyLoader.promise=shared;return shared;
 }
-// Sources the switch can offer: visible chat providers under policy, in a fixed order.
-function sourceNames(snapshot) { const visible=visibleProviderNames(snapshot);return SOURCES.filter(name=>visible.has(name)); }
+// Providers policy lets the widget show, in a fixed order. Quota samples and the chat tree are read for all of them.
+function policySourceNames(snapshot) { const visible=visibleProviderNames(snapshot);return SOURCES.filter(name=>visible.has(name)); }
+// The user's Auto, Show or Hide choice per provider. It only ever narrows what policy allows, and never stops collection or greetings.
+const PROVIDER_DISPLAY_KEY='branchglanceProviders';
+const providerDisplay={};
+function loadProviderDisplay(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(PROVIDER_DISPLAY_KEY)||'{}');
+    for(const name of SOURCES)if(['show','hide'].includes(saved?.[name]))providerDisplay[name]=saved[name];
+  }catch{}
+}
+const providerDisplayOf=name=>providerDisplay[name]||'auto';
+function setProviderDisplay(name,value){
+  if(!SOURCES.includes(name)||!['auto','show','hide'].includes(value))return false;
+  const before=sourceNames(state.snapshot);
+  if(value==='auto')delete providerDisplay[name];else providerDisplay[name]=value;
+  try{localStorage.setItem(PROVIDER_DISPLAY_KEY,JSON.stringify(providerDisplay));}catch{}
+  const after=sourceNames(state.snapshot);
+  for(const shown of after)if(!before.includes(shown))notch.quietProviders.add(shown);
+  for(const gone of before)if(!after.includes(gone)){
+    notch.quietProviders.delete(gone);
+    for(const [key,item] of notch.workStates)if(item.provider===gone)notch.workStates.delete(key);
+    state.sourceAttention.delete(gone);state.sourceLive.delete(gone);
+  }
+  if(state.snapshot&&!after.includes(state.source))state.source=effectiveSource(state.snapshot);
+  updateSourceSwitch();if(state.snapshot)tick();else renderQuotaState();
+  return true;
+}
+window.tokenTrackerProviderDisplay=providerDisplayOf;
+window.tokenTrackerSetProviderDisplay=setProviderDisplay;
+loadProviderDisplay();
+// Providers on screen. Hiding the last one would leave nothing, so then every allowed one shows.
+function sourceNames(snapshot) {
+  const allowed=policySourceNames(snapshot),shown=allowed.filter(name=>providerDisplayOf(name)!=='hide');
+  return shown.length?shown:allowed;
+}
+// On Auto, a limit column goes only when the provider is known to have nothing to show: both limits missing from the plan,
+// or not installed and never read. Errors, sign-outs and old readings keep their column.
+function limitsAbsent(snapshot,provider) {
+  const bands=[provider.fiveHour,provider.weekly],row=(snapshot?.providers||[]).find(item=>item.name===provider.name);
+  // A row saved by an earlier session says nothing about the plan now.
+  if(row?.stale===true)return false;
+  if(bands.every(band=>band?.absent===true))return true;
+  return row?.notInstalled===true&&bands.every(band=>safeNumber(band?.percent)==null);
+}
+function shownLimits(snapshot,all) {
+  const names=sourceNames(snapshot),shown=all.filter(provider=>names.includes(provider.name));
+  const present=shown.filter(provider=>providerDisplayOf(provider.name)==='show'||!limitsAbsent(snapshot,provider));
+  return present.length?present:shown;
+}
+function renderLimits(snapshot) {
+  const all=limitProvidersFor(snapshot,{includeUnavailable:true});
+  renderResets(shownLimits(snapshot,all),all);
+}
 function effectiveSource(snapshot) { const names=sourceNames(snapshot);return names.includes(state.source)?state.source:(names[0]||"Codex"); }
 const runwaySource = snapshot => sourceNames(snapshot);
+// Every provider policy allows, so the chat tree keeps its real parent links before hidden providers' rows are dropped.
+function treeProvidersFor(snapshot) {
+  const available=(snapshot?.providers||[]);
+  return policySourceNames(snapshot).map(name=>available.find(p=>p.name===name)||{name,connected:false,chats:[]});
+}
 function providersFor(snapshot) {
   const visible=visibleProviderNames(snapshot),available=(snapshot?.providers||[]);
   return runwaySource(snapshot).filter(name=>visible.has(name)).map(name=>available.find(p=>p.name===name)||{name,connected:false,chats:[]});
@@ -1007,10 +1077,10 @@ function providersFor(snapshot) {
 // Rendering keeps a cell for each policy-visible provider before its first reading.
 function limitProvidersFor(snapshot, {includeUnavailable=false}={}) {
   const available=snapshot?.providers||[];
-  return sourceNames(snapshot).map(name=>{
+  return policySourceNames(snapshot).map(name=>{
     const provider=available.find(item=>item.name===name),bootstrap=quotaBootstrap.providers[name];
     const hasQuota=item=>Boolean(item&&["fiveHour","weekly"].some(key=>{
-      const value=item[key];return value&&typeof value==="object"&&(safeNumber(value.percent)!=null||resetAt(value,item.limitsUpdatedAt)!=null);
+      const value=item[key];return value&&typeof value==="object"&&(safeNumber(value.percent)!=null||value.absent===true||resetAt(value,item.limitsUpdatedAt)!=null);
     }));
     if(hasQuota(provider))return provider;
     if(hasQuota(bootstrap))return bootstrap;
@@ -1066,7 +1136,7 @@ function runwayRank(chat) {
   const rank=statusRank(chat.status);
   return rank===3&&stamp(chat.runEndedAt)>Date.now()-600000?2.5:rank;
 }
-function buildForest(providers, graph=undefined, hostOverlay=undefined) {
+function buildForest(providers, graph=undefined, hostOverlay=undefined, hiddenNames=[]) {
   if(!Array.isArray(providers)&&Array.isArray(providers?.providers)){hostOverlay=providers.hostOverlay;graph=providers.graph;providers=providers.providers;}
   const graphValue=graph,edges=graphValue&&typeof graphValue.edges==="object"&&!Array.isArray(graphValue.edges)?graphValue.edges:null;
   const display=displayParents(providers,graph,hostOverlay?.edges);
@@ -1082,6 +1152,16 @@ function buildForest(providers, graph=undefined, hostOverlay=undefined) {
     const parent=display.get(chat.key);
     chat.treeParentKey=typeof parent==="string"&&parent?parent:null;
     map.set(chat.key,chat);
+  }
+  if(hiddenNames.length){
+    const hidden=key=>hiddenNames.includes(map.get(key)?.provider);
+    // A visible row under a hidden one moves to its nearest visible ancestor.
+    for(const chat of map.values()){
+      const seen=new Set();let parent=chat.treeParentKey;
+      while(parent&&hidden(parent)&&!seen.has(parent)){seen.add(parent);parent=map.get(parent).treeParentKey;}
+      if(parent!==chat.treeParentKey&&!hiddenNames.includes(chat.provider))chat.treeParentKey=parent&&!hidden(parent)?parent:null;
+    }
+    for(const [key,chat] of [...map])if(hiddenNames.includes(chat.provider))map.delete(key);
   }
   const roots=[];
   for(const chat of map.values()) {
@@ -1341,6 +1421,8 @@ function greetingsOff(w, name) {
 function watcherTone(watcher, name) {
   const w=watcher?.providers?.[name];
   if(!watcher||!w)return {tone:"mute",tip:""};
+  // A plan with no 5-hour window has nothing to greet; sign-in and poll errors still show red.
+  if(name==="Codex"&&w.lastStatus?.five_hour_absent===true&&!w.needsLogin&&w.phase!=="needs_login"&&!w.lastPollError&&!watcher.persistenceError)return {tone:"mute",tip:"No 5-hour limit on this plan"};
   if(greetingsOff(w,name)){
     const error=w.lastPollError||watcher.persistenceError;
     const detail=w.lastPollError?"Quota check error: "+w.lastPollError:watcher.persistenceError?"State could not be saved: "+watcher.persistenceError:"";
@@ -1391,7 +1473,7 @@ function resetView(provider, key) {
   const runwayCountdown=parts.seconds==null?"":parts.seconds<=0?"due":quotaCountdown(parts.seconds);
   const usedLabel=expired?"reset":shownUsed==null?"":Math.round(shownUsed)+"%",usedText=expired?"reset":usedLabel?usedLabel+" used":"";
   const lastKnownAge=lastKnown?quotaAgeLabel(sampled)+" ago":"";
-  return {measured,lastKnown,lastKnownAge,expired,hasValue:shownUsed!=null,usedPercent:shownUsed,usedLabel,usedText,resetTarget:hasReset&&parts.target!=null?Number(parts.target):null,
+  return {measured,lastKnown,lastKnownAge,expired,hasValue:shownUsed!=null,absent:Boolean(item.absent===true&&used==null),usedPercent:shownUsed,usedLabel,usedText,resetTarget:hasReset&&parts.target!=null?Number(parts.target):null,
     tone:shownUsed==null||lastKnown?"":shownUsed>80?"err":shownUsed>50?"attn":"",day:!hasReset?"":parts.day,time:!hasReset?"":parts.time,countdown:hasReset?runwayCountdown:"",due:parts.due,
     // Keep the last-known age beside each independently rendered quota value.
     stale:"",
@@ -1447,8 +1529,10 @@ function bankedResetView(banked) {
 let resetProviders=[];
 // Current 5-hour quota per provider from the same resetView the widget draws; usedPercent is null when the widget shows no measured or last-known value.
 window.tokenTrackerQuotaNow=()=>resetProviders.map(p=>{const view=resetView(p,"fiveHour"),week=resetView(p,"weekly");return {name:String(p.name||""),blocked:view.blocked===true,usedPercent:view.usedPercent,countdown:view.countdown,resetTarget:view.resetTarget,weekly:{usedPercent:week.usedPercent,countdown:week.countdown,resetTarget:week.resetTarget}};});
-function renderResets(providers) {
-  resetProviders=Array.isArray(providers)?providers:[];
+function renderResets(providers,all=providers) {
+  resetProviders=Array.isArray(all)?all:[];
+  const oneLimit=providers.length===1&&Boolean(policyForSources(state.snapshot));
+  if(notch.oneLimit!==oneLimit){notch.oneLimit=oneLimit;cls(document.body,'one-limit',oneLimit);scheduleNotchSize();}
   const node=$("#resets"),weeklyNode=$("#weekly-resets");if(!node)return;
   const shape=providers.map(p=>p.name).join("|");
   node.dataset.providerCount=String(providers.length);if(weeklyNode)weeklyNode.dataset.providerCount=String(providers.length);
@@ -1467,7 +1551,7 @@ function renderResets(providers) {
   providers.forEach((p,i)=>["fiveHour","weekly"].forEach(key=>{
     const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row");put(row,"title",view.tip);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
-    const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:''):'';
+    const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
     const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i></span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left.innerHTML!==labelled)left.innerHTML=labelled;put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
     put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);
@@ -1942,9 +2026,10 @@ function selectSourceForNewWork(items) {
 }
 function renderChats(providers) {
   scheduleNotchSize();
-  const previousForest=state.forest,forest=buildForest(providers,state.snapshot?.graph,acceptedHostOverlay);stabilizeRunwayForest(forest,previousForest);
+  const shownNames=state.snapshot?sourceNames(state.snapshot):SOURCES,hiddenNames=SOURCES.filter(name=>!shownNames.includes(name));
+  const previousForest=state.forest,forest=buildForest(providers,state.snapshot?.graph,acceptedHostOverlay,hiddenNames);stabilizeRunwayForest(forest,previousForest);
   let roots=visibleRoots(forest);const query=parseQuery(state.query);
-  state.forest=forest;
+  state.forest=forest;providers=providers.filter(provider=>!hiddenNames.includes(provider.name));
   if(state.popover?.dataset?.action==='runway-question'&&!runwayCurrentEvidenceFresh())closePopover({restoreFocus:true});
   if(state.popover?.dataset?.action==='runway-question'){
     const source=forest.rows.find(item=>item.key===state.popover.dataset.key);
@@ -2231,15 +2316,15 @@ function render(snapshot) {
   if(firstRunwayPaint){const activeSource=initialActiveSource(snapshot);if(activeSource)state.source=activeSource;}
   if(!state.lastOkAt)state.lastOkAt=Date.now();
   state.runwaySnapshotPainted=true;
-  const providers=providersFor(snapshot),limits=limitProvidersFor(snapshot,{includeUnavailable:true});
-  const chatProviders=graphlessFallback?providers.map(provider=>({...provider,chats:(provider.chats||[]).map(chat=>({...chat,
+  const providers=providersFor(snapshot),treeProviders=treeProvidersFor(snapshot);
+  const chatProviders=graphlessFallback?treeProviders.map(provider=>({...provider,chats:(provider.chats||[]).map(chat=>({...chat,
     parentKey:null,parentId:null,status:'unknown',statusSource:'unavailable',telemetryUnavailable:true,
     executionStatus:'unknown',executionSource:'unavailable',executionActivity:null,activity:null,activityUnavailable:true,
     statusObservedAt:null,executionObservedAt:null
-  }))})):providers;
+  }))})):treeProviders;
   $(".widget")?.classList?.remove("loading");
   const priorSourceSwitching=state.sourceSwitching;if(firstRunwayPaint)state.sourceSwitching=true;
-  try{renderTitle(providers);renderResets(limits);renderChats(chatProviders);renderTotals(providers);renderAnalytics(snapshot);}
+  try{renderTitle(providers);renderLimits(snapshot);renderChats(chatProviders);renderTotals(providers);renderAnalytics(snapshot);}
   finally{state.sourceSwitching=priorSourceSwitching;}
   window.TokenTrackerDashboard?.setSnapshot?.(snapshot);
   syncLastKnownFollowup();
@@ -2257,8 +2342,8 @@ function renderLoading() {
 function tick() {
   syncCompactClock();
   if(!state.snapshot){renderTitle([]);renderQuotaState();return;}
-  const providers=providersFor(state.snapshot),limits=limitProvidersFor(state.snapshot,{includeUnavailable:true});
-  renderTitle(providers);renderResets(limits);renderChats(providers);renderAnalytics(state.snapshot);
+  const providers=providersFor(state.snapshot);
+  renderTitle(providers);renderLimits(state.snapshot);renderChats(treeProvidersFor(state.snapshot));renderAnalytics(state.snapshot);
   window.TokenTrackerDashboard?.setSnapshot?.(state.snapshot);
   syncLastKnownFollowup();
 }
@@ -2273,18 +2358,20 @@ function applyQuotaSamples(samples,sequence,providers,{requireDated=false}={}) {
     if(hasCheckedAt&&checkedAt===null||requireDated&&checkedAt===null)continue;
     initializeQuotaWindowTimes(provider);
     const retained=watcherAcceptedQuota.get(provider.name)||{};
-    for(const [key,percentField,resetField] of [['fiveHour','five_hour_percent','reset_at'],['weekly','weekly_percent','weekly_reset_at']]){
-      if(!Object.prototype.hasOwnProperty.call(sample,percentField))continue;
-      const percent=sample[percentField];if(percent!==null&&safeNumber(percent)===null)continue;
+    for(const [key,percentField,resetField,absentField] of [['fiveHour','five_hour_percent','reset_at','five_hour_absent'],['weekly','weekly_percent','weekly_reset_at','weekly_absent']]){
+      // An absent band (this plan has no such window) is a reading of "none", not a gap, so it may replace a saved value.
+      const absent=sample[absentField]===true;
+      if(!absent&&!Object.prototype.hasOwnProperty.call(sample,percentField))continue;
+      const percent=absent?null:sample[percentField];if(percent!==null&&safeNumber(percent)===null)continue;
       const existing=provider[key];
-      if(percent===null&&existing?.lastKnown===true&&safeNumber(existing.resetAt)!==null&&Number(existing.resetAt)*1000>now)continue;
+      if(percent===null&&!absent&&existing?.lastKnown===true&&safeNumber(existing.resetAt)!==null&&Number(existing.resetAt)*1000>now)continue;
       const hasWindowTime=Object.prototype.hasOwnProperty.call(provider._quotaWindowObservedAt,key),observed=provider._quotaWindowObservedAt[key],statsAt=isoObservationTime(hasWindowTime?observed:provider.limitsUpdatedAt,now),prior=retained[key];
       const acceptedSequence=state.watcherAcceptedSequence.get(provider.name+':'+key)||0;
       if(checkedAt!==null){if(statsAt!==null&&checkedAt<=statsAt||prior?.at!=null&&checkedAt<=prior.at)continue;}
       else if(requireDated||statsAt!==null||prior?.at!=null||sequence<=acceptedSequence)continue;
-      if(percent===null){provider[key]=null;}
+      if(percent===null){provider[key]=absent?{percent:null,resetAt:null,absent:true}:null;}
       else {
-        const previous=provider[key]&&typeof provider[key]==='object'?provider[key]:{},next={...previous,percent:safeNumber(percent)};
+        const previous=provider[key]&&typeof provider[key]==='object'?provider[key]:{},next={...previous,percent:safeNumber(percent)};delete next.absent;delete provider.notInstalled;
         if(previous.lastKnown===true){delete next.resetAt;delete next.reset;delete next.lastKnownResetAt;}
         delete next.lastKnown;
         if(Object.prototype.hasOwnProperty.call(sample,resetField)){
@@ -2337,7 +2424,7 @@ function reconcileSnapshotQuotas(snapshot,now=Date.now()){
       let selected=candidates[0];
       for(const candidate of candidates.slice(1)){
         const fallback=selected.value?.lastKnown===true&&safeNumber(selected.value?.resetAt)!=null&&Number(selected.value.resetAt)*1000>now;
-        if(fallback&&safeNumber(candidate.value?.percent)===null)continue;
+        if(fallback&&safeNumber(candidate.value?.percent)===null&&candidate.value?.absent!==true)continue;
         if(candidate.at!==null&&(selected.at===null||candidate.at>selected.at||candidate.at===selected.at&&selected.value?.lastKnown===true&&candidate.value?.lastKnown!==true&&safeNumber(candidate.value?.percent)!==null))selected=candidate;
       }
       incoming[key]=copyQuotaValue(selected.value);
@@ -2387,11 +2474,11 @@ function validQuotaMetadata(payload,now=Date.now()){
 function renderQuotaState(){
   renderTitle(state.snapshot?providersFor(state.snapshot):[]);
   const bootstrapSnapshot={providers:Object.values(quotaBootstrap.providers),providerPolicies:state.providerPolicy};
-  renderResets(limitProvidersFor(state.snapshot||bootstrapSnapshot,{includeUnavailable:true}));
+  renderLimits(state.snapshot||bootstrapSnapshot);
 }
 function quotaBootstrapTargets(){
   const providers=state.snapshot?.providers||[],present=new Set(providers.map(provider=>provider.name));
-  return [...providers,...sourceNames(state.snapshot).filter(name=>!present.has(name)).map(name=>quotaBootstrap.providers[name]).filter(Boolean)];
+  return [...providers,...policySourceNames(state.snapshot).filter(name=>!present.has(name)).map(name=>quotaBootstrap.providers[name]).filter(Boolean)];
 }
 function loadQuota(){
   if(document.hidden||quotaLoader.unsupported||Date.now()<quotaLoader.retryAfter)return Promise.resolve(false);
@@ -2700,7 +2787,7 @@ function jumpTo(target, sub) {
   if(parseQuery(state.query).active&&state.forest&&!visibleRoots(state.forest).some(c=>c.key===target))openSearch(false);
   const chat=state.forest?.roots.find(c=>c.key===target);
   if(chat&&!inWindow(chat,state.windowDays)&&!state.pins.has(chat.key))setWindow(WINDOWS.find(d=>inWindow(chat,d))||7);
-  if(state.snapshot)renderChats(providersFor(state.snapshot));
+  if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
   const list=$("#chat-list");if(!realDom(list))return;
   const el=[...list.children].find(e=>e.dataset.key===target);if(!el)return;
   const focus=sub?[...el.querySelectorAll("[data-sub]")].find(e=>e.dataset.sub===sub)||el:el;
@@ -2739,13 +2826,13 @@ function handleClick(event) {
   }
   else if(action==="close-popover"){closePopover({restoreFocus:true});return;}
   else if(action==="jump"){jumpTo(button.dataset.target,button.dataset.sub);return;}
-  else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
+  else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
   else if(action==='quiet-dismiss'){
     const forest=state.forest;if(forest)for(const rows of quietGroups(forest,visibleRoots(forest),parseQuery(state.query)))for(const chat of rows)state.quietDismissed.set(chat.key,quietToken(chat));
-    state.quietOpen=false;if(state.snapshot)renderChats(providersFor(state.snapshot));return;
+    state.quietOpen=false;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;
   }
-  else if(action==='hide-chat'){state.hiddenChats.has(key)?state.hiddenChats.delete(key):state.hiddenChats.add(key);saveHiddenChats();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
-  else if(action==='show-hidden'){state.showHidden=!state.showHidden;if(state.snapshot)renderChats(providersFor(state.snapshot));queueSelectionRefresh();return;}
+  else if(action==='hide-chat'){state.hiddenChats.has(key)?state.hiddenChats.delete(key):state.hiddenChats.add(key);saveHiddenChats();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
+  else if(action==='show-hidden'){state.showHidden=!state.showHidden;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));queueSelectionRefresh();return;}
   else if(action==="analytics"){state.analyticsOpen=!state.analyticsOpen;if(state.snapshot)renderAnalytics(state.snapshot);return;}
   else if(action==="window"){setWindow(Number(button.dataset.days));queueSelectionRefresh();}
   else if(action==="watcher"){if(state.popover===button)closePopover();else{const html=watcherPopoverHTML(button.dataset.provider);if(html){openPopover(html,button);void loadIdentityPolicyWarnings(button);}else closePopover();}return;}
@@ -2753,14 +2840,14 @@ function handleClick(event) {
   else if(action==="search"){openSearch(!state.searchOpen);}
   else if(action==="search-close"){openSearch(false);}
   else if(action==="refresh"){refresh(true);return;}
-  if(state.snapshot)renderChats(providersFor(state.snapshot));
+  if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
 }
 function handleKey(event) {
   const typing=/INPUT|TEXTAREA/.test(event.target?.tagName||"");
   if(event.key==="Escape"){
     if(dashboardState.open||dashboardState.closing){event.preventDefault();event.stopImmediatePropagation?.();closeDashboard();return;}
-    if(state.popover){closePopover({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
-    if(state.searchOpen){openSearch(false);event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
+    if(state.popover){closePopover({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
+    if(state.searchOpen){openSearch(false);event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
     return;
   }
   if(!typing&&(event.key==="/"||(event.ctrlKey&&event.key.toLowerCase()==="k"))){event.preventDefault();openSearch(true);return;}
@@ -2773,15 +2860,15 @@ window.__tokenTrackerTest={state,render,buildForest,visibleRoots,renderRunwayCou
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,runwayTreePathGeometry,
   normalizeStatus,statusRank,contextTone,fmt,money,safeNumber,agentLabel,modelLabel,runwayStatus,runwayActivityAge,runwayActivityEvidence,runwayDetailHTML,runwayTelemetryHTML,jumpTo,isAutoReview,setWindow,filesHTML,optionsHTML,copyAndOpenAnswer,queueAnswer,analyticsHTML,renderAnalytics,renderGreeterStatus};
-Object.assign(window.__tokenTrackerTest,{sourceNames,effectiveSource,setSource,updateSourceSwitch,providersFor,limitProvidersFor,liveIdentity,resumeCommand,runwayExecutionView,runwayWaiting,isAsking,runwayVisibleActive,applyIdentityPayload,policyWarningHTML,validPublicProviderPolicy,initialActiveSource,openDashboard,closeDashboard,dashboardState});window.__tokenTrackerTest.bankedResetView=bankedResetView;window.__tokenTrackerTest.widgetLock=widgetLock;window.__tokenTrackerTest.loadQuota=loadQuota;window.__tokenTrackerTest.loadProviderPolicy=loadProviderPolicy;window.__tokenTrackerTest.quotaBootstrap=quotaBootstrap;window.__tokenTrackerTest.quotaLoader=quotaLoader;window.__tokenTrackerTest.validQuotaMetadata=validQuotaMetadata;
+Object.assign(window.__tokenTrackerTest,{sourceNames,effectiveSource,setSource,updateSourceSwitch,providersFor,limitProvidersFor,liveIdentity,resumeCommand,runwayExecutionView,runwayWaiting,isAsking,runwayVisibleActive,applyIdentityPayload,policyWarningHTML,validPublicProviderPolicy,initialActiveSource,openDashboard,closeDashboard,dashboardState});window.__tokenTrackerTest.bankedResetView=bankedResetView;Object.assign(window.__tokenTrackerTest,{setProviderDisplay,providerDisplayOf,policySourceNames,shownLimits,treeProvidersFor,renderLimits,applyWatcherLimits,quotaBootstrapTargets});window.__tokenTrackerTest.widgetLock=widgetLock;window.__tokenTrackerTest.loadQuota=loadQuota;window.__tokenTrackerTest.loadProviderPolicy=loadProviderPolicy;window.__tokenTrackerTest.quotaBootstrap=quotaBootstrap;window.__tokenTrackerTest.quotaLoader=quotaLoader;window.__tokenTrackerTest.validQuotaMetadata=validQuotaMetadata;
 if(!window.__TOKEN_TRACKER_TEST__){
   document.addEventListener("click",handleClick);
   document.addEventListener("keydown",handleKey);
   window.addEventListener?.('resize',()=>{noteInspectViewportResize();refreshInspectCssScale();scheduleNotchSize();},{passive:true});
   window.visualViewport?.addEventListener?.('resize',()=>{if(refreshInspectCssScale()&&notch.mode==='inspect'){noteInspectViewportResize();scheduleNotchSize();}},{passive:true});
-  $("#chat-search")?.addEventListener("input",event=>{state.query=event.target.value;if(state.snapshot)renderChats(providersFor(state.snapshot));queueSelectionRefresh();});
+  $("#chat-search")?.addEventListener("input",event=>{state.query=event.target.value;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));queueSelectionRefresh();});
   $("#chat-list")?.addEventListener("pointerenter",()=>{state.pointerInList=true;});
-  $("#chat-list")?.addEventListener("pointerleave",()=>{state.pointerInList=false;if(state.snapshot)renderChats(providersFor(state.snapshot));});
+  $("#chat-list")?.addEventListener("pointerleave",()=>{state.pointerInList=false;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));});
   {
     $("#window-minimize")?.addEventListener("click",()=>window.pywebview?.api?.minimize?.());
     $("#window-fit")?.addEventListener("click",()=>window.pywebview?.api?.fit?.());

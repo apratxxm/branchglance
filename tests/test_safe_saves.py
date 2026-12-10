@@ -206,6 +206,23 @@ def test_a_failed_hotkey_save_is_not_reported_as_saved(state, make_app, monkeypa
     assert result["ok"] is False and result["status"] == "save_failed" and app.inspection_hotkey == "off"
 
 
+@pytest.mark.parametrize("choice", ["ctrl_alt_t", "off"])
+def test_a_failed_hotkey_save_keeps_the_old_hotkey_working(state, make_app, monkeypatch, choice):
+    app = make_app()
+    app.inspection_hotkey, app._inspection_hotkey_status = "ctrl_shift_t", "registered"
+    calls = []
+
+    def start():
+        calls.append(f"start {app.inspection_hotkey}")
+        return "registered"
+
+    monkeypatch.setattr(app, "_stop_inspection_hotkey", lambda: calls.append("stop") or True)
+    monkeypatch.setattr(app, "_start_inspection_hotkey", start)  # never a real global hotkey
+    lock_reads(monkeypatch, state)
+    assert app.set_inspection_hotkey(choice)["status"] == "save_failed"
+    assert calls == ["stop", "start ctrl_shift_t"] and app.inspection_hotkey == "ctrl_shift_t"
+
+
 # Feature switches
 
 @pytest.fixture

@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from . import product
 from .timeutil import parse_iso_epoch
 from .codex_client import CodexAppServer, CodexNotStarted, CodexUnavailable, resolve_codex, run_contained_codex
-from .providers import _usage_percent
+from .providers import CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS, _codex_window_minutes, _usage_percent, codex_windows
 from . import claude_statusline, claude_identity
 from .reset_actions import ResetActionDispatcher, default_action
 from .provider_policy import POLICIES, ProviderPolicy, ProviderPolicyError, policy_for
@@ -174,6 +174,9 @@ class LimitSample:
     reset_at: int | float | None = None
     weekly_reset_at: int | float | None = None
     identity_generation: str | None = None
+    five_hour_absent: bool = False
+    weekly_absent: bool = False
+    five_hour_length_known: bool = False
 
 
 def claude_limit_sample() -> LimitSample:
@@ -208,13 +211,17 @@ def claude_limit_sample() -> LimitSample:
 
 def _read_codex_limit_sample(client) -> LimitSample:
     rate = client.rate_limits().get("rateLimits") or {}
-    primary, secondary = rate.get("primary") or {}, rate.get("secondary") or {}
+    filed = codex_windows(rate)
+    five, weekly = filed["fiveHour"] or {}, filed["weekly"] or {}
     return LimitSample(
-        _usage_percent(primary.get("usedPercent")),
-        _usage_percent(secondary.get("usedPercent")),
+        _usage_percent(five.get("usedPercent")),
+        _usage_percent(weekly.get("usedPercent")),
         time.time(),
-        primary.get("resetsAt"),
-        secondary.get("resetsAt"),
+        five.get("resetsAt"),
+        weekly.get("resetsAt"),
+        five_hour_absent=filed["complete"] and filed["fiveHour"] is None,
+        weekly_absent=filed["complete"] and filed["weekly"] is None,
+        five_hour_length_known=_codex_window_minutes(filed["fiveHour"]) is not None,
     )
 
 
@@ -301,6 +308,9 @@ class CodexQuotaCache:
             value = getattr(sample, key)
             if value is not None:
                 result[key] = value
+        for key in ("five_hour_absent", "weekly_absent"):
+            if getattr(sample, key):
+                result[key] = True
         return result
 
     def http_view(self) -> dict[str, Any]:
@@ -970,6 +980,8 @@ class LimitResetService:
                 if action.get("mode") == "continue" and not action.get("armed"):
                     self._record_collected_status(name, sample)
                     return
+                if mode == "greet" and name not in self._sending:
+                    self._clear_far_codex_schedule(self._provider_state(name), action, sample, self._clock())
         # Codex exposes an authoritative five-hour reset deadline.  Once one is
         # available, maintain a continuous rolling window instead of requiring
         # the account to hit 99% usage before every cycle.  Keep the legacy
@@ -1489,6 +1501,50 @@ class LimitResetService:
             with self._lock:
                 self._sending.discard(name)
 
+    @staticmethod
+    def _codex_deadline_is_not_five_hour(sample: LimitSample, now: float) -> bool:
+        """Whether a reply without lengths reports a deadline too far away for a 5-hour window.
+
+        With a reported 5-hour length the deadline is trusted, so a slow PC clock cannot trip this.
+        """
+        scheduled = _epoch_seconds(sample.reset_at)
+        return (not sample.five_hour_length_known and scheduled is not None
+                and scheduled > now + CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS)
+
+    @staticmethod
+    def _clear_far_codex_schedule(state: dict[str, Any], action: dict[str, Any], sample: LimitSample, now: float) -> None:
+        """On every Codex reading, drop schedule values that no 5-hour window could still hold.
+
+        A plan without a 5-hour window (free) reports only a weekly-length window, so a
+        5-hour greeting scheduled from an earlier Plus reading is stale. Ordinary retry
+        delays under the window length are kept.
+        """
+        not_five_hour = LimitResetService._codex_deadline_is_not_five_hour(sample, now)
+        scheduled = _epoch_seconds(sample.reset_at)
+        if sample.five_hour_length_known and scheduled is not None:
+            # The real time is at most one window before its deadline, however slow this PC's clock is.
+            now = max(now, scheduled - ROLLING_WINDOW_SECONDS)
+        limit = now + CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS
+
+        def far(value: Any) -> bool:
+            return type(value) in (int, float) and math.isfinite(value) and value > limit
+
+        if far(state.get("nextGreetingAt")):
+            state["nextGreetingAt"] = None
+        if far(state.get("retryAfter")):
+            state["retryAfter"] = 0
+        if far(action.get("retryAfter")):
+            action["retryAfter"] = 0
+        if far(action.get("frozenDeadline")):
+            action["frozenDeadline"] = None
+        if (sample.five_hour_absent or not_five_hour) and state.get("awaitingVerification"):
+            state.update({
+                "awaitingVerification": False,
+                "verificationDeadline": None,
+                "preSendResetAt": None,
+                "preSendPercent": None,
+            })
+
     def _check_codex_keepalive(self, name: str, sample: LimitSample) -> None:
         """Send at every observed Codex deadline and verify the next window."""
         continue_cycle: str | None = None
@@ -1562,7 +1618,8 @@ class LimitResetService:
                 and float(sample.observed_at) - float(prev_observed) >= max(1.5, self._poll_interval() * 0.75)
             )
 
-            if sample.five_hour_percent is None:
+            # A deadline past any 5-hour window, from a reply without lengths, is not one to greet at.
+            if sample.five_hour_percent is None or self._codex_deadline_is_not_five_hour(sample, now):
                 self._save_state()
                 return
 

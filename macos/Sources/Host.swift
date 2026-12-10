@@ -589,6 +589,10 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
 
     func notchSize(expanded: Bool, height: Double?, mode: String?) -> CGSize {
         if let mode, let base = compactSizes[mode] {
+            if mode == "idle" || mode == "rest" || mode == "controls", let height {
+                // One limit column drops the bottom row.
+                return CGSize(width: base.width, height: min(base.height, max(base.height - compactOneLimitSaving, CGFloat(height))))
+            }
             guard mode == "inspect" else { return base }
             let h = min(compactInspectMaxHeight, max(base.height, CGFloat(height ?? Double(base.height))))
             return CGSize(width: base.width, height: h)

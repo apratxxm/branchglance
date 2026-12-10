@@ -255,6 +255,10 @@ class CodexUnavailable(RuntimeError):
     pass
 
 
+class CodexNotInstalled(CodexUnavailable):
+    """No Codex executable was found, so nothing was asked."""
+
+
 class CodexNotStarted(OSError):
     """The child did not execute and therefore could not deliver a message."""
 
@@ -453,7 +457,7 @@ class CodexAppServer:
         and authentication setup on every sample.
         """
         if not self.executable:
-            raise CodexUnavailable("Codex is not installed or is not on PATH")
+            raise CodexNotInstalled("Codex is not installed or is not on PATH")
         with self._persistent_lock:
             try:
                 self._ensure_persistent()
@@ -469,7 +473,7 @@ class CodexAppServer:
     def read_thread(self, thread_id: str, *, include_turns: bool = False) -> dict[str, Any]:
         """Read one thread's current runtime status, without hydrating history by default."""
         if not self.executable:
-            raise CodexUnavailable("Codex is not installed or is not on PATH")
+            raise CodexNotInstalled("Codex is not installed or is not on PATH")
         with self._persistent_lock:
             try:
                 self._ensure_persistent()
@@ -491,7 +495,7 @@ class CodexAppServer:
     def latest_turn(self, thread_id: str) -> dict[str, Any] | None:
         """Read only the latest persisted turn, avoiding full rollout hydration."""
         if not self.executable:
-            raise CodexUnavailable("Codex is not installed or is not on PATH")
+            raise CodexNotInstalled("Codex is not installed or is not on PATH")
         with self._persistent_lock:
             try:
                 self._ensure_persistent()
@@ -518,7 +522,7 @@ class CodexAppServer:
         if not 1 <= limit <= 100:
             raise ValueError("thread list limit must be between 1 and 100")
         if not self.executable:
-            raise CodexUnavailable("Codex is not installed or is not on PATH")
+            raise CodexNotInstalled("Codex is not installed or is not on PATH")
         with self._persistent_lock:
             try:
                 self._ensure_persistent()
@@ -651,7 +655,7 @@ class CodexAppServer:
         include_threads: bool = True,
     ) -> CodexSnapshot:
         if not self.executable:
-            raise CodexUnavailable("Codex is not installed or is not on PATH")
+            raise CodexNotInstalled("Codex is not installed or is not on PATH")
 
         initialize = {
             "jsonrpc": "2.0",
