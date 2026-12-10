@@ -24,24 +24,28 @@ def open_settings(page):
     open_insights(page)
     page.locator(ui.SETTINGS_TAB).click()
     expect(page.locator(ui.SETTINGS)).to_be_visible()
-    expect(page.locator(ui.SETTINGS).get_by_role("switch").first).to_be_visible()
+    expect(page.locator(ui.SETTINGS).locator(ui.CLOCK).first).to_be_visible()
     # Controls are added when the settings load finishes; count them only after it settles.
     page.wait_for_function("() => { const s = window.TokenTrackerDashboard?.state; return !!s && s.settingsLoaded && !s.settingsBusy; }")
 
 
-def exercise_provider_chips(page):
-    chips = page.locator(ui.PROVIDERS)
-    expect(chips).to_have_count(2)
-    chips.first.click()
-    expect(chips.first).to_have_attribute("aria-pressed", "false")
-    expect(chips.last).to_have_attribute("aria-pressed", "true")
-    expect(chips.last).to_have_attribute("aria-disabled", "true")
-    chips.first.click()
-    expect(chips.first).to_have_attribute("aria-pressed", "true")
-    chips.last.click()
-    expect(chips.last).to_have_attribute("aria-pressed", "false")
-    expect(chips.first).to_have_attribute("aria-pressed", "true")
-    expect(chips.first).to_have_attribute("aria-disabled", "true")
+def exercise_provider_switches(page):
+    # Legend names hide a provider; a hidden one is offered back as a Show button. The last shown provider has no hide switch.
+    shown = page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')
+    expect(shown).to_have_count(2)
+    first = shown.first.get_attribute("data-dashboard-provider")
+    last = shown.last.get_attribute("data-dashboard-provider")
+    shown.first.click()
+    hidden = page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{first}"]')
+    expect(hidden).to_have_attribute("aria-pressed", "false")
+    expect(hidden).to_have_text(f"Show {first}")
+    expect(page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')).to_have_count(0)
+    hidden.click()
+    expect(page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')).to_have_count(2)
+    page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{last}"][aria-pressed="true"]').click()
+    expect(page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{last}"]')).to_have_text(f"Show {last}")
+    page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{last}"]').click()
+    expect(page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')).to_have_count(2)
 
 
 def test_tree_smoke(page):
@@ -65,7 +69,7 @@ def test_ranges_metrics_and_providers(page):
         else:
             expect(page.locator(f"{ui.HERO} .dash-hero-currency")).to_have_text("$")
             expect(page.locator(ui.HERO)).to_contain_text("estimated")
-    exercise_provider_chips(page)
+    exercise_provider_switches(page)
 
 
 @pytest.mark.parametrize("height", [608, 478])
@@ -103,7 +107,7 @@ def test_insights_freshness_stamp_stays_below_chart(page, height, range_name, me
 
 
 @pytest.mark.parametrize("height", [608, 478])
-def test_insights_quota_text_fits_all_filters_ranges_and_metrics(page, height):
+def test_insights_text_fits_all_filters_ranges_and_metrics(page, height):
     def priced_insights(route):
         data = route.fetch().json()
         for provider in data.get("providers", []):
@@ -115,18 +119,12 @@ def test_insights_quota_text_fits_all_filters_ranges_and_metrics(page, height):
 
     page.route("**/api/insights?*", priced_insights)
     page.set_viewport_size({"width": 720, "height": height})
-    page.evaluate("""() => {
-      window.tokenTrackerQuotaNow = () => [
-        {name: 'Codex', usedPercent: 62, countdown: '1h 5m', weekly: {usedPercent: 41, countdown: '4d 12h'}},
-        {name: 'Claude'}
-      ];
-    }""")
     open_insights(page)
 
     for filter_name in ("all", "Codex", "Claude"):
-        for chip in page.locator(ui.PROVIDERS).all():
-            if chip.get_attribute("aria-pressed") == "false":
-                chip.click()
+        for switch in page.locator(ui.PROVIDERS).all():
+            if switch.get_attribute("aria-pressed") == "false":
+                switch.click()
         if filter_name != "all":
             other = "Claude" if filter_name == "Codex" else "Codex"
             page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{other}"]').click()
@@ -138,19 +136,11 @@ def test_insights_quota_text_fits_all_filters_ranges_and_metrics(page, height):
                 metric_button = page.locator(f'{ui.METRIC}[data-dashboard-metric="{metric}"]')
                 metric_button.click()
                 expect(metric_button).to_have_attribute("aria-pressed", "true")
-                expect(page.locator(".dash-quota")).to_be_visible()
-                missing_note = page.locator(".dash-quota-note")
-                if filter_name in ("all", "Claude"):
-                    expect(missing_note).to_have_count(1)
-                    expect(missing_note).to_have_text("No live reading")
-                else:
-                    expect(missing_note).to_have_count(0)
                 layout = page.evaluate("""() => {
                   const panel = document.querySelector('#dashboard-insights');
-                  const quota = panel.querySelector('.dash-quota');
                   const bounds = panel.getBoundingClientRect();
                   const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
-                  const boxes = [], quotaBoxes = [];
+                  const boxes = [];
                   for (let node; (node = walker.nextNode());) {
                     if (!node.textContent.trim() || node.parentElement.closest('.sr-only')) continue;
                     const style = getComputedStyle(node.parentElement);
@@ -159,67 +149,12 @@ def test_insights_quota_text_fits_all_filters_ranges_and_metrics(page, height):
                     range.selectNodeContents(node);
                     for (const rect of range.getClientRects()) {
                       if (!rect.width || !rect.height) continue;
-                      const item = {text: node.textContent.trim(), left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom};
-                      boxes.push(item);
-                      if (quota.contains(node.parentElement)) quotaBoxes.push(item);
+                      boxes.push({text: node.textContent.trim(), right: rect.right});
                     }
                   }
-                  const overlap = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - .5 && a.bottom > b.top + .5;
-                  const intersections = [];
-                  for (let i = 0; i < quotaBoxes.length; i++) for (let j = i + 1; j < quotaBoxes.length; j++)
-                    if (overlap(quotaBoxes[i], quotaBoxes[j])) intersections.push([quotaBoxes[i].text, quotaBoxes[j].text]);
-                  return {right: bounds.right, overflow: boxes.filter(box => box.right > bounds.right + .5), intersections};
+                  return {right: bounds.right, overflow: boxes.filter(box => box.right > bounds.right + .5)};
                 }""")
                 assert not layout["overflow"], (height, filter_name, range_name, metric, layout)
-                assert not layout["intersections"], (height, filter_name, range_name, metric, layout)
-
-
-@pytest.mark.parametrize("height", [608, 478])
-@pytest.mark.parametrize("quota_state", ["one-provider-missing", "two-provider-peaks"])
-def test_insights_quota_columns_align_in_missing_and_peak_states(page, height, quota_state):
-    def peaks_insights(route):
-        data = route.fetch().json()
-        data["peaks"] = [
-            {"name": "Codex", "fiveHour": 100, "weekly": 90},
-            {"name": "Claude", "fiveHour": 80, "weekly": 70},
-        ]
-        route.fulfill(json=data)
-
-    page.route("**/api/insights?*", peaks_insights)
-    page.set_viewport_size({"width": 720, "height": height})
-    if quota_state == "one-provider-missing":
-        quota_rows = """[
-          {name: 'Codex', usedPercent: 62, countdown: '1h 5m', weekly: {usedPercent: 41, countdown: '4d 12h'}},
-          {name: 'Claude'}
-        ]"""
-    else:
-        quota_rows = """[{name: 'Codex'}, {name: 'Claude'}]"""
-    page.evaluate(f"window.tokenTrackerQuotaNow = () => {quota_rows};")
-    open_insights(page)
-
-    if quota_state == "one-provider-missing":
-        expect(page.locator(".dash-quota-note")).to_have_count(1)
-        note_alignment = page.locator('.dash-quota-note[data-quota-key="Claude"]').evaluate("""note => {
-          const name = note.parentElement.firstChild;
-          const range = document.createRange();
-          range.selectNodeContents(name);
-          return {nameLeft: range.getBoundingClientRect().left, noteLeft: (() => {
-            const text = document.createRange(); text.selectNodeContents(note); return text.getBoundingClientRect().left;
-          })()};
-        }""")
-        assert abs(note_alignment["nameLeft"] - note_alignment["noteLeft"]) <= 1, (height, quota_state, note_alignment)
-    else:
-        expect(page.locator(".dash-quota-peak")).to_be_visible()
-        alignment = page.locator(".dash-quota").evaluate("""quota => {
-          const live = [...quota.querySelectorAll(':scope > table.dash-quota-table tbody tr:first-child td')];
-          const peak = [...quota.querySelectorAll('.dash-quota-peak tbody tr:first-child td')];
-          // Compare rendered text edges on both sides; cell boxes include padding that text does not.
-          // Peak cells start with a screen-reader window label (sr-only); measure the visible value.
-          const textRight = cell => { const visible = [...cell.childNodes].find(node => !(node.classList && node.classList.contains('sr-only'))); const range = document.createRange(); range.selectNodeContents(visible); return range.getBoundingClientRect().right; };
-          return {liveRight: live.map(textRight), peakRight: peak.map(textRight)};
-        }""")
-        assert len(alignment["liveRight"]) == 2 and len(alignment["peakRight"]) == 2, (height, quota_state, alignment)
-        assert all(abs(live - peak) <= 1 for live, peak in zip(alignment["liveRight"], alignment["peakRight"])), (height, quota_state, alignment)
 
 
 @pytest.mark.parametrize("height", [608, 478])
@@ -280,7 +215,7 @@ def test_insights_buttons_click(page):
     open_insights(page)
     # Iterate current control identities, because clicking redraws the panel.
     buttons = page.locator(f"{ui.INSIGHTS} button:visible")
-    identities = buttons.evaluate_all("els => els.map(e => [e.getAttribute('data-dashboard-provider'), e.getAttribute('data-dashboard-chart-style'), e.getAttribute('data-dashboard-models'), e.getAttribute('data-dashboard-range'), e.getAttribute('data-dashboard-metric'), e.getAttribute('data-dashboard-action') || e.getAttribute('aria-label') || e.textContent.trim()])")
+    identities = buttons.evaluate_all("els => els.map(e => [e.getAttribute('data-dashboard-provider'), null, e.getAttribute('data-dashboard-models'), e.getAttribute('data-dashboard-range'), e.getAttribute('data-dashboard-metric'), e.getAttribute('data-dashboard-action') || e.getAttribute('aria-label') || e.textContent.trim()])")
     assert identities
     provider_chips = []
     for provider, style, models, range_value, metric, label in identities:
@@ -290,7 +225,7 @@ def test_insights_buttons_click(page):
         if label == "set-plan":
             # Navigates to Settings; its routing is covered by the Node dashboard tests.
             continue
-        attr, value = next(((name, val) for name, val in (("chart-style", style), ("models", models), ("range", range_value), ("metric", metric)) if val is not None), (None, None))
+        attr, value = next(((name, val) for name, val in (("models", models), ("range", range_value), ("metric", metric)) if val is not None), (None, None))
         assert attr is not None, f"Unexpected visible Insights button without a known control identity: {label!r}"
         button = page.locator(f'[data-dashboard-{attr}="{value}"]')
         if button.get_attribute("aria-disabled") == "true":
@@ -306,17 +241,11 @@ def test_insights_buttons_click(page):
             continue
         button.click()
     assert len(provider_chips) == 2
-    exercise_provider_chips(page)
+    exercise_provider_switches(page)
 
 
-def test_settings_switches_and_clock(page):
+def test_settings_clock(page):
     open_settings(page)
-    for label, action in (("Lock widget position", "lock"), ("Keep widget open", "keep-open")):
-        switch = page.get_by_role("switch", name=label)
-        before = switch.get_attribute("aria-checked")
-        switch.click()
-        expect(switch).to_have_attribute("aria-checked", "false" if before == "true" else "true")
-        assert page.evaluate("action => window.__rigCalls.some(call => call[0] === action)", action)
     clocks = page.locator(ui.CLOCK)
     expect(clocks).to_have_count(2)
     expect(page.locator(f'{ui.CLOCK}[aria-pressed="true"]')).to_have_count(1)
@@ -331,8 +260,7 @@ def test_settings_rerender_keeps_reset_form_loaded(page, settings_window):
     open_settings(page)
     expect(page.locator(ui.RESET_GROUP)).to_be_visible()
     summary = page.locator(ui.RESET_GROUP).inner_text()
-    assert "Saved choice:" in summary and "Manage automation and data" in summary, summary
-    page.get_by_role("switch", name="Lock widget position").click()
+    assert "Resets, Claude and history" in summary, summary
     page.locator(f'{ui.CLOCK}[aria-pressed="false"]').click()
     expect(page.locator(f'{ui.CLOCK}[aria-pressed="true"]')).to_have_count(1)
     # Settings re-renders keep the read-only reset summary intact (the editable form lives in the native window).
@@ -348,7 +276,7 @@ def test_settings_rerender_keeps_reset_form_loaded(page, settings_window):
     assert page.evaluate("() => window.__rigCalls.some(call => call[0] === 'open-settings')")
 
     settings = settings_window()
-    expect(settings.locator(ui.SETTINGS_SAVED_STATE)).to_be_visible()
+    expect(settings.locator(ui.SETTINGS_MODE + ":checked")).to_have_count(1)
 
 
 def test_settings_reachable(page):
@@ -356,12 +284,8 @@ def test_settings_reachable(page):
     content = page.locator(ui.SETTINGS_SCROLLER)
     # The widget retains a read-only reset summary; the editable Settings form is a native window.
     expect(page.locator(ui.RESET_GROUP)).to_be_visible()
-    expect(page.locator(ui.RESET_GROUP)).to_contain_text("Saved choice:")
-    expect(page.locator(ui.RESET_GROUP)).to_contain_text("changed in their own protected window")
-    expect(page.locator(ui.RESET_GROUP).get_by_role("button", name="Manage automation and data")).to_be_visible()
+    expect(page.locator(ui.ACTION.format("reset-settings-manage"))).to_be_visible()
     content.evaluate("el => new Promise(resolve => { let last = -1, stable = 0; const tick = () => { const h = el.scrollHeight; stable = h === last ? stable + 1 : 0; last = h; if (stable >= 3) resolve(); else requestAnimationFrame(tick); }; tick(); })")
-    size = content.evaluate("el => ({scroll: el.scrollHeight, client: el.clientHeight})")
-    assert size["scroll"] > size["client"]
     assert content.evaluate("el => ['auto', 'scroll'].includes(getComputedStyle(el).overflowY)")
     content.evaluate("el => el.scrollTop = el.scrollHeight")
     last = page.locator(ui.ACTION.format("debug-preview"))
@@ -370,12 +294,11 @@ def test_settings_reachable(page):
 
 def test_settings_page_reachable(settings_window):
     settings = settings_window()
-    expect(settings.locator(ui.SETTINGS_SAVED_STATE)).to_be_visible()
-    expect(settings.locator(ui.SETTINGS_SAVED_STATE)).to_have_text("No continuation scheduled")
+    expect(settings.locator(ui.SETTINGS_SAVED_STATE)).to_be_hidden()  # shown only while a continuation is scheduled
     footer = settings.locator(ui.SETTINGS_FOOTER)
     page_size = settings.evaluate("() => ({scroll: document.documentElement.scrollHeight, client: innerHeight})")
     if page_size["scroll"] > page_size["client"]:
-        settings.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        settings.evaluate("() => document.querySelector('.settings > footer').scrollIntoView({block: 'nearest'})")
     assert footer.evaluate("el => { const r=el.getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0; }")
 
 
@@ -392,10 +315,7 @@ def test_tall_by_work_chart_scrolls_at_full_and_compact_heights(page):
         <section class="dash-insights-body"><section class="dash-lower"><div class="dash-lower-main"><div class="dash-work-block"><div class="dash-work-grid" style="--work-cols:2">
           <div role="row" class="dash-work-row is-head"><span>By work</span><span>Build</span><span>Review</span><span>Total</span></div>${rows}
           <div role="row" class="dash-work-row is-foot" style="height:26px"><span>Total</span><span>4.8M</span><span>3.6M</span><span>8.4M</span></div>
-        </div></div></div><div class="dash-side"><div class="dash-limits"><div class="dash-section-label">Quota used</div><table class="dash-peaks-table dash-quota-table"><tbody>
-          <tr class="dash-quota-row"><th>Codex</th><td>62%<span class="dash-quota-sub">resets in 2h 10m</span></td><td>41%<span class="dash-quota-sub">resets in 4d 12h</span></td></tr>
-          <tr class="dash-quota-row"><th>Claude</th><td>55%<span class="dash-quota-sub">resets in 1h 20m</span></td><td>73%<span class="dash-quota-sub">resets in 3d 8h</span></td></tr>
-        </tbody></table></div></div><dl class="dash-summary"><div><dt>Sessions</dt><dd>12</dd></div><div><dt>Active hours</dt><dd>34h</dd></div></dl></section>
+        </div></div></div><dl class="dash-summary"><div><dt>Sessions</dt><dd>12</dd></div><div><dt>Active hours</dt><dd>34h</dd></div></dl></section>
         <section class="dash-chart-section"><div class="dash-section-head"><span class="dash-section-title">Daily tokens</span></div><div class="dash-plot"><div class="dash-axis"><span class="dash-axis-value">2M</span></div><svg class="dash-chart" viewBox="0 0 668 100" aria-label="Daily token chart"></svg></div><div class="dash-dates"><span class="dash-date is-first">Oct 17</span><span class="dash-date is-last">Nov 15</span></div></section></section>
         <p class="dash-status-line">Updated 1m ago</p>`;
     }""")

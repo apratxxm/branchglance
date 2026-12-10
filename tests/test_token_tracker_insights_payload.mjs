@@ -40,7 +40,18 @@ assert.doesNotMatch(html,/not available|dash-hero-currency/);
 
 // (2) Chart renders from series in the active metric.
 assert.match(html,/class="dash-chart"/);
-assert.match(html,/area-fill claude/);assert.match(html,/area-fill codex/);
+assert.match(html,/<rect class="dash-bar claude"/);assert.match(html,/<rect class="dash-bar codex"/);
+// Stacked bars: one bar per provider per nonzero day; Codex sits on Claude, and each day's stack stays inside the plot.
+{
+  const groups=[...html.matchAll(/<g class="dash-point"[^>]*data-index="(\d+)"[^>]*>([\s\S]*?)<rect class="dash-hit"/g)].map(([,,body])=>[...body.matchAll(/<rect class="dash-bar (\w+)" x="[^"]*" y="([\d.]+)" width="[^"]*" height="([\d.]+)"\/>/g)].map(([,key,y,h])=>({key,top:Number(y),height:Number(h)})));
+  assert.equal(groups.length,30);
+  for(const bars of groups){assert.deepEqual(bars.map(bar=>bar.key),["claude","codex"]);assert.ok(Math.abs(bars[1].top+bars[1].height-bars[0].top)<0.05,"Codex stacks on Claude");for(const bar of bars)assert.ok(bar.top>=0.99&&bar.top+bar.height<=99.01,"bar inside the plot");}
+  const heights=groups.map(bars=>bars.reduce((sum,bar)=>sum+bar.height,0));
+  // Series days run oldest first. Day i totals 3.57e9/30 + 2i tokens (Claude 3.2e9/30 + i, Codex 0.37e9/30 + i).
+  const totals=Array.from({length:30},(_,i)=>3.57e9/30+2*i);
+  heights.forEach((height,i)=>assert.ok(Math.abs(height/heights[0]-totals[i]/totals[0])<0.01,"stack height is proportional to the day total"));
+}
+assert.match(html,/<span class="dash-chart-note">[^<]* a day on average · most [^<]*<\/span>/,"the chart note gives the daily average and the peak day");
 assert.equal((html.match(/class="dash-point"/g)||[]).length,30,"one hover point per series day");
 assert.equal((html.match(/class="dash-point" tabindex="0"/g)||[]).length,1,"exactly one chart point is in the tab order");
 assert.equal((html.match(/class="dash-point" tabindex="-1"/g)||[]).length,29,"the other points are out of the tab order");
@@ -51,7 +62,7 @@ function checkHits(markup,count){
   assert.equal(hits[0][0],0);assert.ok(Math.abs(hits.at(-1)[0]+hits.at(-1)[2]-668)<0.2);
   for(const [,y,,height] of hits){assert.equal(y,1);assert.equal(height,98);}
   for(let i=1;i<hits.length;i++)assert.ok(Math.abs(hits[i-1][0]+hits[i-1][2]-hits[i][0])<0.2);
-  if(count>1){const step=668/(count-1);for(let i=1;i<count;i++)assert.ok(Math.abs(hits[i][0]-(i-0.5)*step)<0.11);}
+  if(count>1){const step=668/count;for(let i=0;i<count;i++)assert.ok(Math.abs(hits[i][0]+hits[i][2]/2-(i+.5)*step)<0.11,"each day column is centred in its slot");}
 }
 checkHits(html,30);
 for(const count of [1,2,0]){
@@ -76,32 +87,21 @@ assert.equal((html.match(/class="dash-none" role="img" aria-label="No published 
 assert.doesNotMatch(html,/dash-share/);
 assert.equal((html.match(/class="dash-axis-value"/g)||[]).length,3);
 assert.doesNotMatch(html,/<text class="dash-(axis-value|date)"/,"chart labels remain undistorted HTML");
-assert.match(html,/class="dash-legend-cell dash-legend-name">Claude<\/span><span class="dash-legend-cell dash-legend-value"><b>3\.20B<\/b><\/span>/);
-assert.match(html,/class="dash-legend-cell dash-legend-name">Codex<\/span><span class="dash-legend-cell dash-legend-value"><b>370M<\/b><\/span>/);
+assert.match(html,/dash-legend-cell dash-legend-value"><b>3\.20B<\/b>/);
+assert.match(html,/dash-legend-cell dash-legend-value"><b>370M<\/b>/);
 // Provider filtering lives in explicit chips beside the chart heading, not in the split table.
-assert.match(html,/class="dash-chip claude-color" data-dashboard-provider="Claude" aria-pressed="true"/);assert.doesNotMatch(html,/dash-legend-toggle/);
-assert.match(html,/30d vs plan <span class="sr-only">30-day API-equivalent estimate divided by the monthly plan price/);assert.doesNotMatch(html,/API use/,"the multiplier column is named for what it is");assert.match(html,/class="dash-chips"/);
-assert.ok(html.indexOf('dash-hero')<html.indexOf('dash-lower')&&html.indexOf('dash-lower')<html.indexOf('dash-chart-section'));
-assert.doesNotMatch(html,/Peak quota used/);
-assert.match(html,/class="dash-lower[^"]*"[\s\S]*class="[^"]*dash-quota[\s\S]*dash-quota-row/);
+assert.match(html,/<button type="button" data-dashboard-provider="Claude" aria-pressed="true" title="Hide Claude across Insights">Claude<\/button>/,"the legend names are the provider switches");assert.doesNotMatch(html,/dash-legend-toggle|dash-chip/);
+assert.match(html,/30d vs plan <span class="sr-only">30-day API-equivalent estimate divided by the monthly plan price/);assert.doesNotMatch(html,/API use/,"the multiplier column is named for what it is");
+assert.ok(html.indexOf('dash-hero')<html.indexOf('dash-summary')&&html.indexOf('dash-summary')<html.indexOf('dash-chart-section')&&html.indexOf('dash-chart-section')<html.indexOf('dash-lower'),"section order: hero, summary, chart, models");
+assert.doesNotMatch(html,/Peak quota used|Quota used|dash-quota|data-quota-part|Peak \d+% in this range/,"no quota block in Insights");
 
 // Models absent: the model table and empty panels are not rendered at all.
 responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map(p=>({...p,models:[]}))})}];
 await dashboard.loadInsights();
 html=dashboard.insightsHTML();
 assert.doesNotMatch(html,/>Models</);
-assert.match(html,/class="dash-lower[^"]*"[\s\S]*class="dash-summary"/,"activity remains in the lower section when model rows are absent");
+assert.match(html,/class="dash-summary"/,"the summary stays when model rows are absent");
 assert.match(html,/class="dash-chart"/);
-
-// Limit peaks alone render their own panel (only when present).
-responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map((p,i)=>({...p,models:[],limitPeaks:i===0?{fiveHour:76,weekly:58}:{fiveHour:null,weekly:null}}))})}];
-await dashboard.loadInsights();
-html=dashboard.insightsHTML();
-assert.match(html,/Peak in this range/);assert.match(html,/class="dash-lower[^"]*"[\s\S]*class="[^"]*dash-quota[\s\S]*dash-quota-row/);assert.match(html,/>5h</);assert.match(html,/76%/);
-
-const peakBlock=html.match(/<div class="dash-quota-peak">([\s\S]*?)<\/div>/)?.[1]||"";
-assert.ok(peakBlock,"historical peaks stay grouped under the live quota block");
-assert.doesNotMatch(peakBlock,/<thead>/,"O501 reuses the live block's window headings");
 
 // Non-zero sessions are shown.
 responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map((p,i)=>i===0?{...p,totals:{...p.totals,sessions:46,subagentsActive:18,activeHours:62}}:p)})}];
@@ -155,7 +155,7 @@ await dashboard.loadInsights();
 assert.doesNotMatch(dashboard.insightsHTML(),/dash-cost-note/);
 
 // Layout: no fixed section heights, so sections flow up instead of leaving blank bands.
-for(const selector of ["dash-hero","dash-chart-section","dash-stats","dash-lower"]){
+for(const selector of ["dash-hero","dash-chart-section","dash-summary","dash-lower"]){
   const rule=css.match(new RegExp(`\\.${selector}\\{[^}]*\\}`))?.[0]||"";
   assert.doesNotMatch(rule,/(^|[;{])height:\d+px/,`.${selector} has no fixed height`);
 }
@@ -174,7 +174,7 @@ assert.ok(page.indexOf('href="runway_refined.css"')<page.indexOf('href="dashboar
   assert.match(day,/class="dash-chart-section"/);assert.match(day,/<span class="dash-section-title">Hourly tokens<\/span>/);
   assert.equal((day.match(/class="dash-hit"/g)||[]).length,24);
   for(const label of ["00:00","06:00","12:00","now"])assert.match(day,new RegExp(">"+label+"<"),"24-hour tick "+label);
-  assert.match(day,/class="dash-chips"/,"provider chips are available at 24h");
+  assert.match(day,/data-dashboard-provider="Claude" aria-pressed="true"/,"provider switches are available at 24h");
   assert.doesNotMatch(day,/dash-lower is-single is-day|dash-lower is-day/,"the 24h view is no longer chartless");
   values.set("branchglanceClockFormat","12");const twelve=dashboard.insightsHTML();
   for(const label of ["12 AM","6 AM","12 PM"])assert.match(twelve,new RegExp(">"+label+"<"),"12-hour tick "+label);

@@ -17,36 +17,6 @@ const context={window,document,Intl,Date,Math,Number,JSON,Map,Set,Array,Promise,
 vm.createContext(context);vm.runInContext(source,context);
 const dashboard=window.__tokenTrackerDashboardTest;
 
-// (1) Monotone curve: every segment stays between its end values and never leaves the data range.
-function parse(d){
-  const nums=d.replace(/[MC]/g," ").trim().split(/\s+/).map(Number);
-  const pts=[];for(let i=0;i<nums.length;i+=2)pts.push([nums[i],nums[i+1]]);
-  const segs=[];for(let i=1;i+2<pts.length;i+=3)segs.push([pts[i-1],pts[i],pts[i+1],pts[i+2]]);
-  return {start:pts[0],segs};
-}
-const bezier=(p,t)=>(1-t)**3*p[0][1]+3*(1-t)**2*t*p[1][1]+3*(1-t)*t*t*p[2][1]+t**3*p[3][1];
-const plot=values=>values.map((v,i)=>[i*10,100-v]);  // SVG y grows downward; value 0 sits on the floor at y=100
-for(const data of [[0,0,10,0,0,4],[0,8,0,0,2,0,9],[3,3,3,3],[0,0,0,5,5,0,0]]){
-  const points=plot(data);
-  for(const reverse of [false,true]){
-    const {segs,start}=parse(dashboard.curvePath(points,reverse));
-    if(!reverse)assert.deepEqual(start,points[0]);
-    for(const seg of segs){
-      const lo=Math.min(seg[0][1],seg[3][1])-1e-6,hi=Math.max(seg[0][1],seg[3][1])+1e-6;
-      for(let k=0;k<=40;k++){const y=bezier(seg,k/40);assert.ok(y>=lo&&y<=hi,`overshoot ${y} outside [${lo},${hi}] for ${JSON.stringify(data)}`);}
-    }
-    // Never below the floor (value 0) and never above the highest point.
-    const ys=segs.flatMap(seg=>Array.from({length:21},(_,k)=>bezier(seg,k/20)));
-    assert.ok(Math.max(...ys)<=100+1e-6,"no dip below the $0 floor");
-    assert.ok(Math.min(...ys)>=100-Math.max(...data)-1e-6,"no overshoot above the highest point");
-  }
-}
-// Spike case: the curve passes through its own data points.
-const spike=parse(dashboard.curvePath(plot([0,0,10,0,0]),false));
-assert.deepEqual(spike.segs.map(seg=>seg[3]),plot([0,0,10,0,0]).slice(1));
-assert.equal(dashboard.curvePath([[0,5]]),"","single point draws nothing");
-assert.ok(!/NaN/.test(dashboard.curvePath(plot([2,2,2]))),"flat series has no NaN");
-
 // Partial helpers for the metric and model-cap tests.
 const today=new Date();today.setHours(12,0,0,0);
 const dateOffset=days=>{const d=new Date(today.getTime()-days*86400000);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
@@ -155,7 +125,7 @@ let planCells=dashboard.planCellsHTML("Claude");
 assert.match(planCells,/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude" aria-label="Set Claude monthly plan price">Set plan<\/button>/,"an unset plan price asks for a price instead of assuming $20");
 assert.doesNotMatch(planCells,/×/,"no multiple is computed without a plan price");
 assert.equal((planCells.match(/class="dash-plan-(cell|note-cell)"/g)||[]).length,2,"one action cell and one marker cell per row");
-assert.match(dashboard.settingsHTML(),/placeholder="Not set"/,"an unset price is named in the field");assert.match(dashboard.settingsHTML(),/id="dash-plan-price"[^>]*value=""/,"the unset plan input is empty");
+assert.match(dashboard.settingsHTML(),/placeholder="Price"/,"an unset price is named in the field");assert.match(dashboard.settingsHTML(),/id="dash-plan-price"[^>]*value=""/,"the unset plan input is empty");
 values.set("branchglancePlanPrice.Claude","20");
 planCells=dashboard.planCellsHTML("Claude");
 assert.match(planCells,/>3\.4×</,"a stored $20 plan price gives the 3.4× multiple");
@@ -188,41 +158,24 @@ assert.match(dashboard.planCellsHTML("Claude"),/data-dashboard-action="set-plan"
 dashboard.state.monthError=true;
 assert.match(dashboard.planCellsHTML("Claude"),/Unavailable/,"a failed rolling-30-day load says so");
 dashboard.state.monthError=false;
-// (6) A single provider has one rendered series, so the chart-style switch is omitted.
+// (6) No Lines/Stacked switch and no chart-style state. One provider draws one bar per day; two providers stack into one bar per provider per day.
 values.delete("branchglanceChartStyle");
 let styled=dashboard.insightsHTML();
-assert.doesNotMatch(styled,/class="dash-chart-style"/,"Lines/Stacked is hidden when one provider is visible");
-assert.match(styled,/class="dash-chart(?: is-lines)?"/,"the single-provider chart remains rendered");
-
-// With two visible providers, chart-style choice remains available and remembered.
+assert.doesNotMatch(styled,/data-dashboard-chart-style|dash-chart-style|is-lines|dash-marker|area-fill/,"the chart-style switch and its markup are gone");
+assert.match(styled,/class="dash-chart"/,"the single-provider chart remains rendered");
+assert.equal((styled.match(/<rect class="dash-bar claude"/g)||[]).length,30,"one Claude bar per day");
 const soloProvider=dashboard.state.insights.providers[0];
 dashboard.state.insights=payload([soloProvider,{...soloProvider,name:"Codex"}]);
-values.delete("branchglanceChartStyle");
 styled=dashboard.insightsHTML();
-assert.match(styled,/data-dashboard-chart-style="stacked" aria-pressed="true"/,"stacked remains the default with multiple providers");
-assert.match(styled,/data-dashboard-chart-style="lines" aria-pressed="false"/);
-dashboard.setChartStyle("lines");
-assert.equal(values.get("branchglanceChartStyle"),"lines","Lines is remembered with multiple providers");
-styled=dashboard.insightsHTML();
-assert.match(styled,/data-dashboard-chart-style="lines" aria-pressed="true"/);
-assert.match(styled,/class="dash-chart is-lines"/,"Lines renders the line-chart class");
-dashboard.setChartStyle("area");
-assert.equal(values.get("branchglanceChartStyle"),"lines","unknown chart styles are ignored");
-dashboard.setChartStyle("stacked");
-styled=dashboard.insightsHTML();
-assert.match(styled,/data-dashboard-chart-style="stacked" aria-pressed="true"/);
-assert.doesNotMatch(styled,/class="dash-chart is-lines"/);
-values.delete("branchglanceChartStyle");
+assert.equal((styled.match(/<rect class="dash-bar claude"/g)||[]).length,30,"two providers: one Claude bar per day");
+assert.equal((styled.match(/<rect class="dash-bar codex"/g)||[]).length,30,"two providers: one Codex bar per day");
+assert.doesNotMatch(styled,/data-dashboard-chart-style|is-lines/);
 dashboard.state.insights=payload([soloProvider]);
 
-// (7) Review round: "30d / plan" header, bars that follow the metric, provider chips, collapsed Highest usage.
+// (7) Review round: bars that follow the metric.
 styled=dashboard.insightsHTML();
 assert.match(styled,/<i class="dash-model-bar[^"]*" aria-hidden="true"><em class="[a-z]+" style="width:100\.0%"/,"the largest row fills its bar; others follow a linear scale");
-for(const p of dashboard.state.insights.providers)p.limitPeaks={fiveHour:100,weekly:100};
 styled=dashboard.insightsHTML();
-assert.match(styled,/class="dash-limits dash-quota"[\s\S]*>Quota used<\/span>[\s\S]*>No live reading<\/small>/,"O401 keeps current quota rows explicit when only historical peaks exist");
-assert.match(styled,/dash-quota-peak[\s\S]*Peak in this range[\s\S]*dash-peaks-table/,"O401 labels historical peaks as secondary range data");
-assert.doesNotMatch(styled,/dash-limits is-collapsed/);
 
 // (8) Bars scale linearly: half the largest row's tokens draws half the width.
 dashboard.state.insights=payload([{name:"Claude",totals:{tokens:3e8,apiEquivalentCost:null,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null},previous:null,series:series(3e8),models:[{name:"claude-opus-5.5",tokens:2e8,apiEquivalentCost:null},{name:"claude-haiku-5.5",tokens:1e8,apiEquivalentCost:null}],limitPeaks:{fiveHour:null,weekly:null}}]);
@@ -246,9 +199,9 @@ const costAxis=value=>{
   dashboard.state.insights=payload([{name:"Codex",totals:{tokens:1e6,apiEquivalentCost:value*30,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null},previous:null,series:dates.map(date=>({date,tokens:0,apiEquivalentCost:value})),models:[],limitPeaks:{fiveHour:null,weekly:null}}]);
   return dashboard.insightsHTML().match(/class="dash-axis-value"[^>]*>([^<]+)<\/span>/g).map(tick=>tick.match(/>([^<]+)<\/span>/)[1]);
 };
-assert.deepEqual(costAxis(.5),["$0.60","$0.30","$0"],"a sub-dollar cost axis uses cents consistently");
-assert.deepEqual(costAxis(10),["$12","$6","$0"],"a whole-dollar cost axis between $1 and $100 uses whole dollars consistently");
-assert.deepEqual(costAxis(120),["$150","$75","$0"],"a whole-dollar cost axis at or above $100 stays in whole dollars");
+assert.deepEqual(costAxis(.5),["$0.50","$0.25","$0"],"a sub-dollar cost axis uses cents consistently");
+assert.deepEqual(costAxis(10),["$10","$5","$0"],"a whole-dollar cost axis between $1 and $100 uses whole dollars consistently");
+assert.deepEqual(costAxis(120),["$120","$60","$0"],"a whole-dollar cost axis at or above $100 stays in whole dollars");
 assert.deepEqual(costAxis(13),["$15.00","$7.50","$0"],"a cost axis with a fractional tick shows cents on every nonzero tick");
 
 // Legend headers, provider cells and inline grid tracks come from one column set across all content states.
@@ -306,55 +259,20 @@ assert.match(precisionHTML,/>3\.89<span class="dash-hero-mag">B<\/span>/,"hero u
 assert.match(precisionHTML,/<dd>571M<\/dd>/,"summary numbers use three significant digits");
 assert.match(precisionHTML,/6\.95M/,"chart tooltip uses the same three-digit format as its series");
 assert.match(precisionHTML,/>1\.10B</,"model table retains trailing zeroes at three significant digits");
-window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}},{name:"Codex",usedPercent:62,countdown:"1h 5m",resetTarget:3,weekly:{usedPercent:null,countdown:"",resetTarget:null}}];
 dashboard.state.insights=payload([provider("Claude"),provider("Codex")]);
-dashboard.state.range="30d";dashboard.state.metric="tokens";
-let quota=dashboard.insightsHTML();
-assert.match(quota,/data-quota-part="percent">40%/,"the 5-hour figure is shown");
-assert.match(quota,/<th scope="col">5h<\/th><th scope="col">Week<\/th>/,"the quota head row names both windows");
-assert.match(quota,/data-quota-part="five">2h 40m</,"the 5-hour column shows its countdown with no seconds");assert.match(quota,/data-quota-part="week">3d 2h</,"the week column shows its countdown");
-assert.match(quota,/<th scope="row" class="codex-color">Codex<small class="dash-quota-sub dash-quota-note" data-quota-key="Codex" data-quota-part="missing">No live reading<\/small><\/th>/,"O401 places a single missing-reading note beneath the provider name");
-assert.match(quota,/<td title="No live reading" aria-label="No live reading"><span class="dash-quota-empty" aria-hidden="true">—<\/span><\/td>/,"O401 uses a muted dash with accessible missing-reading text in the empty cell");
-assert.doesNotMatch(quota,/data-quota-part="week">No live reading<\/small>/,"O401 does not repeat the missing-reading message in a quota cell");
-assert.match(quota,/Not available/,"a provider without a weekly reading shows Not available");
-assert.match(quota,/data-quota-shape="Claude:11\|Codex:10"/,"C-601 the shape records each window's reading in its own position");
-window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}},{name:"Codex",usedPercent:null,countdown:"",resetTarget:null,weekly:{usedPercent:72,countdown:"2d 1h",resetTarget:3}}];
-assert.match(dashboard.insightsHTML(),/data-quota-shape="Claude:11\|Codex:01"/,"C-601 a missing 5-hour reading has a different shape from a missing weekly reading, so the switch re-renders");
-window.tokenTrackerQuotaNow=()=>[{name:"Codex",blocked:true,usedPercent:null,countdown:"2d 1h",resetTarget:3,weekly:{usedPercent:100,countdown:"2d 1h",resetTarget:3}},{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}}];
-quota=dashboard.insightsHTML();
-assert.match(quota,/data-quota-shape="Claude:11\|Codex:b1"/,"a blocked 5-hour window has its own shape, so the switch re-renders");
-assert.match(quota,/<span class="dash-quota-main">Blocked<\/span><small class="dash-quota-sub" data-quota-key="Codex" data-quota-part="five">2d 1h<\/small><span class="sr-only">Weekly limit reached/,"a used-up week reads Blocked with its countdown");
-assert.doesNotMatch(quota,/No live reading/,"a blocked window is not reported as a missing reading");
-window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:40,countdown:"2h 40m",resetTarget:1,weekly:{usedPercent:20,countdown:"3d 2h",resetTarget:2}},{name:"Codex",usedPercent:62,countdown:"1h 5m",resetTarget:3,weekly:{usedPercent:null,countdown:"",resetTarget:null}}];
-dashboard.toggleProvider("Claude");
-quota=dashboard.insightsHTML();
-assert.doesNotMatch(quota,/data-quota-key="Claude"/,"quota rows exclude a hidden provider");
-assert.match(quota,/data-quota-key="Codex"/,"the shown provider keeps its quota row");
-dashboard.toggleProvider("Claude");
+assert.doesNotMatch(dashboard.insightsHTML(),/Quota used|data-quota|dash-quota|tokenTrackerQuotaNow|Peak in this range|dash-peaks-table/,"no quota block, peak table or quota classes in Insights");
 
-window.tokenTrackerQuotaNow=()=>[];
-dashboard.state.insights=payload([provider("Claude",{limitPeaks:{fiveHour:80,weekly:70}}),provider("Codex",{limitPeaks:{fiveHour:60,weekly:50}})]);
-const peakQuota=dashboard.insightsHTML();
-const embeddedPeaks=peakQuota.match(/<div class="dash-quota-peak">[\s\S]*?<\/div><\/div>/)?.[0]||"";
-assert.match(embeddedPeaks,/<div class="dash-section-label">Peak in this range<\/div><table class="dash-peaks-table dash-quota-table">[\s\S]*?<tbody>/,"O501 reuses the live quota columns without repeating a 5h/Week header row");
-assert.doesNotMatch(embeddedPeaks,/<thead>/,"O501 omits a second quota header row");
-assert.match(embeddedPeaks,/<td><span class="sr-only">5-hour peak <\/span>80%<\/td><td><span class="sr-only">Week peak <\/span>70%<\/td>/,"C-603 each historical peak names its window for screen readers");
-assert.match(css,/\.dash-quota-peak \.dash-section-label\{min-height:18px;color:var\(--d-mute\);font-size:12px;font-weight:450;\}/,"O501 uses a smaller muted secondary heading");
-assert.match(css,/\.dash-quota-peak \.dash-peaks-table td\{color:var\(--d-sub\);font-weight:450;\}/,"O501 keeps secondary quota values in the subdued token");
-assert.match(css,/\.dash-quota-table \.dash-quota-note\{text-align:left;\}/,"O603 aligns the missing-reading note to the provider-name column");
-assert.match(css,/\.dash-quota-table :is\(th,td\):nth-child\(n\+2\)\{width:56px;\}/,"O603 keeps live and historical peak metric columns at matching widths");
-
-// Stamped hours (24h) follow the clock preference; the range line has no minutes on 12-hour and keeps hh:mm on 24-hour.
+// Stamped hours (24h) follow the clock preference: the chart note and the point tooltip read the peak hour in the chosen clock.
 const hourlyRows=[{date:"2026-11-13T23:00:00",tokens:5e5,apiEquivalentCost:null},{date:"2026-11-14T22:00:00",tokens:5e5,apiEquivalentCost:null}];
 dashboard.state.insights={range:"24h",generatedAt:today.toISOString(),providers:[provider("Claude",{series:hourlyRows})]};
 dashboard.state.range="24h";dashboard.state.metric="tokens";
 values.set("branchglanceClockFormat","12");
 let hourly=dashboard.insightsHTML();
-assert.match(hourly,/Nov 13, 11 PM – Nov 14, 10 PM/,"12-hour stamps read 11 PM with no minutes");
-assert.doesNotMatch(hourly,/local time/,"the range line has no local-time suffix");
+assert.match(hourly,/dash-chart-note">[^<]*most [^<]*, 11 PM<\/span>/,"12-hour stamps read 11 PM with no minutes");
+assert.match(hourly,/tip-date&quot;&gt;Fri, 11 PM&lt;/,"12-hour tooltip stamps read 11 PM");
 values.set("branchglanceClockFormat","24");
 hourly=dashboard.insightsHTML();
-assert.match(hourly,/Nov 13, 23:00 – Nov 14, 22:00/,"24-hour stamps read 23:00");
+assert.match(hourly,/dash-chart-note">[^<]*most [^<]*, 23:00<\/span>/,"24-hour stamps read 23:00");
 values.set("branchglanceClockFormat","12");
 
 // Work table: three significant digits above 100, no trailing decimal, and exact values stay accessible.
@@ -465,18 +383,8 @@ values.delete("branchglanceHiddenProviders");
 
 console.log("Insights polish contracts passed");
 
-// (10) Round 4: countdowns carry no seconds; work figures round on whole increments; a partly priced Other row says at least; a zero range keeps the two-column grid with one line on the left; first load mounts the skeleton.
-const soon=Date.now()+(2*3600+40*60+30)*1000;
-window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:10,countdown:"2h 40m",resetTarget:soon,weekly:{usedPercent:5,countdown:"3d 2h",resetTarget:Date.now()+(3*86400+2*3600+30)*1000}}];
+// (10) Round 4: work figures round on whole increments; a partly priced Other row says at least; a zero range keeps the two-column grid with one line on the left; first load mounts the skeleton.
 dashboard.state.insights=payload([provider("Claude")]);dashboard.state.range="30d";dashboard.state.metric="tokens";
-let countdowns=dashboard.insightsHTML();
-assert.match(countdowns,/data-quota-part="five">2h 40m</,"a reset time under a day reads hours and minutes");
-assert.match(countdowns,/data-quota-part="week">3d 2h</,"a reset time of days reads days and hours");
-assert.doesNotMatch(countdowns,/data-quota-part="(five|week)">[^<]*\d+s</,"no countdown shows seconds");
-window.tokenTrackerQuotaNow=()=>[{name:"Claude",usedPercent:10,countdown:"46m 58s",resetTarget:1,weekly:{usedPercent:5,countdown:"05:12",resetTarget:2}}];
-countdowns=dashboard.insightsHTML();
-assert.match(countdowns,/data-quota-part="five">46m</,"a widget countdown with seconds drops them");
-assert.match(countdowns,/data-quota-part="week">5m</,"an m:ss widget countdown reads whole minutes");
 
 dashboard.state.ledger={rows:[{provider:"Claude",modelId:"claude-opus-5.5",displayName:"Opus 5.5",kind:"build",totalTokens:5350000,knownCostUsd:null,costComplete:false,unpricedTokens:5350000}]};
 dashboard.state.ledgerRange="30d";dashboard.state.range="30d";
@@ -490,7 +398,7 @@ const otherRow=dashboard.insightsHTML();
 assert.match(otherRow,/Other \(4 models\)/,"the four folded model rows are counted as models");
 assert.match(otherRow,/class="dash-model-name other"[^>]*tabindex="0" data-tip-html=/,"Other exposes its details to keyboard focus");
 assert.match(otherRow,/data-tip-html="[^"]*tip-row/,"Other tooltip uses structured chart-style rows");
-const foldedTip=otherRow.match(/data-tip-html="([^"]*tip-total[^"]*)"/)?.[1]||"";assert.equal((foldedTip.match(/&lt;span class=&quot;tip-row&quot;&gt;/g)||[]).length,4,"each folded model has its own name and value row in the tooltip");
+const foldedTip=otherRow.match(/class="dash-model-name other"[^>]*data-tip-html="([^"]*)"/)?.[1]||"";assert.equal((foldedTip.match(/&lt;span class=&quot;tip-row&quot;&gt;/g)||[]).length,4,"each folded model has its own name and value row in the tooltip");
 assert.match(otherRow,/\u2265\$5\.00/,"an Other row with an unpriced constituent shows a compact lower bound");
 assert.match(otherRow,/At least \$5\.00; some usage is unpriced/,"the lower bound says why, for screen readers and as a title");
 
@@ -498,7 +406,7 @@ dashboard.state.insights={range:"7d",generatedAt:today.toISOString(),providers:[
 dashboard.state.range="7d";dashboard.state.metric="tokens";
 const zeroRange=dashboard.insightsHTML();
 assert.match(zeroRange,/<section class="dash-lower is-zero"><div class="dash-lower-main"><p class="dash-zero-line">No usage /,"zero state: the one line sits in the left column where Models starts");
-assert.match(zeroRange,/<\/p><\/div><div class="dash-side">/,"zero state: Quota keeps the right column");
+assert.doesNotMatch(zeroRange,/dash-side|dash-quota/,"zero state: no quota column");
 assert.doesNotMatch(zeroRange,/dash-chart-section/,"zero state: no chart band");
 assert.match(zeroRange,/class="dash-status-line[^"]*is-freshness[^"]*" role="status">Updated/,"C-604 the zero state keeps its Updated stamp");
 
@@ -515,7 +423,8 @@ assert.match(missingStats,/<dt>Sessions<\/dt><dd><span aria-label="Not available
 dashboard.state.insights=null;dashboard.state.loading=true;dashboard.state.metric="tokens";
 const loading=dashboard.insightsHTML();
 assert.equal((loading.match(/dash-skel-row/g)||[]).length,4,"first load reserves four Models rows");
-assert.match(loading,/dash-skel-period[\s\S]*dash-skel-head[\s\S]*dash-skel-summary[\s\S]*dash-skel-chart/,"first load reserves period, section head, summary and chart slots");
+assert.match(loading,/dash-skel-summary[\s\S]*dash-skel-chart[\s\S]*dash-skel-head/,"first load reserves summary, chart and models slots in the final order");
+assert.doesNotMatch(loading,/dash-skel-period|dash-skel-quota/,"the skeleton reserves no quota or period slot");
 assert.match(loading,/Tokens over/,"first load shows the token eyebrow, not Cost");
 dashboard.state.loading=false;
 

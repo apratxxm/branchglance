@@ -198,7 +198,7 @@ function openDashboard(tab){
   else window.TokenTrackerDashboard?.selectTab?.(requestedTab);
   if(!reopening){dashboardState.height=window.TokenTrackerDashboard?.windowHeight?.()||608;const view=$('#dashboard-view');view?.style?.setProperty?.('--dashboard-height',dashboardState.height+'px');if(view)view.dataset.openCompact=String(dashboardState.height<=478);}
   setNotch(notch.expanded);
-  if(!reducedMotion())dashboardState.timer=setTimeout(()=>{if(gen===dashboardState.generation&&dashboardState.open&&!dashboardState.closing)$('#dashboard-content')?.classList?.remove('dashboard-transition-hidden');},406);
+  if(!reducedMotion())dashboardState.timer=setTimeout(()=>{if(gen===dashboardState.generation&&dashboardState.open&&!dashboardState.closing)$('#dashboard-content')?.classList?.remove('dashboard-transition-hidden');},pageBox.fixed?70:406);
   return true;
 }
 function closeDashboard(){
@@ -213,7 +213,8 @@ function closeDashboard(){
     const view=$('#dashboard-view');if(view){view.hidden=true;view.inert=true;view.setAttribute?.('aria-hidden','true');}
     const complete=()=>{if(gen!==dashboardState.generation)return;dashboardState.swapping=false;dashboardState.returnMode=null;window.TokenTrackerDashboard?.close?.();if(view)delete view.dataset.openCompact;document.body?.classList?.remove?.('dashboard-crossfade');
       const widget=$('.widget'),rect=widget?.getBoundingClientRect?.(),x=notch.globalPointerX,y=notch.globalPointerY;
-      if(rect&&Number.isFinite(x)&&Number.isFinite(y)){const left=(window.screenX||0)+rect.left,top=(window.screenY||0)+rect.top;if(x<left||x>left+rect.width||y<top||y>top+rect.height){notch.hover=false;widget?.dispatchEvent?.(new Event('pointerleave'));}}
+      if(pageBox.fixed){if(widget&&!widget.matches?.(':hover')){notch.hover=false;widget.dispatchEvent?.(new Event('pointerleave'));}}
+      else if(rect&&Number.isFinite(x)&&Number.isFinite(y)){const left=(window.screenX||0)+rect.left,top=(window.screenY||0)+rect.top;if(x<left||x>left+rect.width||y<top||y>top+rect.height){notch.hover=false;widget?.dispatchEvent?.(new Event('pointerleave'));}}
     };
     if(!reduced)document.body?.classList?.add?.('dashboard-crossfade');
     if(reduced)complete();else dashboardState.timer=setTimeout(complete,90);
@@ -223,21 +224,23 @@ function closeDashboard(){
     const mode=dashboardState.restoreMode,expanded=mode==='inspect',height=mode==='inspect'?dashboardState.returnHeight:notchHeight(mode),reduced=reducedMotion();
     const api=window.pywebview?.api?.set_notch,signature=mode+':'+expanded+':'+height+':'+reduced+':'+gen;
     if(api&&widgetLock.known)sendCompactNotch(api,[expanded,height,reduced,mode,gen],signature);
-    if(reduced)finish();else if(dashboardState.closing)dashboardState.timer=setTimeout(finish,340);
+    if(reduced)finish();else if(dashboardState.closing)dashboardState.timer=setTimeout(finish,pageBox.fixed?260:340);
   };
   $('#dashboard-content')?.classList?.add('dashboard-transition-hidden');
-  if(reducedMotion())shrink();else dashboardState.timer=setTimeout(shrink,90);
+  if(reducedMotion())shrink();else dashboardState.timer=setTimeout(shrink,pageBox.fixed?0:90);
   return true;
 }
 window.tokenTrackerNotchSettled=(mode,expanded,id)=>{
   if(id==null||id!==dashboardState.generation)return;
   if(dashboardState.closing){if(dashboardState.finish&&mode===dashboardState.restoreMode)dashboardState.finish();return;}
-  if(dashboardState.open&&mode==='dashboard'){clearTimeout(dashboardState.timer);dashboardState.timer=null;$('#dashboard-content')?.classList?.remove('dashboard-transition-hidden');}
+  if(dashboardState.open&&(mode==='dashboard'||mode==='settings')){clearTimeout(dashboardState.timer);dashboardState.timer=null;$('#dashboard-content')?.classList?.remove('dashboard-transition-hidden');}
 };
 window.tokenTrackerCloseDashboard=closeDashboard;
 window.tokenTrackerSelectMonitor=selectMonitor;
-// The dashboard sizes the window (720 wide, 608 tall, or the shorter 24h panel). The window may not shrink below that while it is open.
-window.addEventListener?.('dashboard-size',()=>{});
+// Settings gets a smaller window than Insights, as tall as its content. Only a fixed page knows that mode.
+window.addEventListener?.('dashboard-size',()=>{if(pageBox.fixed&&dashboardState.open)setNotch(notch.expanded,true);});
+const settingsWindow=()=>pageBox.fixed&&window.TokenTrackerDashboard?.state?.tab==='settings';
+const dashboardHostHeight=()=>settingsWindow()?(window.TokenTrackerDashboard.settingsHeight?.()||470):pageBox.fixed?Math.round(DASHBOARD_HEADER+(dashboardState.height-DASHBOARD_HEADER)*DASHBOARD_ZOOM):dashboardState.height;
 window.tokenTrackerOpenDashboard=tab=>openDashboard(tab);
 window.tokenTrackerRecenter=()=>recenterWidget();
 window.tokenTrackerSetWidgetLock=value=>applyWidgetLock(value);
@@ -259,7 +262,7 @@ function runwayMaxNotchHeight() {
 const ONE_LIMIT_SAVING=34;
 const limitRowSaving=()=>notch.oneLimit?ONE_LIMIT_SAVING:0;
 function notchHeight(mode=notch.mode) {
-  if(mode==='dashboard')return dashboardState.height;
+  if(mode==='dashboard')return dashboardHostHeight();
   if(mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
   if(mode==='idle'||mode==='rest')return 100-limitRowSaving();
   if(mode==='controls')return 110-limitRowSaving();
@@ -367,15 +370,22 @@ function setNotch(expanded, treeSynced=false) {
   if(hidden&&sections.some(section=>section.contains?.(document.activeElement)))$('#sync-age')?.focus?.({preventScroll:true});
   for(const section of sections){if(section.inert!==hidden)section.inert=hidden;if(section.getAttribute?.('aria-hidden')!==String(hidden))section.setAttribute?.('aria-hidden',String(hidden));}
   for(const name of ['idle','rest','controls','inspect','dashboard'])cls(document.body,'compact-'+name,mode===name);
-  if(document.body?.dataset&&document.body.dataset.notchMode!==mode)document.body.dataset.notchMode=mode;
+  clearTimeout(pageBox.leaveTimer);pageBox.leaveTimer=null;
+  const flip=()=>{if(document.body?.dataset&&document.body.dataset.notchMode!==mode)document.body.dataset.notchMode=mode;cls(document.body,'notch-closing',false);};
+  // Closing the list: it stays in place and fades while the window shrinks over it.
+  if(pageBox.fixed&&mode==='controls'&&document.body?.dataset?.notchMode==='inspect'&&!reducedMotion()){
+    if(!pageBox.leaveUntil)pageBox.leaveUntil=Date.now()+190;
+    cls(document.body,'notch-closing',true);
+    pageBox.leaveTimer=setTimeout(()=>{pageBox.leaveUntil=0;flip();},Math.max(0,pageBox.leaveUntil-Date.now()));
+  }else{pageBox.leaveUntil=0;flip();}
   cls(document.body,'notch-expanded',notch.expanded);
   cls(document.body,'notch-collapsed',!notch.expanded);
   cls(document.body,'notch-auto-open',notch.autoExpanded&&notch.expanded);
   cls(document.body,'notch-inspecting',mode==='inspect');
   if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayTreeConnectors();}
   renderRunwayCounts(notch.counts);
-  const api=window.pywebview?.api?.set_notch,height=notchHeight(),reduced=reducedMotion(),transitionId=mode==='dashboard'?dashboardState.generation:null,signature=mode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
-  if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,mode]:[true,height,reduced,mode,transitionId],signature);}
+  const api=window.pywebview?.api?.set_notch,height=notchHeight(),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
+  if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
 function expandForNewWork() {
@@ -497,6 +507,32 @@ function setupNotch() {
   setInterval(syncMonitors,10000);
   setNotch(false);
 }
+// On Windows the page keeps one fixed size, wider than any mode, and the window only uncovers it.
+// The host says which size the window is heading for; until it does, the page fills the window as usual.
+const pageBox={fixed:false,width:0,height:0,physical:null,ratio:1,timer:null,leaveTimer:null,leaveUntil:0};
+const DASHBOARD_ZOOM=1.12,DASHBOARD_HEADER=40;
+window.tokenTrackerPageBox=(width,height,ms)=>{
+  const ratio=Number(window.devicePixelRatio)||1,root=document.documentElement,set=(name,value)=>root?.style?.setProperty?.(name,value);
+  if(!(width>0&&height>0)||!root)return;
+  pageBox.physical=[width,height];pageBox.ratio=ratio;pageBox.width=width/ratio;pageBox.height=height/ratio;
+  set('--page-ms',Math.max(0,Number(ms)||0)+'ms');set('--page-w',pageBox.width+'px');set('--page-h',pageBox.height+'px');
+  if(dashboardState.open){
+    set('--dash-w',pageBox.width+'px');set('--dash-h',pageBox.height+'px');set('--dash-zoom',pageBox.width>=800?DASHBOARD_ZOOM:1);
+  }
+  if(!pageBox.fixed){pageBox.fixed=true;root.classList?.add?.('fixed-page');}
+  if(notch.mode==='inspect'&&pageBox.width>400&&Math.abs(pageBox.width-INSPECT_WIDTH_INSET-inspectLayoutWidth)>1){
+    correctedInspectWidths.set(inspectWidthCacheKey,pageBox.width-INSPECT_WIDTH_INSET);writeInspectLayoutWidth(pageBox.width-INSPECT_WIDTH_INSET);
+  }
+  clearTimeout(pageBox.timer);pageBox.timer=setTimeout(()=>{if(notch.mode==='inspect')scheduleNotchSize();},(Number(ms)||0)+30);
+};
+// Moving to a monitor with other scaling changes the ratio after the size was sent: convert the same size again.
+window.addEventListener?.('resize',()=>{if(pageBox.physical&&(Number(window.devicePixelRatio)||1)!==pageBox.ratio)window.tokenTrackerPageBox(...pageBox.physical,0);});
+// Coordinates of the visible part of the page: position:fixed children are placed inside it.
+function pageView(){
+  const rect=pageBox.fixed?$('.widget')?.getBoundingClientRect?.():null;
+  return rect?{left:rect.left,top:rect.top,width:rect.width,height:rect.height}:{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
+}
+window.tokenTrackerPageView=pageView;
 const INSPECT_TARGET_WIDTH=560,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
 let monitorState={known:false,pending:false,error:false,monitors:[],selected:null,current:null,signature:null};
 let monitorRequestGeneration=0,monitorSelectionGeneration=0,monitorSelectionPending=false;
@@ -572,7 +608,7 @@ function applyInspectLayoutWidth(monitor){
   return changed;
 }
 function armInspectLayoutReconcile(signature){
-  if(notch.mode!=='inspect'||signature!==inspectExpectedSignature
+  if(pageBox.fixed||notch.mode!=='inspect'||signature!==inspectExpectedSignature
       ||inspectRequestResizeGeneration!==inspectResizeGeneration||compactBridge.busy||compactBridge.pending
       ||compactBridge.inFlightSignature||compactBridge.appliedSignature!==signature||inspectWidthCorrectionUsed)return;
   clearInspectLayoutTimer();
@@ -609,7 +645,7 @@ function applyMonitorResult(result,requestGeneration,selectionGeneration=monitor
 function setupWindowDrag() {
   let gesture=null,queue=Promise.resolve();
   document.addEventListener('mousedown',event=>{
-    if(!widgetLock.known||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('button,input,textarea,select,a,[role="button"],[data-action],[contenteditable="true"]'))return;
+    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('button,input,textarea,select,a,[role="button"],[data-action],[contenteditable="true"]'))return;
     const api=window.pywebview?.api;
     if(typeof api?.begin_drag!=='function'||typeof api?.end_drag!=='function')return;
     let release;
@@ -1061,7 +1097,7 @@ function shownLimits(snapshot,all) {
 }
 function renderLimits(snapshot) {
   const all=limitProvidersFor(snapshot,{includeUnavailable:true});
-  renderResets(shownLimits(snapshot,all),all);
+  renderResets(shownLimits(snapshot,all));
 }
 function effectiveSource(snapshot) { const names=sourceNames(snapshot);return names.includes(state.source)?state.source:(names[0]||"Codex"); }
 const runwaySource = snapshot => sourceNames(snapshot);
@@ -1525,12 +1561,7 @@ function bankedResetView(banked) {
   const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
   return {text:"↻ "+count,tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
 }
-// The widget's last provider list, read by the dashboard through tokenTrackerQuotaNow.
-let resetProviders=[];
-// Current 5-hour quota per provider from the same resetView the widget draws; usedPercent is null when the widget shows no measured or last-known value.
-window.tokenTrackerQuotaNow=()=>resetProviders.map(p=>{const view=resetView(p,"fiveHour"),week=resetView(p,"weekly");return {name:String(p.name||""),blocked:view.blocked===true,usedPercent:view.usedPercent,countdown:view.countdown,resetTarget:view.resetTarget,weekly:{usedPercent:week.usedPercent,countdown:week.countdown,resetTarget:week.resetTarget}};});
-function renderResets(providers,all=providers) {
-  resetProviders=Array.isArray(all)?all:[];
+function renderResets(providers) {
   const oneLimit=providers.length===1&&Boolean(policyForSources(state.snapshot));
   if(notch.oneLimit!==oneLimit){notch.oneLimit=oneLimit;cls(document.body,'one-limit',oneLimit);scheduleNotchSize();}
   const node=$("#resets"),weeklyNode=$("#weekly-resets");if(!node)return;
@@ -1562,7 +1593,6 @@ function renderResets(providers,all=providers) {
     else{const banked=$(id+"-banked"),view=bankedResetView(p.bankedResets);if(banked){if(banked.textContent!==view.text)banked.textContent=view.text;put(banked,"title",view.tip);attr(banked,"aria-label",view.tip);banked.hidden=!view.text;}}
   }));
   renderGreeterStatus(providers);
-  window.tokenTrackerDashboardSyncQuota?.();
 }
 function renderGreeterStatus(providers) {
   const node=$("#runway-greeter-status");if(!node)return;
@@ -2244,7 +2274,7 @@ function openPopover(html, anchor) {
   cleanupPopoverPlacement(pop);
   pop.innerHTML=html;pop.hidden=false;
   state.popover=anchor;
-  const place=()=>{const r=anchor.getBoundingClientRect?.(),w=pop.offsetWidth||240,h=pop.offsetHeight||0;if(r){pop.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left))+"px";pop.style.top=Math.max(8,Math.min(window.innerHeight-h-8,r.bottom+6))+"px";}};
+  const place=()=>{const r=anchor.getBoundingClientRect?.(),w=pop.offsetWidth||240,h=pop.offsetHeight||0;if(r){const view=pageView();pop.style.left=Math.max(8,Math.min(view.width-w-8,r.left-view.left))+"px";pop.style.top=Math.max(8,Math.min(view.height-h-8,r.bottom-view.top+6))+"px";}};
   place();
   if(anchor?.dataset?.action==='runway-question'){
     const scroller=notch.mode==='inspect'?$('#chat-list'):(anchor.closest?.('.layout')||$('.layout'));

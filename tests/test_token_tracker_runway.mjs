@@ -33,13 +33,13 @@ assert.doesNotMatch(dashboardCss,/dashboard-controls #dashboard-refresh\{[^}]*mi
 assert.match(dashboardCss,/\.dash-settings-group h2\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:650/);
 assert.match(dashboardCss,/\.dash-h2-note\{[^}]*color:var\(--d-mute\);font-size:12px/);
 assert.match(resetCss,/\.settings-embedded legend\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:650/);
-assert.match(dashboardCss,/#dashboard-settings\{[^}]*overflow-y:scroll!important/);
+assert.match(dashboardCss,/#dashboard-settings\{[^}]*overflow-y:auto!important/);
 assert.match(dashboardCss,/#dashboard-settings::-webkit-scrollbar\{display:block!important;width:4px!important/);
 assert.match(dashboardCss,/#dashboard-settings::-webkit-scrollbar-thumb\{background:var\(--d-mute\)/);
 assert.match(page,/id="dashboard-view"[^>]*aria-label="Insights and Settings dashboard"/);
 assert.match(page,/src="dashboard.js"><\/script>\s*<script src="app.js"/);
 assert.match(dashboardCss,/data-notch-mode="dashboard"/);assert.match(dashboardCss,/prefers-reduced-motion/);
-assert.match(dashboardScript,/31-day totals/,"fallback totals disclose their actual 31-day coverage");assert.match(dashboardScript,/Provider permissions/);
+assert.match(dashboardScript,/31-day totals/,"fallback totals disclose their actual 31-day coverage");assert.match(dashboardScript,/aria-label="Providers"/);
 assert.match(page,/id="widget-lock"[^>]*data-action="widget-lock"[^>]*aria-pressed="false"[^>]*aria-label="Lock widget"[^>]*title="Lock widget"/);
 assert.match(page,/id="widget-lock"[^>]*><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><rect x="2\.5" y="5" width="7" height="5\.5" rx="1"\/><path d="M4 5V3\.8a2 2 0 0 1 3\.6-1\.2"\/><\/svg>/,"the initial lock button shows the unlocked icon");
 assert.doesNotMatch(page,/<header class="titlebar pywebview-drag-region"/);
@@ -1347,7 +1347,6 @@ console.log("Token Tracker Runway telemetry contracts passed");
   assert.match(node('#r0-fiveHour-left').className,/t-err/,"the blocked value uses the error tone");
   assert.equal(node('#r0-fiveHour-bar').className,'is-blocked',"the bar is drawn muted");
   assert.equal(node('#r0-fiveHour-bar').style.width,'100%',"the blocked bar is full width");
-  assert.equal(context.window.tokenTrackerQuotaNow()[0].blocked,true,"Insights is told the window is blocked");
   assert.equal(node('#r0-fiveHour-cd').textContent,'22h 13m',"the countdown is the weekly reset");
   T.renderResets([provider]);
 }

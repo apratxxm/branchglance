@@ -13,7 +13,7 @@ assert.match(html,/data-feature="live_usage"/);assert.match(html,/data-feature="
 assert.match(html,/undocumented endpoint could break or be disallowed/i);
 assert.match(html,/Enabling adds Branchglance hooks to Claude Code settings \(with a backup\) and reads Claude session activity locally\./);
 assert.match(html,/Open settings from the Branchglance widget to change this\./);
-assert.match(html,/value="off"/);assert.match(html,/Do not send anything after resets\. Quota tracking continues\./);
+assert.match(html,/value="off"/);assert.match(html,/Nothing is sent\./);
 assert.match(source,/Queues ‘continue’ once at the next detected reset/);
 assert.match(source,/queued chat has not necessarily started/i);
 // The embedded frame pages its chat list and now has a reachable vertical scroll path.

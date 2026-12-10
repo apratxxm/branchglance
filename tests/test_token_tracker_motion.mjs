@@ -60,7 +60,8 @@ assert.match(refined,/--motion-info:110ms;--motion-panel:140ms;--motion-reveal:2
 assert.match(refined,/compact-edge-drift 8s var\(--ease-standard\) infinite alternate/,"the approved quota edge drift remains");
 assert.match(css,/animation:runway-message-expiry 10s linear both/);
 assert.match(css,/nth-child\(2\)\{animation-delay:60ms\}/);assert.match(css,/nth-child\(3\)\{animation-delay:120ms\}/);
-assert.doesNotMatch(css+refined,/transition:[^;}]*(?:border-color|\bheight\b|\bmargin)/,"no layout-property transitions besides the two quota bars");
+// The page box itself follows the window's own resize on Windows; nothing inside it may.
+assert.doesNotMatch((css+refined).replace(/^html\.fixed-page body \.widget\{[^}]*\}$/m,""),/transition:[^;}]*(?:border-color|\bheight\b|\bmargin)/,"no layout-property transitions besides the two quota bars");
 assert.match(fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8"),/id="hidden-chats-toggle"[^>]*data-action="show-hidden"/);
 const setNotchSource=app.slice(app.indexOf("function setNotch("),app.indexOf("function expandForNewWork("));
 assert.ok(setNotchSource.indexOf("applyInspectLayoutWidth(monitorState.current)")<setNotchSource.indexOf("notch.mode=mode"),"the predicted width is applied before inspect styles activate");

@@ -3,7 +3,7 @@
   const RANGE_DAYS={"24h":1,"7d":7,"30d":30,all:31};
   const RANGE_NAME={"24h":"24 hours","7d":"7 days","30d":"30 days",all:"31 days"};
   const RANGE_PREVIOUS={"24h":"previous day","7d":"previous week","30d":"previous 30 days",all:"previous period"};
-  const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,month:null,monthError:false,monthToken:0,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,togglePending:new Set(),toggleErrors:new Set(),focusPlanPrice:false};
+  const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,month:null,monthError:false,monthToken:0,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,focusPlanPrice:false};
   const esc=value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
   const waitForBridge=(promise,timeoutMs=10000,message="Native action timed out.")=>{if(typeof setTimeout!=="function")return Promise.resolve(promise);let timer,registering=true;const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{if(registering)return;reject(new Error(message));},timeoutMs);});registering=false;return Promise.race([Promise.resolve(promise),timeout]).finally(()=>{if(typeof clearTimeout==="function")clearTimeout(timer);});};
   const finite=value=>typeof value==="number"&&Number.isFinite(value)?value:null;
@@ -32,24 +32,6 @@
   // Cost is available only when the 31-day or range totals carry a published price; it never comes from a per-day series alone.
   const costAvailable=()=>insightsData(false).totals.apiEquivalentCost!=null;
   const setInsights=value=>{state.insights=value;state.version++;if(state.metric==="cost"&&(!costAvailable()||(!state.metricExplicit&&insightsData(false).mostlyUnpriced)))state.metric="tokens";if(state.metric!==readPref("branchglanceInsightsMetric",null))writePref("branchglanceInsightsMetric",state.metric);syncSegments();};
-  const pt=p=>p[0].toFixed(1)+" "+p[1].toFixed(1);
-  // Monotone cubic (Fritsch-Carlson): each segment stays between its two end values, so the line never overshoots peaks or dips below the floor.
-  function curvePath(points,reverse=false){
-    const n=points.length;if(n<2)return "";
-    const dx=[],slope=[],m=new Array(n);
-    for(let i=0;i<n-1;i++){dx[i]=points[i+1][0]-points[i][0];slope[i]=dx[i]?(points[i+1][1]-points[i][1])/dx[i]:0;}
-    m[0]=slope[0];m[n-1]=slope[n-2];
-    for(let i=1;i<n-1;i++)m[i]=slope[i-1]*slope[i]<=0?0:(slope[i-1]+slope[i])/2;
-    for(let i=0;i<n-1;i++){
-      if(slope[i]===0){m[i]=0;m[i+1]=0;continue;}
-      const a=m[i]/slope[i],b=m[i+1]/slope[i];
-      if(a<0||b<0){m[i]=0;m[i+1]=0;continue;}
-      const sq=a*a+b*b;if(sq>9){const t=3/Math.sqrt(sq);m[i]=t*a*slope[i];m[i+1]=t*b*slope[i];}
-    }
-    const control=i=>{const h=dx[i]/3;return [[points[i][0]+h,points[i][1]+m[i]*h],[points[i+1][0]-h,points[i+1][1]-m[i+1]*h]];};
-    if(!reverse){let d="M"+pt(points[0]);for(let i=0;i<n-1;i++){const [c1,c2]=control(i);d+=" C"+pt(c1)+" "+pt(c2)+" "+pt(points[i+1]);}return d;}
-    let d="M"+pt(points[n-1]);for(let i=n-2;i>=0;i--){const [c1,c2]=control(i);d+=" C"+pt(c2)+" "+pt(c1)+" "+pt(points[i]);}return d;
-  }
   // Round scale top for a chart axis: the smallest 1, 2, 4, 6, 8 or 10 times a power of ten at or above the value.
   function niceCeil(value){if(!(value>0))return 0;const power=10**Math.floor(Math.log10(value));for(const step of [1,1.2,1.5,2,3,4,5,6,8,10])if(step*power>=value*(1-1e-9))return step*power;return value;}
   function insightsData(requestCost=state.metric==="cost"){
@@ -103,22 +85,11 @@
     else return;
     writePref("branchglanceHiddenProviders",JSON.stringify([...hiddenProviders]));if(state.metric==="cost"&&state.insights&&!costAvailable())state.metric="tokens";syncSegments();state.renderKey="";render();
   }
-  // Chart style: "stacked" (default) or "lines". Chosen with the small control in the chart header and remembered in localStorage.
-  const chartStyle=()=>readPref("branchglanceChartStyle","stacked")==="lines"?"lines":"stacked";
   // Clock format for chart labels: "24" gives 14:00, "12" gives 2 PM. Read live; the Insights key includes it, so a change re-labels the panel.
   const clockPref=()=>readPref("branchglanceClockFormat","12")==="24"?"24":"12";
   const clockLabel=hour=>clockPref()==="24"?`${String(hour).padStart(2,"0")}:00`:`${hour%12===0?12:hour%12} ${hour<12?"AM":"PM"}`;
-  function setChartStyle(value){
-    if(value!=="stacked"&&value!=="lines")return;
-    if(value===chartStyle())return;
-    dismissTooltip();writePref("branchglanceChartStyle",value);state.renderKey="";render();
-  }
-  const chartStyleHTML=()=>{const current=chartStyle();return `<div class="dash-chart-style" role="group" aria-label="Chart style">${[["lines","Lines"],["stacked","Stacked"]].map(([key,label])=>`<button type="button" data-dashboard-chart-style="${key}" aria-pressed="${current===key}">${label}</button>`).join("")}</div>`;};
-  // Explicit provider filter chips beside the chart heading: a dot, the name and a checked state.
-  const chipsHTML=data=>{
-    const providers=availableProviders();if(providers.length<2)return "";
-    return `<div class="dash-chips" role="group" aria-label="Providers included in all available Insights sections">${providers.map(p=>{const on=!hiddenProviders.has(p.name),locked=on&&providers.filter(q=>!hiddenProviders.has(q.name)).length===1;return `<button type="button" class="dash-chip ${providerKey(p.name)}-color" data-dashboard-provider="${esc(p.name)}" aria-pressed="${on}"${locked?' aria-disabled="true"':""} title="${locked?"At least one provider stays shown":`${on?"Hide":"Show"} ${esc(p.name)} across Insights`}"><i class="dash-dot ${providerKey(p.name)}" aria-hidden="true"></i>${esc(p.name)}<span class="dash-chip-check" aria-hidden="true">${on?"\u2713":""}</span></button>`;}).join("")}</div>`;
-  };
+  // A hidden provider leaves the split, so it gets a way back; visible ones are hidden by clicking their name there.
+  const hiddenHTML=()=>availableProviders().filter(p=>hiddenProviders.has(p.name)).map(p=>`<button type="button" class="dash-link" data-dashboard-provider="${esc(p.name)}" aria-pressed="false" title="Show ${esc(p.name)} across Insights">Show ${esc(p.name)}</button>`).join("");
   function seriesChart(data){
     const key=data.chartKey,cost=key==="apiEquivalentCost",format=value=>cost?compactMoney(value):number(value);
     // Keep all selected buckets, including leading zeroes and missing values.
@@ -127,33 +98,16 @@
     const excluded=cost?data.providers.filter(p=>!candidates.includes(p)):[];
     if(!rows.length||!candidates.length||!rows.some(row=>candidates.some(p=>finite(row[p.name])!=null)))return "";
     const providers=candidates.filter(p=>!hiddenProviders.has(p.name));
-    const lines=providers.length>1&&chartStyle()==="lines";
     if(!providers.length)return `<p class="dash-chart-empty">Every provider is hidden. Click a provider in the split to show it.</p>`;
-    const W=668,H=100,L=0,R=0,T=1,B=1,PW=W-L-R,PH=H-T-B,step=PW/Math.max(rows.length-1,1);
+    const W=668,H=100,L=0,R=0,T=1,B=1,PW=W-L-R,PH=H-T-B,step=PW/rows.length,bar=step*(rows.length>16?.7:.5);
     const complete=row=>providers.every(p=>finite(row[p.name])!=null);
-    const totals=rows.map(row=>complete(row)?providers.reduce((sum,p)=>sum+row[p.name],0):null);
-    const peak=lines?Math.max(0,...rows.flatMap(row=>providers.map(p=>finite(row[p.name])??0))):Math.max(0,...totals.filter(v=>v!=null));
-    const max=niceCeil(peak*1.1)||1;
-    const xAt=index=>rows.length===1?W/2:L+index*step,yAt=value=>T+PH-value/max*PH;
-    let paths="";
-    if(lines){
-      for(const p of providers){
-        const cls=providerKey(p.name);let run=[];
-        const flush=()=>{if(run.length>1)paths+=`<path class="area-glow ${cls}" d="${curvePath(run)}"/><path class="area-edge ${cls}" d="${curvePath(run)}"/>`;else if(run.length===1)paths+=`<circle class="area-edge ${cls}" cx="${run[0][0]}" cy="${run[0][1]}" r="2.5"/>`;run=[];};
-        rows.forEach((row,i)=>{const value=finite(row[p.name]);if(value!=null)run.push([xAt(i),yAt(value)]);else flush();});flush();
-      }
-    }else for(let n=0;n<providers.length;n++){
-      const p=providers[n],cls=providerKey(p.name);let segment=[];
-      const flush=()=>{
-        if(!segment.length)return;
-        const top=segment.map(i=>[xAt(i),yAt(providers.slice(0,n+1).reduce((sum,q)=>sum+rows[i][q.name],0))]);
-        const bottom=segment.map(i=>[xAt(i),yAt(providers.slice(0,n).reduce((sum,q)=>sum+rows[i][q.name],0))]);
-        if(segment.length===1){paths+=`<circle class="area-edge ${cls}" cx="${top[0][0]}" cy="${top[0][1]}" r="2.5"/>`;}
-        else{const edge=curvePath(top),back=curvePath(bottom,true).replace(/^M[^C]*/,"");paths+=`<path class="area-fill ${cls}" d="${edge} L${pt(bottom.at(-1))} ${back} Z"/><path class="area-glow ${cls}" d="${edge}"/><path class="area-edge ${cls}" d="${edge}"/>`;}
-        segment=[];
-      };
-      rows.forEach((row,i)=>{if(complete(row))segment.push(i);else flush();});flush();
-    }
+    // A bar stacks every recorded value; a provider with none is left out and the tooltip calls the total a subtotal.
+    const recorded=row=>providers.filter(p=>finite(row[p.name])!=null);
+    const totals=rows.map(row=>recorded(row).length?recorded(row).reduce((sum,p)=>sum+row[p.name],0):null);
+    const peak=Math.max(0,...totals.filter(v=>v!=null));
+    const max=niceCeil(peak)||1;
+    const xAt=index=>L+(index+.5)*step,yAt=value=>T+PH-value/max*PH;
+    const barsAt=(row,i)=>{let sum=0;return recorded(row).map(p=>{const value=row[p.name],top=yAt(sum+value),base=yAt(sum);sum+=value;return value>0?`<rect class="dash-bar ${providerKey(p.name)}" x="${(xAt(i)-bar/2).toFixed(2)}" y="${top.toFixed(2)}" width="${bar.toFixed(2)}" height="${(base-top).toFixed(2)}"/>`:"";}).join("");};
     const fractions=[1,.5,0];
     const ticks=fractions.map(fraction=>`<line class="dash-grid" x1="${L}" x2="${W-R}" y1="${yAt(max*fraction).toFixed(1)}" y2="${yAt(max*fraction).toFixed(1)}"/>`).join("");
     const wholeCostAxis=cost&&fractions.every(fraction=>fraction===0||Number.isInteger(max*fraction));
@@ -172,22 +126,30 @@
       const every=rows.length<=8,idx=every?rows.map((_,i)=>i):[0,Math.round((rows.length-1)/3),Math.round((rows.length-1)*2/3),rows.length-1];
       tickLabels=idx.map(i=>[i,every?weekdayLabel(rows[i].date):dayLabel(rows[i].date)]);
     }
-    const dates=`<div class="dash-dates">${tickLabels.map(([i,label],n)=>`<span class="dash-date${n===0&&i===0?" is-first":i===rows.length-1&&n>0?" is-last":""}" style="left:${(rows.length>1?i/(rows.length-1)*100:0).toFixed(2)}%">${esc(label)}</span>`).join("")}</div>`;
+    const short=rows.length<=8;
+    const dates=`<div class="dash-dates">${tickLabels.map(([i,label],n)=>`<span class="dash-date${short?"":n===0&&i===0?" is-first":i===rows.length-1&&n>0?" is-last":""}" style="left:${(n===0&&i===0&&!short?0:i===rows.length-1&&n>0&&!short?100:(i+.5)/rows.length*100).toFixed(2)}%">${esc(label)}</span>`).join("")}</div>`;
     const pointLabel=date=>data.hourly?`${weekdayOf(date)}, ${clockLabel(hourOf(date))}`:`${weekdayOf(date)}, ${dayLabel(date)}`;
-    const dotList=[];
     const hover=rows.map((row,index)=>{
-      const x=xAt(index),total=totals[index],partial=cost&&(excluded.length>0||providers.some(p=>row[p.name+"__partial"])),unknown=total==null;
+      const x=xAt(index),total=totals[index],incomplete=!complete(row),partial=(incomplete&&total!=null)||cost&&(excluded.length>0||providers.some(p=>row[p.name+"__partial"])),unknown=total==null;
       const totalLabel=unknown?"Total unavailable":(partial?"Recorded subtotal: ":"Total: ")+format(total);
       const parts=providers.map(p=>`${p.name}: ${finite(row[p.name])==null?"unavailable":format(row[p.name])+(cost&&row[p.name+"__partial"]?" (partial estimate)":"")}`);
       const excludedLabel=excluded.length?`Excludes ${joinNames(excluded.map(p=>p.name))}: no recorded price`:"";
-      const accessible=`${row.date}. ${totalLabel}. ${parts.join(". ")}${unknown?". Missing provider data":""}${excludedLabel?". "+excludedLabel:""}`;
-      const tip=`<span class="tip-date">${esc(pointLabel(row.date))}</span><b class="tip-total">${esc(unknown?"—":(partial?"Recorded subtotal · ":"")+format(total))}</b>${providers.map(p=>`<span class="tip-row"><span><i class="dash-dot ${providerKey(p.name)}"></i>${esc(p.name)}</span><strong>${esc(finite(row[p.name])==null?"—":format(row[p.name])+(cost&&row[p.name+"__partial"]?" (partial)":""))}</strong></span>`).join("")}${unknown?'<span>Missing provider data</span>':""}${excludedLabel?`<span>${esc(excludedLabel)}</span>`:""}`;
-      const left=index===0?L:(xAt(index-1)+x)/2,right=index===rows.length-1?W-R:(x+xAt(index+1))/2;
-      const xp=(x/W*100).toFixed(2),dot=(cls,value)=>`<span class="dash-marker${cls?` ${cls}`:""}" data-index="${index}" style="left:${xp}%;top:${(yAt(value)/H*100).toFixed(2)}%"></span>`;
-      if(lines)providers.forEach(p=>{if(finite(row[p.name])!=null)dotList.push(dot(providerKey(p.name),row[p.name]));});else if(total!=null)dotList.push(dot("",total));
-      return `<g class="dash-point" tabindex="${index===rows.length-1?"0":"-1"}" data-index="${index}" role="group" aria-label="${esc(accessible)}" data-tip-html="${esc(tip)}"><rect class="dash-hit" x="${left.toFixed(1)}" y="${T}" width="${(right-left).toFixed(1)}" height="${PH}"/><line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${T}" y2="${T+PH}"/></g>`;
+      const accessible=`${row.date}. ${totalLabel}. ${parts.join(". ")}${incomplete?". Missing provider data":""}${excludedLabel?". "+excludedLabel:""}`;
+      const tip=`<span class="tip-date">${esc(pointLabel(row.date))}</span><b class="tip-total">${esc(unknown?"—":(partial?"Recorded subtotal · ":"")+format(total))}</b>${providers.map(p=>`<span class="tip-row"><span><i class="dash-dot ${providerKey(p.name)}"></i>${esc(p.name)}</span><strong>${esc(finite(row[p.name])==null?"—":format(row[p.name])+(cost&&row[p.name+"__partial"]?" (partial)":""))}</strong></span>`).join("")}${incomplete?'<span>Missing provider data</span>':""}${excludedLabel?`<span>${esc(excludedLabel)}</span>`:""}`;
+      const left=x-step/2,right=x+step/2;
+      return `<g class="dash-point" tabindex="${index===rows.length-1?"0":"-1"}" data-index="${index}" role="group" aria-label="${esc(accessible)}" data-tip-html="${esc(tip)}">${barsAt(row,index)}<rect class="dash-hit" x="${left.toFixed(1)}" y="${T}" width="${(right-left).toFixed(1)}" height="${PH}"/><line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${T}" y2="${T+PH}"/></g>`;
     }).join("");
-    return `<div class="dash-plot"><div class="dash-axis" aria-hidden="true">${axis}</div><svg class="dash-chart${lines?" is-lines":""}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="group" aria-label="${data.hourly?"Hourly":"Daily"} ${cost?"API-equivalent cost":"tokens"} by provider">${ticks}${paths}${hover}</svg><div class="dash-markers" aria-hidden="true">${dotList.join("")}</div></div>${dates}`;
+    return `<div class="dash-plot"><div class="dash-axis" aria-hidden="true">${axis}</div><svg class="dash-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="group" aria-label="${data.hourly?"Hourly":"Daily"} ${cost?"API-equivalent cost":"tokens"} by provider">${ticks}${hover}</svg></div>${dates}`;
+  }
+  // The two numbers people read off a chart: a typical bucket and the biggest one.
+  function chartNote(data){
+    const key=data.chartKey,cost=key==="apiEquivalentCost",names=data.providers.filter(p=>!hiddenProviders.has(p.name)).map(p=>p.name);
+    const totals=data.seriesByKey[key].map(row=>{const values=names.map(name=>finite(row[name])).filter(v=>v!=null);return {date:row.date,value:values.length?values.reduce((a,b)=>a+b,0):null};}).filter(row=>row.value!=null);
+    if(totals.length<2)return "";
+    const format=value=>cost?compactMoney(value):number(value),top=totals.reduce((a,b)=>b.value>a.value?b:a);
+    if(!(top.value>0))return "";
+    const when=data.hourly?clockLabel(Number(String(top.date).slice(11,13))):dayLabel(top.date);
+    return `${format(totals.reduce((sum,row)=>sum+row.value,0)/totals.length)} ${data.hourly?"an hour":"a day"} on average · most ${format(top.value)}, ${when}`;
   }
   // The split bar sits under the figure it divides; one column list builds the legend tracks, headings and provider cells.
   function splitParts(data){
@@ -198,7 +160,7 @@
     const bar=data.providers.length>1?`<div class="dash-split" aria-hidden="true">${all.filter(row=>row.value>0).map(row=>`<span class="${providerKey(row.name)}-fill" style="flex:${row.value}"></span>`).join("")}</div>`:"";
     const showShare=key!=="apiEquivalentCost"||all.filter(row=>row.value!=null).length>=2;
     const columns=[
-      {track:"minmax(0,max-content)",head:'<span class="dash-legend-head"></span>',cell:row=>`<span class="dash-legend-cell dash-legend-name">${esc(row.name)}</span>`},
+      {track:"minmax(0,max-content)",head:'<span class="dash-legend-head"></span>',cell:row=>`<span class="dash-legend-cell dash-legend-name"><button type="button" data-dashboard-provider="${esc(row.name)}" aria-pressed="true" title="Hide ${esc(row.name)} across Insights">${esc(row.name)}</button></span>`},
       {track:"max-content",head:`<span class="dash-legend-head dash-legend-head-value">${key==="apiEquivalentCost"?"Cost":"Tokens"}</span>`,cell:row=>`<span class="dash-legend-cell dash-legend-value">${row.value==null?(key==="apiEquivalentCost"?'<span class="dash-legend-unpriced">Unpriced</span>':'<b aria-label="Unavailable">—</b>'):`<b>${esc(key==="apiEquivalentCost"?compactMoney(row.value):number(row.value))}</b>`}</span>`},
       ...(showShare?[{track:"max-content",head:'<span class="dash-legend-head">Share</span>',cell:row=>`<span class="dash-legend-cell dash-legend-share">${row.value==null?"":`${Math.round(100*row.value/sum)}%`}</span>`}]:[]),
       {track:"max-content",head:'<span class="dash-legend-head dash-plan-head">30d vs plan <span class="sr-only">30-day API-equivalent estimate divided by the monthly plan price; independent of the selected range.</span></span>',cell:row=>`<span class="dash-legend-cell dash-legend-plan">${key==="apiEquivalentCost"&&row.value==null?planCells(""):planCellsHTML(row.name)}</span>`}
@@ -247,69 +209,30 @@
     if(!text){el.remove();return;}
     el.textContent=text;el.classList.toggle("error",!state.insights&&state.loadError===true);el.classList.toggle("is-notice",isNotice());el.classList.toggle("is-freshness",Boolean(state.insights&&!isNotice()&&text.includes("Updated")));
   }
-  // Quota keeps one row for every visible Insights provider; missing widget readings stay explicit.
-  const quotaRows=data=>{let readings=[];try{readings=window.tokenTrackerQuotaNow?.();}catch{readings=[];}const byName=new Map(Array.isArray(readings)?readings.filter(row=>row&&typeof row.name==="string").map(row=>[row.name,row]):[]);return (data?.providers||[]).filter(row=>row&&typeof row.name==="string"&&!hiddenProviders.has(row.name)).map(row=>({name:row.name,...(byName.get(row.name)||{})}));};
-  const peakFor=(data,name)=>finite(data.peaks.find(p=>p.name===name)?.fiveHour);
-  const quotaValue=(row,key)=>key==="weekly"?finite(row.weekly?.usedPercent):finite(row.usedPercent);
-  // A used-up week blocks the 5-hour window: that is a known state, not a missing reading.
-  const quotaBlocked=row=>row.blocked===true;
-  const pad2=n=>String(n).padStart(2,"0");
-  // Countdown with no seconds: "46m" under an hour, "2h 40m" under a day, "3d 2h" after. From the reset time when it is a real timestamp; otherwise the widget's own text with any seconds removed.
-  const resetIn=(row,key)=>{const view=key==="weekly"?row.weekly:row,target=finite(view?.resetTarget);if(target!=null&&target>1e12){const s=Math.max(0,Math.floor((target-Date.now())/1000));return s>=86400?`${Math.floor(s/86400)}d ${Math.floor(s%86400/3600)}h`:s>=3600?`${Math.floor(s/3600)}h ${pad2(Math.floor(s%3600/60))}m`:`${Math.floor(s/60)}m`;}const text=String(view?.countdown||""),mmss=text.match(/^(\d+):\d\d$/);return mmss?`${Number(mmss[1])}m`:text.replace(/\s+\d+s$/,"");};
-  const resetText=(row,key)=>resetIn(row,key);
-  const peakText=(data,row)=>{const peak=peakFor(data,row.name);return peak!=null?`Peak ${Math.round(peak)}% in this range`:"";};
-  const subCell=(row,part,text)=>`<small class="dash-quota-sub" data-quota-key="${esc(row.name)}" data-quota-part="${part}">${esc(text)}</small>`;
-  // The shape names the providers and which of their two windows has a live reading (one position per window); any change re-renders the block.
-  const quotaShape=rows=>rows.map(row=>`${row.name}:${quotaBlocked(row)?"b":quotaValue(row,"fiveHour")==null?0:1}${quotaValue(row,"weekly")==null?0:1}`).join("|");
-  function limitsHTML(data){
-    const rows=quotaRows(data);
-    const peakCell=value=>value==null?'<span aria-hidden="true">—</span><span class="sr-only">Not recorded</span>':`${Math.round(value)}%`;
-    if(rows.length){
-      const cell=(row,key)=>{if(key==="fiveHour"&&quotaBlocked(row)){const peak=peakText(data,row);return `<td title="${esc(["Weekly limit reached",peak].filter(Boolean).join(" · "))}"><span class="dash-quota-main">Blocked</span>${subCell(row,"five",resetText(row,key))}<span class="sr-only">${esc(["Weekly limit reached",peak].filter(Boolean).join(". "))}</span></td>`;}const value=quotaValue(row,key),peak=key==="fiveHour"?peakText(data,row):"",part=key==="fiveHour"?"five":"week",missing=value==null;const title=[missing?"No live reading":"",peak].filter(Boolean).join(" · ");return `<td${title?` title="${esc(title)}"`:""}${missing?' aria-label="No live reading"':""}>${missing?'<span class="dash-quota-empty" aria-hidden="true">—</span>':`<span class="dash-quota-main" data-quota-key="${esc(row.name)}" data-quota-window="${key}" data-quota-part="percent">${Math.round(value)}%</span>${subCell(row,part,resetText(row,key))}`}${peak?`<span class="sr-only">${esc(peak)}</span>`:""}</td>`;};
-      const table=`<table class="dash-peaks-table dash-quota-table"><caption class="sr-only">Current quota used per provider, 5-hour and week</caption><thead><tr><th scope="col"><span class="sr-only">Provider</span></th><th scope="col">5h</th><th scope="col">Week</th></tr></thead><tbody>${rows.map(row=>{const missing=(quotaValue(row,"fiveHour")==null&&!quotaBlocked(row))||quotaValue(row,"weekly")==null;return `<tr class="dash-quota-row"><th scope="row" class="${providerKey(row.name)}-color">${esc(row.name)}${missing?`<small class="dash-quota-sub dash-quota-note" data-quota-key="${esc(row.name)}" data-quota-part="missing">No live reading</small>`:""}</th>${cell(row,"fiveHour")}${cell(row,"weekly")}</tr>`;}).join("")}</tbody></table>`;
-      const peaks=[...data.peaks].sort((a,b)=>(providerKey(a.name)==="codex"?0:1)-(providerKey(b.name)==="codex"?0:1));
-      const peakTable=rows.every(row=>quotaValue(row,"fiveHour")==null&&quotaValue(row,"weekly")==null)&&peaks.some(row=>row.fiveHour!=null||row.weekly!=null)?`<div class="dash-quota-peak"><div class="dash-section-label">Peak in this range</div><table class="dash-peaks-table dash-quota-table"><caption class="sr-only">Highest recorded quota usage in this period, not current allowance</caption><tbody>${peaks.map(row=>`<tr><th scope="row" class="${providerKey(row.name)}-color">${esc(row.name)}</th><td><span class="sr-only">5-hour peak </span>${peakCell(row.fiveHour)}</td><td><span class="sr-only">Week peak </span>${peakCell(row.weekly)}</td></tr>`).join("")}</tbody></table></div>`:"";
-      return `<div class="dash-limits dash-quota" data-quota-shape="${esc(quotaShape(rows))}"><div class="dash-quota-head"><span>Quota used</span><small>% used · resets in</small></div>${table}${peakTable}</div>`;
-    }
-    const peaks=[...data.peaks].sort((a,b)=>(providerKey(a.name)==="codex"?0:1)-(providerKey(b.name)==="codex"?0:1));
-    if(!peaks.length)return "";
-    return `<div class="dash-limits"><div class="dash-section-label">Peak in this range</div><table class="dash-peaks-table"><caption>Highest recorded quota usage in this period, not current allowance</caption><thead><tr><th scope="col"><span class="sr-only">Provider</span></th><th scope="col">5h</th><th scope="col">Week</th></tr></thead><tbody>${peaks.map(p=>`<tr><th scope="row" class="${providerKey(p.name)}-color">${esc(p.name)}</th><td>${peakCell(p.fiveHour)}</td><td>${peakCell(p.weekly)}</td></tr>`).join("")}</tbody></table></div>`;
-  }
-  // Updates the Quota figures in place as the widget reading moves. Only a change in which providers have a live reading re-renders Insights.
-  function syncQuota(){
-    if(!state.open||state.tab!=="insights"||!state.insights)return;
-    const panel=$("#dashboard-insights");if(!panel)return;
-    const data=insightsData(false),rows=quotaRows(data),shown=panel.querySelector(".dash-quota");
-    if(!rows.length&&!shown)return;
-    if(!rows.length||!shown||shown.dataset.quotaShape!==quotaShape(rows)){state.renderKey="";render();return;}
-    shown.querySelectorAll("[data-quota-part]").forEach(node=>{const row=rows.find(item=>item.name===node.dataset.quotaKey);if(!row)return;const part=node.dataset.quotaPart,key=part==="five"?"fiveHour":"weekly",text=part==="percent"?`${Math.round(quotaValue(row,node.dataset.quotaWindow))}%`:part==="missing"?"No live reading":resetText(row,key);if(node.textContent!==text)node.textContent=text;});
-  }
   // First load: the same hero and lower grid as the loaded view, empty. The eyebrow carries the final template; the split bar sits in the left column; three Models rows carry bars in the bar column only.
-  function loadingHTML(){const cost=state.metric==="cost",range=esc(RANGE_NAME[state.range]||"");const eyebrow=cost?`API-equivalent cost · ${range}`:`Tokens over ${range}`;return `<section class="dash-hero dash-hero-loading" aria-busy="true"><div class="dash-period dash-skel-period"></div><div class="dash-hero-providers dash-skel-providers" aria-hidden="true"><i></i><i></i></div><div class="dash-hero-meta"><span class="dash-eyebrow">${eyebrow}</span></div><div class="dash-hero-number-row"><span class="dash-skel-figure" aria-hidden="true"></span></div><div class="dash-hero-bar"><div class="dash-split dash-split-empty" aria-hidden="true"></div></div></section><section class="dash-lower is-loading" aria-hidden="true"><div class="dash-lower-main"><div class="dash-section-head dash-skel-head"></div><div class="dash-skel-models">${[0,1,2,3].map(()=>'<div class="dash-skel-row"><i></i><i class="dash-model-bar"></i></div>').join("")}</div></div><div class="dash-side dash-skel-quota"><i></i><i></i><i></i></div><dl class="dash-summary dash-skel-summary"><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl><div class="dash-chart-section dash-skel-chart"><i></i></div></section><p class="dash-status-line dash-loading-status" role="status">Loading usage…</p>`;}
+  function loadingHTML(){const cost=state.metric==="cost",range=esc(RANGE_NAME[state.range]||"");const eyebrow=cost?`API-equivalent cost · ${range}`:`Tokens over ${range}`;return `<section class="dash-hero dash-hero-loading" aria-busy="true"><div class="dash-hero-providers dash-skel-providers" aria-hidden="true"><i></i><i></i></div><div class="dash-hero-meta"><span class="dash-eyebrow">${eyebrow}</span></div><div class="dash-hero-number-row"><span class="dash-skel-figure" aria-hidden="true"></span></div><div class="dash-hero-bar"><div class="dash-split dash-split-empty" aria-hidden="true"></div></div></section><section class="dash-insights-body is-loading" aria-hidden="true"><dl class="dash-summary dash-skel-summary"><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl><div class="dash-chart-section dash-skel-chart"><i></i></div><div class="dash-lower is-single"><div class="dash-lower-main"><div class="dash-section-head dash-skel-head"></div><div class="dash-skel-models">${[0,1,2,3].map(()=>'<div class="dash-skel-row"><i></i><i class="dash-model-bar"></i></div>').join("")}</div></div></div></section><p class="dash-status-line dash-loading-status" role="status">Loading usage…</p>`;}
   function insightsHTML(){
     if(!state.insights){if(state.loading)return loadingHTML();return `<p class="dash-status-line${state.loadError?" error":""}" role="status">${state.loadError?"Usage could not be loaded.":""}</p>`;}
     const data=insightsData(),key=data.heroKey;
     const stamp=state.insights.generatedAt?new Date(state.insights.generatedAt):null;
     const status=statusLineText(),notice=failing()?failureNotice(data):"";
     let statusHTML=status?`<p class="dash-status-line${isNotice()?" is-notice":""}${!isNotice()&&status.includes("Updated")?" is-freshness":""}" role="status">${esc(status)}</p>`:"";
-    if(key==null)return statusHTML+(data.providers.length?'<section class="dash-empty-state"><span class="dash-eyebrow">Usage</span><p>No recorded measurement available</p></section>':emptyHTML());
+    if(key==null)return statusHTML+(data.providers.length?'<section class="dash-empty-state"><span class="dash-eyebrow">Usage</span><p>No recorded measurement available</p>'+hiddenHTML()+'</section>':emptyHTML());
     const cost=key==="apiEquivalentCost",value=data.totals[key],prev=finite(data.previous[key]),delta=prev!=null&&prev!==0?(value-prev)/prev*100:null;
     // The unit line names any shown provider that has no published price, so the total is read as a partial figure.
     const unpricedShown=data.providers.filter(p=>finite(p.scoped.apiEquivalentCost)==null).map(p=>p.name);
     // The unit line names a shown provider with no published price, and says when some priced models are partial.
     const unitLine=["estimated",...(unpricedShown.length?[`excl. ${joinNames(unpricedShown)}`]:[]),...(data.partialModels?["partly unpriced"]:[])].join(" · ");
     const figure=cost?`<span class="dash-hero-currency">$</span><strong class="dash-hero-number">${esc(headlineMoney(value).replace(/^\$/,""))}</strong><span class="dash-hero-unit">${esc(unitLine)}</span>`:tokenHero(value);
-    const chart=data.range==="24h"&&!data.fallback&&!data.hourly?"":seriesChart(data),chartProviders=data.providers.filter(p=>!hiddenProviders.has(p.name)&&(data.chartKey!=="apiEquivalentCost"||data.seriesByKey.apiEquivalentCost.some(row=>finite(row[p.name])!=null))),chartStamp=statusHTML.includes("is-freshness")?statusHTML:"",chartHTML=chart?`<section class="dash-chart-section"><div class="dash-section-head"><span class="dash-section-title">${data.hourly?"Hourly":"Daily"} ${data.chartKey==="apiEquivalentCost"?"cost":"tokens"}</span>${chartProviders.length>1?chartStyleHTML():""}</div>${chart}${chartStamp}</section>`:"";
+    const chart=data.range==="24h"&&!data.fallback&&!data.hourly?"":seriesChart(data),chartStamp=statusHTML.includes("is-freshness")?statusHTML:"",chartHTML=chart?`<section class="dash-chart-section"><div class="dash-section-head"><span class="dash-section-title">${data.hourly?"Hourly":"Daily"} ${data.chartKey==="apiEquivalentCost"?"cost":"tokens"}</span><span class="dash-chart-note">${esc(chartNote(data))}</span></div>${chart}${chartStamp}</section>`:"";
     // A zero stat next to non-zero tokens means the source did not report that figure, so it is hidden rather than shown as 0.
     const missing=v=>finite(v)==null;
     const stats=[[data.totals.sessions,v=>number(v),"Sessions"],[data.totals.subagentsActive,v=>number(v),"Subagents"],[data.totals.cacheHitRate,v=>`${Math.round(v)}%`,"Cache hit rate"],[data.totals.activeHours,v=>`${number(v)}h`,"Active hours"]];
     const statsHTML=stats.some(([v])=>!missing(v))||finite(data.totals.tokens)>0?`<dl class="dash-summary">${stats.map(([v,format,label])=>`<div><dt>${label}</dt><dd>${missing(v)?'<span aria-label="Not available">—</span>':esc(format(v))}</dd></div>`).join("")}</dl>`:"";
     const coverage=data.fallback?(data.range==="30d"||data.range==="all"?"31-day totals":data.dates.length?`Daily coverage: ${rangeLabel(data.dates)}${data.range==="24h"?" (latest recorded date)":" (recorded daily values)"}`: "31-day totals"):RANGE_NAME[data.range];
-    const period=data.dates.length?rangeLabel(data.dates):coverage;
-    const providerScope=chipsHTML(data);
-    const hero=`<section class="dash-hero"><div class="dash-period">${esc(period)}</div>${providerScope}<div class="dash-hero-meta"><span class="dash-eyebrow">${data.providers.length===1?`${esc(data.providers[0].name)} · `:""}${cost?`API-equivalent cost · ${coverage}`:`Tokens over ${coverage}`}</span>${delta==null?"":`<span class="dash-delta${delta<0?" is-down":""}">${delta<0?"↓":"↑"} ${Math.abs(delta).toFixed(1)}% <span class="muted">vs ${RANGE_PREVIOUS[data.range]}</span></span>`}${notice}</div><div class="dash-hero-number-row">${figure}</div>${data.providers.length>1?(split=>split?`${split.bar?`<div class="dash-hero-bar">${split.bar}</div>`:""}<div class="dash-hero-providers">${split.legend}</div>`:"")(splitParts(data)):singlePlanHTML(data)}</section>`;
+    const hero=`<section class="dash-hero"><div class="dash-hero-meta"><span class="dash-eyebrow">${data.providers.length===1?`${esc(data.providers[0].name)} · `:""}${cost?`API-equivalent cost · ${coverage}`:`Tokens over ${coverage}`}</span>${delta==null?"":`<span class="dash-delta${delta<0?" is-down":""}">${delta<0?"↓":"↑"} ${Math.abs(delta).toFixed(1)}% <span class="muted">vs ${RANGE_PREVIOUS[data.range]}</span></span>`}${hiddenHTML()}${notice}</div><div class="dash-hero-number-row">${figure}</div>${data.providers.length>1?(split=>split?`${split.bar?`<div class="dash-hero-bar">${split.bar}</div>`:""}<div class="dash-hero-providers">${split.legend}</div>`:"")(splitParts(data)):singlePlanHTML(data)}</section>`;
     // Zero usage across the shown providers: the hero stays; the left column holds one line where Models would start, Quota keeps the right column, and no chart band is drawn.
-    if(finite(data.totals.tokens)===0){const label=data.dates.length?rangeLabel(data.dates):RANGE_NAME[data.range],more=data.range==="30d"||data.range==="all"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>',quota=limitsHTML(data);return hero.replace('<section class="dash-hero">','<section class="dash-hero is-zero-hero">')+`<section class="dash-lower is-zero"><div class="dash-lower-main"><p class="dash-zero-line">No usage ${esc(label)}.${more}</p></div>${quota?`<div class="dash-side">${quota}</div>`:""}</section>`+statusHTML;}
+    if(finite(data.totals.tokens)===0){const label=data.dates.length?rangeLabel(data.dates):RANGE_NAME[data.range],more=data.range==="30d"||data.range==="all"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';return hero.replace('<section class="dash-hero">','<section class="dash-hero is-zero-hero">')+`<section class="dash-lower is-zero"><div class="dash-lower-main"><p class="dash-zero-line">No usage ${esc(label)}.${more}</p></div></section>`+statusHTML;}
     // The freshness stamp moves into the chart band; the zero state above has no chart, so it keeps the stamp.
     if(chart&&chartStamp)statusHTML="";
     const models=data.models.filter(row=>row.tokens!==0);
@@ -319,16 +242,11 @@
     // In Cost view a model with no published price gets an empty bar, not a zero-length one that reads as "free".
     const barKey=data.heroKey==="apiEquivalentCost"?"apiEquivalentCost":"tokens";
     const barMax=Math.max(0,...modelRows.map(row=>finite(row[barKey])||0));
-    const limits=limitsHTML(data);
-    const side=limits?`<div class="dash-side">${limits}</div>`:"";
     const work=workData(),workView=work!=null&&modelsView()==="work";
-    if(workView){const middle=`<section class="dash-lower${side?"":" is-single"}${chartHTML?"":" is-day"}"><div class="dash-lower-main">${workHTML(work)}</div>${side}${statsHTML}</section>`;return hero+`<section class="dash-insights-body">${middle}${chartHTML}</section>`+statusHTML;}
+    const page=list=>hero+`<section class="dash-insights-body">${statsHTML}${chartHTML}${list?`<section class="dash-lower is-single"><div class="dash-lower-main">${list}</div></section>`:""}</section>`+statusHTML;
+    if(workView)return page(workHTML(work));
     const modelHTML=models.length?`<div class="dash-model-block"><table class="dash-model-table"><caption class="sr-only">Model breakdown. Token and estimated API-equivalent cost values. ${data.costPartial||models.some(row=>finite(row.tokens)>0&&finite(row.apiEquivalentCost)==null)?"Some model costs have no published price or the payload reports partial coverage.":"Cost pricing coverage is complete for recorded usage."}</caption><thead><tr><th scope="col">${breakdownToggle("models",work!=null)}</th><th scope="col"><span class="sr-only">Usage</span></th><th scope="col">Tokens</th><th scope="col">Est. cost</th></tr></thead><tbody>${modelRows.map(row=>{const value=finite(row[barKey]),width=barMax>0&&value!=null&&value>0?Math.max(2,Math.min(100,100*value/barMax)):0,empty=barKey==="apiEquivalentCost"&&value==null;return `<tr class="dash-model-row"><th scope="row"><span class="dash-model-name ${row.family}" title="${esc(row.details||row.name)}"${row.other?` tabindex="0" data-tip-html="${esc(`<b class="tip-total">${esc(row.name)}</b>${row.tipRows}`)}" aria-label="${esc(`${row.name}: ${row.details}`)}"`:""}><i></i>${esc(row.name)}</span>${row.longContext?'<small class="dash-model-tag">long context</small>':""}</th><td><i class="dash-model-bar${empty?" is-empty":""}" aria-hidden="true">${empty?"":`<em class="${row.family}" style="width:${width.toFixed(1)}%"></em>`}</i></td><td>${esc(number(row.tokens))}</td><td${!row.partial&&finite(row.apiEquivalentCost)!=null&&finite(row.tokens)>0?` title="${esc(exactMoney(Number((row.apiEquivalentCost/row.tokens*1e6).toFixed(2))))} per 1M tokens"`:""}>${!row.partial&&finite(row.apiEquivalentCost)!=null&&finite(row.tokens)>0?`<span class="sr-only">${esc(exactMoney(Number((row.apiEquivalentCost/row.tokens*1e6).toFixed(2))))} per 1M tokens. </span>`:""}${finite(row.apiEquivalentCost)==null?'<span class="dash-none" role="img" aria-label="No published price">&mdash;</span>':(row.partial?`<span class="dash-partial-cost" title="≥$${esc(money(row.apiEquivalentCost).replace(/^\$/, ""))}; some usage is unpriced"><span aria-hidden="true">≥$${esc(money(row.apiEquivalentCost).replace(/^\$/, ""))}</span><span class="sr-only">At least ${esc(money(row.apiEquivalentCost))}; some usage is unpriced</span></span>`:esc(money(row.apiEquivalentCost)))}</td></tr>`;}).join("")}</tbody></table></div>`:"";
-    const leftMain=modelHTML?`<div class="dash-lower-main">${modelHTML}</div>`:"";
-    const twoColumn=Boolean(modelHTML&&side);
-    const middle=modelHTML||side||statsHTML?`<section class="dash-lower${twoColumn?"":" is-single"}${chartHTML?"":" is-day"}">${leftMain}${side}${statsHTML}</section>`:"";
-    const body=middle||chartHTML?`<section class="dash-insights-body">${middle}${chartHTML}</section>`:"";
-    return hero+body+statusHTML;
+    return page(modelHTML);
   }
   // By work: ledger tokens per model and kind of work. It takes the place of the Models list; the side column stays on the right.
   // Kinds outside the classifier's list fold into Other, so every cell, row and column adds up to the ledger's totals.
@@ -490,37 +408,38 @@
     if(!Number.isFinite(number)||number<0.01){state.planDraft[name]=raw;state.planError=`${name} plan price must be at least USD 0.01.`;state.settingsRenderKey="";render();return;}
     if(!writePref(`branchglancePlanPrice.${name}`,String(number))){state.planDraft[name]=raw;state.planError=`Could not save the ${name} plan price.`;state.settingsRenderKey="";render();return;}delete state.planDraft[name];state.planError="";state.settingsRenderKey="";state.renderKey="";render();
   }
-  const toggleRow=(label,description,action,value,unavailable=false)=>{const busy=state.togglePending.has(action),failed=state.toggleErrors.has(action);return `<div class="dash-setting-row"><div class="dash-setting-copy"><span class="dash-setting-label">${label}</span><span class="dash-setting-description">${description}</span></div><div class="dash-setting-control"><button class="dash-toggle${value?" is-on":""}" role="switch" aria-checked="${Boolean(value)}" aria-label="${label}"${busy?' aria-busy="true" disabled':unavailable?' disabled':""} data-dashboard-action="${action}"></button></div></div>${failed?'<p class="dash-setting-error" role="alert">Couldn\'t save. Try again.</p>':""}`;};
-
   const rowHTML=(label,description,control="")=>`<div class="dash-setting-row"><div class="dash-setting-copy"><span class="dash-setting-label">${label}</span><span class="dash-setting-description">${description}</span></div><div class="dash-setting-control">${control}</div></div>`;
+  // One line, and only when there is something to know: an armed continuation, or a saved choice that could not be read.
   function resetActionSummary(){
-    if(!state.settingsLoaded)return `<p class="dash-status" role="status">Loading</p>`;
-    if(state.resetActionError||!state.resetAction)return `<p class="dash-setting-note" role="status">Saved reset automation is unavailable.</p>`;
-    const action=state.resetAction,mode=action.mode,labels={off:"Off",greet:"Greet",continue:"Continue"},targets=Array.isArray(action.threadIds)?action.threadIds:[];
-    const titles=targets.map(id=>state.resetActionThreads.find(thread=>thread.id===id)?.title||"Selected chat");
-    const targetText=mode==="continue"?(titles.length?titles.join(", "):`${targets.length} selected chats`):"";
-    const lastRun=action.lastRun?.at?`<span class="dash-setting-note">Last run: ${esc(action.lastRun.at)}</span>`:"";
-    return `<p class="dash-setting-note">After a Codex reset · Saved choice: ${esc(labels[mode]||"Unavailable")}${targetText?` Â· ${esc(targetText)}`:""}${action.armed?" Â· Armed":" Â· Not armed"}</p>${lastRun}`;
+    if(!state.settingsLoaded)return "";
+    if(state.resetActionError||!state.resetAction)return "Saved reset choice unavailable";
+    const action=state.resetAction,count=Array.isArray(action.threadIds)?action.threadIds.length:0;
+    return action.mode==="continue"&&action.armed?`Continues ${count} chat${count===1?"":"s"} after the next Codex reset`:"";
   }
   function settingsHTML(){
     const clock=readPref("branchglanceClockFormat","12")==="24"?"24":"12",policies=Array.isArray(state.policy?.providers)?state.policy.providers:[];
-    const flag=(value,yes,no)=>value===true?yes:value===false?no:"Unavailable";
-    const providerRows=policies.length?policies.map(row=>{const caps=row.capabilities||{},reading=row.lastQuotaReading,greetOrigin=["provider_env","legacy_global"].includes(row.sendOrigin)||(row.name==="Claude"&&row.sendOrigin==="feature_file"),greetAllowed=row.collect===true&&row.send===true&&greetOrigin&&caps.greet===true,continueAllowed=row.collect===true&&row.send===true&&row.sendOrigin==="provider_env"&&caps.continue===true,permission=(cap,allowed)=>cap===true?(allowed?"allowed":"blocked"):cap===false?"blocked":"unavailable",actions=[`Greeting ${permission(caps.greet,greetAllowed)}`,`Continuation ${permission(caps.continue,continueAllowed)}`],readingText=reading&&typeof reading==="object"&&reading.at?`<span class="dash-provider-reading">Last quota reading · ${esc(reading.source||"Source unavailable")} · ${esc(reading.at)}</span>`:"";const shown=window.tokenTrackerProviderDisplay?.(row.name)||"auto",choice=row.collect===true&&row.show===true&&typeof window.tokenTrackerSetProviderDisplay==="function"?`<div class="dash-clock-segment" role="group" aria-label="Show ${esc(row.name)} in the widget">${[["auto","Auto"],["show","Show"],["hide","Hide"]].map(([value,label])=>`<button type="button" data-dashboard-provider-display="${value}" data-provider-name="${esc(row.name)}" aria-pressed="${shown===value}">${label}</button>`).join("")}</div>`:"";return `<div class="dash-setting-row dash-provider-row"><div class="dash-setting-copy"><span class="dash-setting-label">${esc(row.name)}</span><span class="dash-setting-description dash-provider-status">${esc([flag(row.collect===true&&row.show===true,"Display on","Display off"),flag(row.collect,"Collection allowed","Collection off"),...actions].join(" · "))}${readingText}</span></div><div class="dash-setting-control">${choice}</div></div>`;}).join(""):'<p class="dash-setting-note">Provider status unavailable.</p>';
-    const meta=state.policy||{},policyNote=meta.policyFile==="malformed"?"Policy file ignored; defaults in use":meta.policyFile==="ok"&&meta.origin==="policy_file"?"Set by policy file":meta.policyFile==="ok"&&String(meta.origin||"").includes("environment")?"Set by policy file and environment":meta.origin==="environment"?"Set at startup":meta.origin==="defaults"?"App defaults":"";
-    const providers=`<section class="dash-settings-group" aria-label="Provider permissions"><h2>Providers</h2>${providerRows}${policies.length?'<p class="dash-setting-note">Auto leaves out limits a provider doesn\'t have. Hide removes a provider\'s limits, chats and questions from the widget. Greetings keep running. At least one provider always stays visible.</p>':""}${policyNote?`<p class="dash-setting-note dash-provider-policy-note">${esc(policyNote)}</p>`:""}</section>`;
-    const reset=`${resetActionSummary()}<p class="dash-setting-note">Codex resets, Claude Code, features and saved history are changed in their own protected window.</p><button class="dash-action" data-dashboard-action="reset-settings-manage">Manage automation and data&#8230;</button>${state.manageError?`<p class="dash-setting-error" role="alert">${esc(state.manageError)}</p>`:""}`;
-    const singleMonitor=state.monitors.length<2;
-    const placementError=state.placementError?`<p class="dash-setting-error" role="alert">${esc(state.placementError)}</p>`:"";
-    const lockReady=Boolean(state.lock&&typeof window.pywebview?.api?.set_widget_lock==="function"),keepReady=Boolean(state.keepOpen&&typeof window.pywebview?.api?.set_keep_open==="function");
-    const monitorRow=rowHTML(singleMonitor?"Center on screen":"Monitor",state.lock?.locked?"Unlock the widget to move it":singleMonitor?"Moves the widget to the top center of the selected display":"Moves the widget to the selected display",`<div class="dash-monitor-controls">${state.monitors.length>1?`<select class="dash-select" aria-label="Monitor" data-dashboard-action="monitor" ${!lockReady||typeof window.pywebview?.api?.select_monitor!=="function"||state.lock?.locked?"disabled":""}>${state.monitors.map(row=>`<option value="${esc(row.id)}"${row.selected?" selected":""}>${esc(row.label||row.kind||"Monitor")}</option>`).join("")}</select>`:""}<button class="dash-action" title="${state.lock?.locked?"Unlock the widget to move it":"Recenter widget"}" data-dashboard-action="recenter" ${!lockReady||state.lock?.locked||typeof window.pywebview?.api?.recenter!=="function"?"disabled":""}>Recenter</button></div>`);
-    const inspectionStatus=state.inspection?.status==="unavailable"?"In use by another app":state.inspection?.status==="pending"?"Shortcut registration is pending":state.inspection?.status==="stopping"?"The previous shortcut could not be stopped":state.inspection?.status==="save_failed"?"The shortcut choice could not be saved":"";
-    const inspectionRow=typeof window.pywebview?.api?.get_inspection_hotkey==="function"&&typeof window.pywebview?.api?.set_inspection_hotkey==="function"?rowHTML("Inspection shortcut","Keyboard shortcut for inspecting the current chat",`<div class="dash-clock-segment" role="group" aria-label="Inspection shortcut">${[["ctrl_shift_t","Ctrl+Shift+T"],["ctrl_alt_t","Ctrl+Alt+T"],["off","Off"]].map(([value,label])=>`<button type="button" data-inspection-hotkey="${value}" aria-pressed="${state.inspection?.choice===value}" ${!state.inspection?"disabled":""}>${label}</button>`).join("")}</div>${inspectionStatus||state.inspectionMessage?`<p class="dash-setting-error" role="alert">${esc(state.inspectionMessage||inspectionStatus)}</p>`:""}`):"";
-    const widget=`<section class="dash-settings-group"><h2>Widget</h2>${toggleRow("Lock widget position","Stops dragging and Recenter","lock",state.lock?.locked,!lockReady)}${monitorRow}${toggleRow("Keep widget open","Do not collapse automatically","keep-open",state.keepOpen?.keepOpen,!keepReady)}${rowHTML("Clock format","",`<div class="dash-clock-segment" role="group" aria-label="Clock format">${[["12","12-hour"],["24","24-hour"]].map(([value,label])=>`<button type="button" data-dashboard-clock="${value}" aria-pressed="${clock===value}">${label}</button>`).join("")}</div>`)}${inspectionRow}${placementError}</section>`;
-    const plan=`<section class="dash-settings-group dash-plan-group-section" aria-label="Monthly plan prices"><h2>Monthly plan prices</h2>${PLAN_PROVIDERS.map(name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<div class="dash-setting-row"><div class="dash-setting-copy"><span class="dash-setting-label">${esc(name)}</span></div><div class="dash-setting-control"><label class="dash-plan-field"><span>USD</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Not set" aria-label="${esc(name)} plan price per month in USD" data-dashboard-plan="${esc(name)}"></label>${value==null?'<span class="dash-plan-empty">Not set</span>':""}</div></div>`;}).join("")}<p class="dash-setting-note dash-plan-note">Saved on this device. Used to compare your plan price with 30 days of estimated API cost. Clear a price to remove the comparison.</p>${state.planError?`<p class="dash-setting-error" role="alert">${esc(state.planError)}</p>`:""}</section>`;
-    const status=state.settingsStatus?`<p class="dash-status${state.settingsError?" error":""}" role="status">${esc(state.settingsStatus)}</p>`:"";
+    const error=text=>text?`<p class="dash-setting-error" role="alert">${esc(text)}</p>`:"";
+    const segment=(label,buttons)=>`<div class="dash-clock-segment" role="group" aria-label="${esc(label)}">${buttons}</div>`;
+    const status=state.settingsStatus?`<p class="dash-status${state.settingsBusy?" sr-only":state.settingsError?" error":""}" role="status">${esc(state.settingsStatus)}</p>`:"";
+    const lockReady=Boolean(state.lock&&typeof window.pywebview?.api?.set_widget_lock==="function"),locked=Boolean(state.lock?.locked);
+    const monitorRow=state.monitors.length>1?rowHTML("Monitor",locked?"Unlock the widget to move it":"",`<select class="dash-select" aria-label="Monitor" data-dashboard-action="monitor" ${!lockReady||typeof window.pywebview?.api?.select_monitor!=="function"||locked?"disabled":""}>${state.monitors.map(row=>`<option value="${esc(row.id)}"${row.selected?" selected":""}>${esc(row.label||row.kind||"Monitor")}</option>`).join("")}</select>`):"";
+    const clockRow=rowHTML("Clock","",segment("Clock format",[["12","12-hour"],["24","24-hour"]].map(([value,label])=>`<button type="button" data-dashboard-clock="${value}" aria-pressed="${clock===value}">${label}</button>`).join("")));
+    const inspectionStatus={unavailable:"In use by another app",pending:"Shortcut registration is pending",stopping:"The previous shortcut could not be stopped",save_failed:"The shortcut choice could not be saved"}[state.inspection?.status]||"";
+    const inspectionRow=typeof window.pywebview?.api?.get_inspection_hotkey==="function"&&typeof window.pywebview?.api?.set_inspection_hotkey==="function"?rowHTML("Open with",esc(state.inspectionMessage||inspectionStatus),segment("Open with",[["ctrl_shift_t","Ctrl+Shift+T"],["ctrl_alt_t","Ctrl+Alt+T"],["off","Off"]].map(([value,label])=>`<button type="button" data-inspection-hotkey="${value}" aria-pressed="${state.inspection?.choice===value}" ${!state.inspection?"disabled":""}>${label}</button>`).join(""))):"";
+    const widget=`<section class="dash-settings-group"><h2>Widget</h2>${monitorRow}${clockRow}${inspectionRow}${error(state.placementError)}</section>`;
+    const planField=name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<label class="dash-plan-field" title="What you pay ${esc(name)} per month. Insights compares it with your usage."><span>$</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Price" aria-label="${esc(name)} plan price per month in USD" data-dashboard-plan="${esc(name)}"><span>/mo</span></label>`;};
+    const providerRow=name=>{
+      const row=policies.find(item=>item.name===name),on=row?.collect===true&&row?.show===true,shown=window.tokenTrackerProviderDisplay?.(name)||"auto";
+      const choice=on&&typeof window.tokenTrackerSetProviderDisplay==="function"?segment(`Show ${name} in the widget`,[["auto","Auto"],["show","Show"],["hide","Hide"]].map(([value,label])=>`<button type="button" data-dashboard-provider-display="${value}" data-provider-name="${esc(name)}" aria-pressed="${shown===value}"${value==="auto"?' title="Hides limits your plan doesn\'t have"':""}>${label}</button>`).join("")):"";
+      return rowHTML(esc(name),row&&!on?"Turned off":shown==="hide"?"Greetings, if on, keep running":"",choice+(PLAN_PROVIDERS.includes(name)?planField(name):""));
+    };
+    const names=[...new Set([...PLAN_PROVIDERS,...policies.map(row=>row.name)])];
+    const policyNote=state.policy?.policyFile==="malformed"?'<p class="dash-setting-note">Policy file ignored; defaults in use</p>':"";
+    const providers=`<section class="dash-settings-group dash-providers-group" aria-label="Providers"><h2>Providers</h2>${names.map(providerRow).join("")}${policyNote}${error(state.planError)}</section>`;
     const versionNote=typeof state.identity?.version==="string"?`v${esc(state.identity.version)}`:state.settingsLoaded?"Version unavailable":"";
-    const debug=`<section class="dash-settings-group dash-debug-group" aria-label="About and bug report"><h2>About${versionNote?`<span class="dash-h2-note">${versionNote}</span>`:""}</h2>${rowHTML("Bug report","Review the local report before sharing.",`<button class="dash-action" data-dashboard-action="debug-preview">Preview report</button>`)}<div class="dash-debug-panel"${state.debugReport?"":" hidden"}><p class="dash-setting-note">No chat text, file paths, account details or tokens.</p><textarea class="dash-debug-text" id="dash-debug-report" readonly spellcheck="false" aria-label="Debug report text" rows="12">${esc(state.debugReport||"")}</textarea><div class="dash-debug-actions"><button class="dash-action" data-dashboard-action="debug-copy">Copy</button><button class="dash-action" data-dashboard-action="debug-issue">Open GitHub issue</button><button class="dash-action" data-dashboard-action="debug-close">Close</button></div></div><p class="dash-status${state.debugError?" error":""}" id="dash-debug-status" role="status">${esc(state.debugStatus||"")}</p></section>`;
-    return `<div class="dash-settings-columns">${status}${widget}${providers}${plan}<section class="dash-settings-group dash-reset-group"><h2>Automation and data</h2>${reset}</section>${debug}</div>`;
+    const debugPanel=`<div class="dash-debug-panel"${state.debugReport?"":" hidden"}><p class="dash-setting-note">No chat text, file paths, account details or tokens.</p><textarea class="dash-debug-text" id="dash-debug-report" readonly spellcheck="false" aria-label="Debug report text" rows="12">${esc(state.debugReport||"")}</textarea><div class="dash-debug-actions"><button class="dash-action" data-dashboard-action="debug-copy">Copy</button><button class="dash-action" data-dashboard-action="debug-issue">Open GitHub issue</button><button class="dash-action" data-dashboard-action="debug-close">Close</button></div></div><p class="dash-status${state.debugError?" error":""}" id="dash-debug-status" role="status">${esc(state.debugStatus||"")}</p>`;
+    const more=`<section class="dash-settings-group dash-reset-group dash-debug-group" aria-label="More"><h2>More${versionNote?`<span class="dash-h2-note">${versionNote}</span>`:""}</h2>${rowHTML("Resets, Claude and history",esc(resetActionSummary()),`<button class="dash-action" data-dashboard-action="reset-settings-manage">Open&#8230;</button>`)}${error(state.manageError)}${rowHTML("Report a bug","",`<button class="dash-action" data-dashboard-action="debug-preview">Preview report</button>`)}${debugPanel}</section>`;
+    return `<div class="dash-settings-columns">${status}${widget}${providers}${more}</div>`;
   }
   const DEBUG_ISSUE_URL="https://github.com/apratxxm/branchglance/issues/new?template=bug_report.yml";
   const DEBUG_TITLE="# Branchglance debug report";
@@ -537,7 +456,7 @@
       state.debugReport=text;
       const box=$("#dash-debug-report"),panel=$(".dash-debug-panel");
       if(box)box.value=text;
-      if(panel)panel.hidden=false;
+      if(panel)panel.hidden=false;syncSize();
       setDebugStatus("Review the local report before sharing.");
     }catch{state.debugReport="";const box=$("#dash-debug-report"),panel=$(".dash-debug-panel");if(box)box.value="";if(panel)panel.hidden=true;setDebugStatus("Debug report is unavailable.",true);}
   }
@@ -558,27 +477,25 @@
     try{window.open(debugIssueURL(),"_blank","noopener,noreferrer");}
     catch{setDebugStatus("Could not open the issue page.",true);}
   }
-  function closeDebugPreview(){state.debugReport="";const panel=$(".dash-debug-panel"),box=$("#dash-debug-report"),opener=state.debugOpener;if(panel)panel.hidden=true;if(box)box.value="";state.debugOpener=null;opener?.focus?.();}
-  async function recenterWidget(){const api=window.pywebview?.api;if(typeof api?.recenter!=="function"||state.lock?.locked)return;try{if(typeof window.tokenTrackerRecenter!=="function"||await waitForBridge(window.tokenTrackerRecenter(),10000,"Widget recenter timed out.")!==true)throw new Error("Widget could not be recentered.");const [monitors,lock]=await Promise.all([waitForBridge(api.get_monitors(),10000,"Monitor status timed out."),waitForBridge(api.get_widget_lock(),10000,"Widget lock status timed out.")]);if(!Array.isArray(monitors)||!lock||!Number.isSafeInteger(lock.revision))throw new Error("Widget placement state could not be refreshed.");state.monitors=monitors;state.lock=lock;state.placementError="";}catch(error){try{state.lock=await waitForBridge(api.get_widget_lock(),10000,"Widget lock status timed out.");}catch{state.lock=null;}state.placementError=error?.message||"Widget could not be recentered.";}finally{state.settingsRenderKey="";render();}}
+  function closeDebugPreview(){state.debugReport="";const panel=$(".dash-debug-panel"),box=$("#dash-debug-report"),opener=state.debugOpener;if(panel)panel.hidden=true;if(box)box.value="";state.debugOpener=null;syncSize();opener?.focus?.();}
   async function setInspectionHotkey(choice){const api=window.pywebview?.api;if(typeof api?.set_inspection_hotkey!=="function"||typeof api?.get_inspection_hotkey!=="function")return;let result=null,error=null;try{result=await waitForBridge(api.set_inspection_hotkey(choice),10000,"Shortcut update timed out.");}catch(failure){error=failure;}try{const current=await waitForBridge(api.get_inspection_hotkey(),10000,"Shortcut status timed out.");if(current&&typeof current.choice==="string"&&typeof current.status==="string")state.inspection=current;else throw new Error("Shortcut status is unavailable.");}catch(failure){state.inspection=null;error=error||failure;}if(state.inspection?.choice===choice){state.inspectionMessage=state.inspection.status==="unavailable"?"In use by another app":state.inspection.status==="pending"?"Shortcut registration is pending":state.inspection.status==="stopping"?"The previous shortcut could not be stopped":state.inspection.status==="save_failed"?"The shortcut choice could not be saved":state.inspection.status==="registered"||state.inspection.status==="off"?"":"Shortcut registration status is unavailable.";}else state.inspectionMessage=error?.message||({stopping:"The previous shortcut could not be stopped.",save_failed:"The shortcut choice could not be saved.",invalid:"Shortcut choice is invalid."}[result?.status]||"Shortcut change was not applied.");state.settingsRenderKey="";render();}
   async function openProviderManagement(){try{const api=window.pywebview?.api;if(typeof api?.open_reset_actions!=="function"||await waitForBridge(api.open_reset_actions(),10000,"Settings window could not be opened.")!==true)throw new Error("Provider and history settings could not be opened.");state.manageError="";}catch(error){state.manageError=error?.message||"Provider and history settings could not be opened.";}finally{state.settingsRenderKey="";render();}}
   let activePoint=null,activeMode=null,tooltipBound=false,tooltipGeneration=0;
   function dismissTooltip(){
-    tooltipGeneration++;activePoint=null;activeMode=null;document.querySelectorAll(".dash-point.is-hover,.dash-marker.is-hover,.dash-marker.is-focus").forEach(el=>el.classList.remove("is-hover","is-focus"));const tip=$("#dash-tooltip");
+    tooltipGeneration++;activePoint=null;activeMode=null;document.querySelectorAll(".dash-point.is-hover").forEach(el=>el.classList.remove("is-hover"));const tip=$("#dash-tooltip");
     if(tip){tip.classList.remove("is-visible");tip.setAttribute("aria-hidden","true");}
   }
   function bindTooltips(){
     const root=$("#dashboard-view"),tip=$("#dash-tooltip");if(!root||!tip)return;
     // Pointer tip: right of and below the cursor, or above it when the cursor is in the lower 60% of the plot so it never covers the date labels. Clamped to the plot top and the viewport.
-    const place=(x,y,target)=>{const margin=8,box=tip.getBoundingClientRect(),plot=target?.closest?.(".dash-plot")?.getBoundingClientRect?.();tip.style.left=Math.max(margin,Math.min(x+12,window.innerWidth-margin-box.width))+"px";let top=y+12;if(plot&&y>=plot.top+plot.height*.4)top=Math.max(plot.top,y-box.height-12);tip.style.top=Math.max(margin,Math.min(top,window.innerHeight-margin-box.height))+"px";};
+    const view=()=>window.tokenTrackerPageView?.()||{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
+    const place=(x,y,target)=>{const margin=8,box=tip.getBoundingClientRect(),plot=target?.closest?.(".dash-plot")?.getBoundingClientRect?.();tip.style.left=Math.max(margin,Math.min(x-view().left+12,view().width-margin-box.width))+"px";let top=y+12;if(plot&&y>=plot.top+plot.height*.4)top=Math.max(plot.top,y-box.height-12);tip.style.top=Math.max(margin,Math.min(top,view().height-margin-box.height))+"px";};
     // Focus tip: inside the plot, 8px under its top; left of the point once the point passes 60% of the plot width. Returns false when layout is unavailable; the caller then uses the pointer placement.
-    const placeFocus=target=>{const rect=el=>el?.getBoundingClientRect?.(),plot=rect(target.closest?.(".dash-plot")),box=rect(tip),guide=rect(target.querySelector?.("line"));if(!plot||!box||!guide)return false;const x=guide.left;const left=x-plot.left>plot.width*.6?x-box.width-12:x+12;tip.style.left=Math.max(plot.left+4,Math.min(left,plot.right-4-box.width))+"px";tip.style.top=(plot.top+8)+"px";return true;};
-    // Pointer tip: anchored to the topmost marker of the hovered point; right of it (left once past 60% of the plot width), vertically centred on it, clamped inside the plot so it never covers the dot. Returns false when layout is unavailable.
+    const placeFocus=target=>{const rect=el=>el?.getBoundingClientRect?.(),plot=rect(target.closest?.(".dash-plot")),box=rect(tip),guide=rect(target.querySelector?.("line"));if(!plot||!box||!guide)return false;const x=guide.left;const left=x-plot.left>plot.width*.6?x-box.width-12:x+12;tip.style.left=Math.max(plot.left+4,Math.min(left,plot.right-4-box.width))-view().left+"px";tip.style.top=(plot.top+8)+"px";return true;};
+    // Pointer tip: anchored to the top of the hovered bar; right of it (left once past 60% of the plot width), vertically centred on it, clamped inside the plot so it never covers the bar top. Returns false when layout is unavailable.
     let anchored=false;
-    const placeAtPoint=target=>{const rect=el=>el?.getBoundingClientRect?.(),plot=rect(target.closest?.(".dash-plot")),box=rect(tip),guide=rect(target.querySelector?.("line")),dots=markersOf(target).map(rect).filter(Boolean);if(!plot||!box||!guide||!dots.length)return false;const top=dots.reduce((a,b)=>b.top<a.top?b:a),cy=top.top+top.height/2,x=guide.left;const left=x-plot.left>plot.width*.6?x-box.width-12:x+12;tip.style.left=Math.max(plot.left+4,Math.min(left,plot.right-4-box.width))+"px";tip.style.top=Math.max(plot.top+4,Math.min(cy-box.height/2,plot.bottom-4-box.height))+"px";return true;};
-    // Marker dots follow the active point: a 5px dot on hover, an 8px ring on keyboard focus.
-    const markersOf=target=>{const plot=target.closest?.(".dash-plot");return plot?.querySelectorAll?[...plot.querySelectorAll(`.dash-marker[data-index="${target.dataset?.index}"]`)]:[];};
-    const show=(target,x,y,mode)=>{activePoint=target;activeMode=mode;document.querySelectorAll(".dash-point.is-hover,.dash-marker.is-hover,.dash-marker.is-focus").forEach(el=>el.classList.remove("is-hover","is-focus"));target.classList?.add("is-hover");markersOf(target).forEach(m=>m.classList.add(mode==="focus"?"is-focus":"is-hover"));tip.innerHTML=target.getAttribute("data-tip-html")||"";tip.classList.add("is-visible");tip.setAttribute("aria-hidden","false");anchored=mode==="pointer"&&placeAtPoint(target);if(mode==="focus"){if(!placeFocus(target))place(x,y,target);}else if(!anchored)place(x,y,target);};
+    const placeAtPoint=target=>{const rect=el=>el?.getBoundingClientRect?.(),plot=rect(target.closest?.(".dash-plot")),box=rect(tip),guide=rect(target.querySelector?.("line")),dots=[...(target.querySelectorAll?.(".dash-bar")||[])].map(rect).filter(Boolean);if(!plot||!box||!guide||!dots.length)return false;const top=dots.reduce((a,b)=>b.top<a.top?b:a),cy=top.top,x=guide.left;const left=x-plot.left>plot.width*.6?x-box.width-12:x+12;tip.style.left=Math.max(plot.left+4,Math.min(left,plot.right-4-box.width))-view().left+"px";tip.style.top=Math.max(plot.top+4,Math.min(cy-box.height/2,plot.bottom-4-box.height))+"px";return true;};
+    const show=(target,x,y,mode)=>{activePoint=target;activeMode=mode;document.querySelectorAll(".dash-point.is-hover").forEach(el=>el.classList.remove("is-hover"));target.classList?.add("is-hover");tip.innerHTML=target.getAttribute("data-tip-html")||"";tip.classList.add("is-visible");tip.setAttribute("aria-hidden","false");anchored=mode==="pointer"&&placeAtPoint(target);if(mode==="focus"){if(!placeFocus(target))place(x,y,target);}else if(!anchored)place(x,y,target);};
     root.addEventListener("pointerover",event=>{const target=event.target?.closest?.("[data-tip-html]");if(target&&activeMode!=="focus")show(target,event.clientX,event.clientY,"pointer");});
     root.addEventListener("focusin",event=>{const target=event.target?.closest?.("[data-tip-html]");if(target){const box=target.getBoundingClientRect();show(target,box.right,box.bottom,"focus");}});
     root.addEventListener("pointerout",event=>{if(activeMode==="pointer"&&event.target?.closest?.("[data-tip-html]")===activePoint&&event.relatedTarget?.closest?.("[data-tip-html]")!==activePoint)dismissTooltip();});
@@ -631,10 +548,12 @@
   };
   const DASHBOARD_HEIGHT=608,COMPACT_DASHBOARD_HEIGHT=478;
   const windowHeight=()=>cachedEmptyRange()||compactPanel()?COMPACT_DASHBOARD_HEIGHT:DASHBOARD_HEIGHT;
+  // The Settings window is as tall as its content: header, then the settings themselves.
+  const settingsHeight=()=>{const content=$("#dashboard-settings .dash-settings-columns")?.offsetHeight||0;return content?40+content:0;};
   function syncSize(){
-    const size=compactPanel()?"compact":"full",root=$("#dashboard-view");
+    const size=compactPanel()?"compact":"full",sizeKey=`${size}:${state.tab}:${state.tab==="settings"?settingsHeight():0}`,root=$("#dashboard-view");
     if(root)root.dataset.size=size;
-    if(state.sizeKey!==size){state.sizeKey=size;if(typeof Event==="function")window.dispatchEvent?.(new Event("dashboard-size"));}
+    if(state.sizeKey!==sizeKey){state.sizeKey=sizeKey;if(typeof Event==="function")window.dispatchEvent?.(new Event("dashboard-size"));}
   }
   function syncTabs(){
     const root=$("#dashboard-view");if(root)root.dataset.tab=state.tab;syncSize();
@@ -707,16 +626,6 @@
   }
   // "Set plan" switches to Settings; render focuses that provider's plan price input once it exists.
   function openPlanPrice(name){state.focusPlanPrice=PLAN_PROVIDERS.includes(name)?name:null;selectTab("settings");}
-  // A switch is busy only while its own request is pending; a refused change keeps the previous checked state and says so beside its row.
-  async function toggleSetting(action){
-    if(state.togglePending.has(action))return;
-    const api=window.pywebview?.api;
-    state.togglePending.add(action);state.toggleErrors.delete(action);state.settingsRenderKey="";render();
-    try{let result;if(action==="lock"){if(typeof api?.set_widget_lock!=="function"||!state.lock)throw new Error("Widget lock is unavailable.");const expected=state.lock.locked!==true;result=await waitForBridge(api.set_widget_lock(expected,state.lock.expanded===true,null,state.lock.revision),10000,"Widget lock update timed out.");if(result?.locked!==expected)throw new Error("Widget lock change was not applied.");state.lock=result;window.tokenTrackerSetWidgetLock?.(result);}if(action==="keep-open"){if(typeof api?.set_keep_open!=="function"||!state.keepOpen)throw new Error("Widget setting is unavailable.");const expected=state.keepOpen.keepOpen!==true;result=await waitForBridge(api.set_keep_open(expected,state.keepOpen.keepOpenRevision),10000,"Keep-open update timed out.");if(result?.keepOpen!==expected)throw new Error("Widget setting change was not applied.");state.keepOpen=result;}state.settingsError=false;state.settingsStatus="";}
-    catch{state.toggleErrors.add(action);try{if(action==="lock"&&typeof api?.get_widget_lock==="function"){state.lock=await waitForBridge(api.get_widget_lock(),10000,"Widget lock status timed out.");if(state.lock)window.tokenTrackerSetWidgetLock?.(state.lock);}if(action==="keep-open"&&typeof api?.get_keep_open==="function")state.keepOpen=await waitForBridge(api.get_keep_open(),10000,"Keep-open status timed out.");}catch{if(action==="lock")state.lock=null;if(action==="keep-open")state.keepOpen=null;}}
-    // Focus returns to the switch only if it still holds focus or focus fell to the page; a user who moved on keeps their place.
-    finally{const active=document.activeElement,keepFocus=!active||active===document.body||active.dataset?.dashboardAction===action;state.togglePending.delete(action);state.settingsRenderKey="";render();const next=$(`#dashboard-settings [data-dashboard-action="${action}"]`),now=document.activeElement;if(keepFocus&&next&&(!now||now===document.body))next.focus?.();}
-  }
   function setClockFormat(value){
     value=String(value);if(!["12","24"].includes(value))return false;
     writePref("branchglanceClockFormat",value);window.TokenTrackerSetClockFormat?.(value);state.settingsRenderKey="";render();return true;
@@ -728,7 +637,7 @@
   function render(){
     if(!state.open)return;
     const active=document.activeElement,focusData=active?.dataset||{};
-    const insightsKey=[state.version,state.source,state.range,state.metric,state.tab,chartStyle(),clockPref()].join("|");
+    const insightsKey=[state.version,state.source,state.range,state.metric,state.tab,clockPref()].join("|");
     if(insightsKey!==state.renderKey){dismissTooltip();state.renderKey=insightsKey;const insights=$("#dashboard-insights");if(insights){insights.innerHTML=insightsHTML();let replacement=null;if(focusData.dashboardProvider!=null)replacement=[...insights.querySelectorAll("[data-dashboard-provider]")].find(node=>node.dataset.dashboardProvider===focusData.dashboardProvider);else if(focusData.dashboardRange)replacement=insights.querySelector(`[data-dashboard-range="${focusData.dashboardRange}"]`);else if(focusData.dashboardMetric)replacement=insights.querySelector(`[data-dashboard-metric="${focusData.dashboardMetric}"]`);else if(focusData.dashboardChartStyle)replacement=insights.querySelector(`[data-dashboard-chart-style="${focusData.dashboardChartStyle}"]`);else if(focusData.dashboardModels)replacement=insights.querySelector(`[data-dashboard-models="${focusData.dashboardModels}"]`);replacement?.focus?.();}}
     const settings=$("#dashboard-settings");
     if(settings&&state.tab==="settings"){
@@ -818,13 +727,10 @@
     const range=event.target?.closest?.("[data-dashboard-range]");if(range){setRange(range.dataset.dashboardRange);return;}
     const metric=event.target?.closest?.("[data-dashboard-metric]");if(metric){setMetric(metric.dataset.dashboardMetric);return;}
     const breakdown=event.target?.closest?.("[data-dashboard-models]");if(breakdown){setModelsView(breakdown.dataset.dashboardModels);return;}
-    const style=event.target?.closest?.("[data-dashboard-chart-style]");if(style){setChartStyle(style.dataset.dashboardChartStyle);return;}
     const action=event.target?.closest?.("[data-dashboard-action]");if(!action)return;
     const name=action.dataset.dashboardAction;
     if(name==="close")window.tokenTrackerCloseDashboard?.();
-    else if(name==="lock"||name==="keep-open")void toggleSetting(name);
     else if(name==="set-plan")openPlanPrice(action.dataset.dashboardPlanProvider);
-    else if(name==="recenter")void recenterWidget();
     else if(name==="reset-settings-manage")void openProviderManagement();
     else if(name==="debug-preview"){state.debugOpener=action;void previewDebugReport();}
     else if(name==="debug-copy")void copyDebugReport();
@@ -844,7 +750,6 @@
   let frameFocused=false;
   window.addEventListener("blur",()=>{setTimeout(()=>{frameFocused=!!state.frame&&document.activeElement===state.frame;},0);});
   window.addEventListener("focus",()=>{if(frameFocused){frameFocused=false;return;}if(state.open&&state.tab==="settings")void loadSettings();});
-  window.TokenTrackerDashboard={open,close,windowHeight,setSource,setSnapshot,selectTab,render,loadSettings,state};
-  window.tokenTrackerDashboardSyncQuota=syncQuota;
-  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={compactPanel,insightsData,seriesChart,curvePath,insightsHTML,settingsHTML,statusText,normalizeStats,emptyHTML,planCellsHTML,planMultiple,storedRange,toggleProvider,loadMonth,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setChartStyle,setClockFormat,loadInsights,loadInsightsOnce,workData,workHTML,workNote,loadLedger,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,recenterWidget,setInspectionHotkey,toggleSetting,waitForBridge,state};
+  window.TokenTrackerDashboard={open,close,windowHeight,settingsHeight,setSource,setSnapshot,selectTab,render,loadSettings,state};
+  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={compactPanel,insightsData,seriesChart,insightsHTML,settingsHTML,statusText,normalizeStats,emptyHTML,planCellsHTML,planMultiple,storedRange,toggleProvider,loadMonth,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,workData,workHTML,workNote,loadLedger,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
 })();

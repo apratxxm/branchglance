@@ -400,13 +400,16 @@ const settleDrag = () => new Promise(resolve => setImmediate(resolve));
 const startDrag = target => dispatchDocument("mousedown", { target, button: 0 });
 const endDrag = () => dispatchDocument("mouseup", { type: "mouseup", button: 0 });
 T.widgetLock.known = true; T.widgetLock.locked = true;
+startDrag(dragTarget(false)); await settleDrag(); endDrag(); await settleDrag();
+assert.equal(dragBegins.length, 0, "a locked widget does not start a drag");
+T.widgetLock.locked = false;
 for (const [mode, region] of [["controls", "compact-toolbar"], ["inspect", "compact-summary"]]) {
   T.notch.mode = mode; T.notch.expanded = mode === "inspect"; documentRef.body.dataset.notchMode = mode;
   const expectedGeneration = nextGeneration;
   startDrag(dragTarget(false)); await settleDrag(); endDrag(); await settleDrag();
   assert.equal(dragBegins.at(-1), "compact-v1");
-  assert.deepEqual(dragEnds.at(-1), [expectedGeneration, true], `${region} commits with its accepted generation on left mouseup while position-locked`);
-  assert.equal(T.widgetLock.locked, true, "compact dragging does not silently change lock state");
+  assert.deepEqual(dragEnds.at(-1), [expectedGeneration, true], `${region} commits with its accepted generation on left mouseup`);
+  assert.equal(T.widgetLock.locked, false, "compact dragging does not silently change lock state");
 }
 for (const [eventType, dispatch] of [
   ["pointercancel", () => dispatchDocument("pointercancel", { type: "pointercancel" })],
