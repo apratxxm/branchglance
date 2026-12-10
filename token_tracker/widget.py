@@ -2269,6 +2269,7 @@ class WidgetApp:
             try:
                 _save_window_bounds(self.window_state_path, {"inspection_hotkey": choice})
             except OSError:
+                self._start_inspection_hotkey()  # keep the shortcut that was working
                 return {"ok": False, "choice": self.inspection_hotkey, "status": "save_failed"}
             self.inspection_hotkey = choice
             if choice == "off":

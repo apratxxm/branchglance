@@ -1010,7 +1010,7 @@ function limitProvidersFor(snapshot, {includeUnavailable=false}={}) {
   return sourceNames(snapshot).map(name=>{
     const provider=available.find(item=>item.name===name),bootstrap=quotaBootstrap.providers[name];
     const hasQuota=item=>Boolean(item&&["fiveHour","weekly"].some(key=>{
-      const value=item[key];return value&&typeof value==="object"&&(safeNumber(value.percent)!=null||resetAt(value,item.limitsUpdatedAt)!=null);
+      const value=item[key];return value&&typeof value==="object"&&(safeNumber(value.percent)!=null||value.absent===true||resetAt(value,item.limitsUpdatedAt)!=null);
     }));
     if(hasQuota(provider))return provider;
     if(hasQuota(bootstrap))return bootstrap;
@@ -1341,6 +1341,8 @@ function greetingsOff(w, name) {
 function watcherTone(watcher, name) {
   const w=watcher?.providers?.[name];
   if(!watcher||!w)return {tone:"mute",tip:""};
+  // A plan with no 5-hour window has nothing to greet; sign-in and poll errors still show red.
+  if(name==="Codex"&&w.lastStatus?.five_hour_absent===true&&!w.needsLogin&&w.phase!=="needs_login"&&!w.lastPollError&&!watcher.persistenceError)return {tone:"mute",tip:"No 5-hour limit on this plan"};
   if(greetingsOff(w,name)){
     const error=w.lastPollError||watcher.persistenceError;
     const detail=w.lastPollError?"Quota check error: "+w.lastPollError:watcher.persistenceError?"State could not be saved: "+watcher.persistenceError:"";
@@ -1391,7 +1393,7 @@ function resetView(provider, key) {
   const runwayCountdown=parts.seconds==null?"":parts.seconds<=0?"due":quotaCountdown(parts.seconds);
   const usedLabel=expired?"reset":shownUsed==null?"":Math.round(shownUsed)+"%",usedText=expired?"reset":usedLabel?usedLabel+" used":"";
   const lastKnownAge=lastKnown?quotaAgeLabel(sampled)+" ago":"";
-  return {measured,lastKnown,lastKnownAge,expired,hasValue:shownUsed!=null,usedPercent:shownUsed,usedLabel,usedText,resetTarget:hasReset&&parts.target!=null?Number(parts.target):null,
+  return {measured,lastKnown,lastKnownAge,expired,hasValue:shownUsed!=null,absent:Boolean(item.absent===true&&used==null),usedPercent:shownUsed,usedLabel,usedText,resetTarget:hasReset&&parts.target!=null?Number(parts.target):null,
     tone:shownUsed==null||lastKnown?"":shownUsed>80?"err":shownUsed>50?"attn":"",day:!hasReset?"":parts.day,time:!hasReset?"":parts.time,countdown:hasReset?runwayCountdown:"",due:parts.due,
     // Keep the last-known age beside each independently rendered quota value.
     stale:"",
@@ -1467,7 +1469,7 @@ function renderResets(providers) {
   providers.forEach((p,i)=>["fiveHour","weekly"].forEach(key=>{
     const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row");put(row,"title",view.tip);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
-    const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:''):'';
+    const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
     const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i></span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left.innerHTML!==labelled)left.innerHTML=labelled;put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
     put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);
@@ -2273,18 +2275,20 @@ function applyQuotaSamples(samples,sequence,providers,{requireDated=false}={}) {
     if(hasCheckedAt&&checkedAt===null||requireDated&&checkedAt===null)continue;
     initializeQuotaWindowTimes(provider);
     const retained=watcherAcceptedQuota.get(provider.name)||{};
-    for(const [key,percentField,resetField] of [['fiveHour','five_hour_percent','reset_at'],['weekly','weekly_percent','weekly_reset_at']]){
-      if(!Object.prototype.hasOwnProperty.call(sample,percentField))continue;
-      const percent=sample[percentField];if(percent!==null&&safeNumber(percent)===null)continue;
+    for(const [key,percentField,resetField,absentField] of [['fiveHour','five_hour_percent','reset_at','five_hour_absent'],['weekly','weekly_percent','weekly_reset_at','weekly_absent']]){
+      // An absent band (this plan has no such window) is a reading of "none", not a gap, so it may replace a saved value.
+      const absent=sample[absentField]===true;
+      if(!absent&&!Object.prototype.hasOwnProperty.call(sample,percentField))continue;
+      const percent=absent?null:sample[percentField];if(percent!==null&&safeNumber(percent)===null)continue;
       const existing=provider[key];
-      if(percent===null&&existing?.lastKnown===true&&safeNumber(existing.resetAt)!==null&&Number(existing.resetAt)*1000>now)continue;
+      if(percent===null&&!absent&&existing?.lastKnown===true&&safeNumber(existing.resetAt)!==null&&Number(existing.resetAt)*1000>now)continue;
       const hasWindowTime=Object.prototype.hasOwnProperty.call(provider._quotaWindowObservedAt,key),observed=provider._quotaWindowObservedAt[key],statsAt=isoObservationTime(hasWindowTime?observed:provider.limitsUpdatedAt,now),prior=retained[key];
       const acceptedSequence=state.watcherAcceptedSequence.get(provider.name+':'+key)||0;
       if(checkedAt!==null){if(statsAt!==null&&checkedAt<=statsAt||prior?.at!=null&&checkedAt<=prior.at)continue;}
       else if(requireDated||statsAt!==null||prior?.at!=null||sequence<=acceptedSequence)continue;
-      if(percent===null){provider[key]=null;}
+      if(percent===null){provider[key]=absent?{percent:null,resetAt:null,absent:true}:null;}
       else {
-        const previous=provider[key]&&typeof provider[key]==='object'?provider[key]:{},next={...previous,percent:safeNumber(percent)};
+        const previous=provider[key]&&typeof provider[key]==='object'?provider[key]:{},next={...previous,percent:safeNumber(percent)};delete next.absent;
         if(previous.lastKnown===true){delete next.resetAt;delete next.reset;delete next.lastKnownResetAt;}
         delete next.lastKnown;
         if(Object.prototype.hasOwnProperty.call(sample,resetField)){
@@ -2337,7 +2341,7 @@ function reconcileSnapshotQuotas(snapshot,now=Date.now()){
       let selected=candidates[0];
       for(const candidate of candidates.slice(1)){
         const fallback=selected.value?.lastKnown===true&&safeNumber(selected.value?.resetAt)!=null&&Number(selected.value.resetAt)*1000>now;
-        if(fallback&&safeNumber(candidate.value?.percent)===null)continue;
+        if(fallback&&safeNumber(candidate.value?.percent)===null&&candidate.value?.absent!==true)continue;
         if(candidate.at!==null&&(selected.at===null||candidate.at>selected.at||candidate.at===selected.at&&selected.value?.lastKnown===true&&candidate.value?.lastKnown!==true&&safeNumber(candidate.value?.percent)!==null))selected=candidate;
       }
       incoming[key]=copyQuotaValue(selected.value);

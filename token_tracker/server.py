@@ -27,7 +27,8 @@ from urllib.parse import parse_qs, urlparse, urlsplit
 
 from . import product, providers as provider_module
 from .timeutil import parse_iso_datetime
-from .providers import build_snapshot, live_state, today_usage, trim_chats
+from .providers import (CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS, CODEX_WEEKLY_MAX_AHEAD_SECONDS, build_snapshot,
+                        live_state, today_usage, trim_chats)
 
 
 STATIC = Path(__file__).with_name("static")
@@ -731,6 +732,17 @@ class SnapshotCache:
         }
 
     @staticmethod
+    def _codex_reset_too_far(provider, field, quota, now):
+        """A restored Codex band whose reset is further away than its window length cannot be a live reading."""
+        if provider.get("name") != "Codex" or not isinstance(quota, dict):
+            return False
+        reset = quota.get("resetAt")
+        if type(reset) not in (int, float) or not math.isfinite(reset):
+            return False
+        limit = CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS if field == "fiveHour" else CODEX_WEEKLY_MAX_AHEAD_SECONDS
+        return reset > now + limit
+
+    @staticmethod
     def _valid_last_known(quota, observed_at, now):
         observed = SnapshotCache._parse_utc(observed_at)
         if not isinstance(quota, dict) or observed is None or observed.timestamp() > now + 60:
@@ -768,7 +780,8 @@ class SnapshotCache:
                             quota = {}
                             provider[field] = quota
                         observed = times.get(field, provider.get("limitsUpdatedAt"))
-                        if SnapshotCache._valid_last_known(quota, observed, time.time()):
+                        if (SnapshotCache._valid_last_known(quota, observed, time.time())
+                                and not (restored and SnapshotCache._codex_reset_too_far(provider, field, quota, time.time()))):
                             quota["lastKnown"] = True
                         else:
                             quota["percent"] = None
@@ -853,6 +866,12 @@ class SnapshotCache:
                     continue
                 for field in ("fiveHour", "weekly"):
                     current, saved = provider.get(field), old.get(field)
+                    if isinstance(current, dict) and current.get("absent") is True and provider.get("name") == "Codex":
+                        # The plan has no such limit: that beats a saved reading unless the saved one is newer.
+                        read_at = self._parse_utc(provider.get("limitsUpdatedAt"))
+                        saved_at = self._parse_utc((old.get("_quotaWindowObservedAt") or {}).get(field, old.get("limitsUpdatedAt")))
+                        if read_at is not None and (saved_at is None or read_at >= saved_at):
+                            continue
                     if (not isinstance(current, dict) or current.get("percent") is None) and isinstance(saved, dict) and saved.get("lastKnown"):
                         provider[field] = copy.deepcopy(saved)
                         times = provider.setdefault("_quotaWindowObservedAt", {})

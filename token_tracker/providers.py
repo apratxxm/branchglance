@@ -313,6 +313,69 @@ def _usage_percent(value: Any) -> int | None:
         return None
 
 
+CODEX_FIVE_HOUR_MINUTES = (240.0, 360.0)
+CODEX_WEEKLY_MINUTES = (6 * 1440.0, 8 * 1440.0)
+# A saved or scheduled reset further ahead than this cannot belong to the band (its longest window).
+CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS = 6 * 3600.0
+CODEX_WEEKLY_MAX_AHEAD_SECONDS = 8 * 86400.0
+
+
+def _codex_window_minutes(window: Any) -> float | None:
+    """Reported window length in minutes; None for missing, bool, non-numeric, non-finite or <= 0."""
+    if not isinstance(window, dict):
+        return None
+    for key in ("windowDurationMins", "window_minutes"):
+        value = window.get(key)
+        if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        number = float(value)
+        if math.isfinite(number) and number > 0:
+            return number
+    return None
+
+
+def codex_windows(rate: Any) -> dict[str, Any]:
+    """File Codex's primary and secondary windows into fiveHour and weekly by reported length.
+
+    Returns the raw window objects (or None when a band has no window). When neither
+    window reports a usable length, the old positions are kept (primary = 5 hours,
+    secondary = weekly) so existing readings are unchanged. An empty band is only known
+    to be missing from the plan (`complete`) when every reported window has a length.
+    """
+    rate = rate if isinstance(rate, dict) else {}
+    primary = rate.get("primary")
+    secondary = rate.get("secondary")
+    lengths = [("primary", primary, _codex_window_minutes(primary)),
+               ("secondary", secondary, _codex_window_minutes(secondary))]
+    if all(length is None for _, _, length in lengths):
+        return {"fiveHour": primary or None, "weekly": secondary or None, "complete": False}
+    five = weekly = None
+    for _, window, length in lengths:
+        if length is None:
+            continue
+        if CODEX_FIVE_HOUR_MINUTES[0] <= length <= CODEX_FIVE_HOUR_MINUTES[1]:
+            if five is None:
+                five = window
+        elif CODEX_WEEKLY_MINUTES[0] <= length <= CODEX_WEEKLY_MINUTES[1]:
+            if weekly is None:
+                weekly = window
+    complete = all(length is not None for _, window, length in lengths if window)
+    return {"fiveHour": five, "weekly": weekly, "complete": complete}
+
+
+def _codex_band(window: Any, complete: bool) -> dict[str, Any]:
+    """One Codex band from its filed window. `absent` is set only when a readable reply had lengths but no window of this band."""
+    raw = window if isinstance(window, dict) else {}
+    band: dict[str, Any] = {
+        "percent": _usage_percent(raw.get("usedPercent", raw.get("used_percent"))),
+        "reset": _reset_label(raw.get("resetsAt", raw.get("resets_at"))),
+        "resetAt": raw.get("resetsAt", raw.get("resets_at")),
+    }
+    if complete and window is None:
+        band["absent"] = True
+    return band
+
+
 def _banked_resets(result: Any, now: float | None = None) -> dict[str, Any] | None:
     """Unused limit resets the provider granted, or None when it reports none."""
     block = result.get("rateLimitResetCredits") if isinstance(result, dict) else None
@@ -4719,12 +4782,10 @@ class CodexProvider:
 
     @staticmethod
     def _telemetry_limit(rate: dict[str, Any] | None, key: str) -> dict[str, Any]:
-        raw = (rate or {}).get(key) or {}
-        return {
-            "percent": _usage_percent(raw.get("usedPercent", raw.get("used_percent"))),
-            "reset": _reset_label(raw.get("resetsAt", raw.get("resets_at"))),
-            "resetAt": raw.get("resetsAt", raw.get("resets_at")),
-        }
+        """A local-telemetry band: `primary` and `secondary` are filed by their reported length."""
+        filed = codex_windows(rate)
+        window = filed["fiveHour"] if key == "primary" else filed["weekly"]
+        return _codex_band(window, filed["complete"])
 
     def _persisted_threads(self, limit: int = 200) -> list[dict[str, Any]]:
         """Read bounded metadata omitted by older app-server thread catalogs.
@@ -5128,16 +5189,9 @@ class CodexProvider:
             observed_at = datetime.now(timezone.utc).isoformat()
             chats = [self._safe_thread({**row, "statusObservedAt": observed_at}) for row in snap.threads]
             chats.sort(key=lambda row: row.get("updatedAt") or "", reverse=True)
-            five_hour = {
-                "percent": _usage_percent((rate.get("primary") or {}).get("usedPercent")),
-                "reset": _reset_label((rate.get("primary") or {}).get("resetsAt")),
-                "resetAt": (rate.get("primary") or {}).get("resetsAt"),
-            }
-            weekly = {
-                "percent": _usage_percent((rate.get("secondary") or {}).get("usedPercent")),
-                "reset": _reset_label((rate.get("secondary") or {}).get("resetsAt")),
-                "resetAt": (rate.get("secondary") or {}).get("resetsAt"),
-            }
+            filed = codex_windows(rate)
+            five_hour = _codex_band(filed["fiveHour"], filed["complete"])
+            weekly = _codex_band(filed["weekly"], filed["complete"])
             banked = _banked_resets(snap.rate_limits)
             limits_updated_at = datetime.now(timezone.utc).isoformat()
             source = "Codex app server + local session telemetry"
