@@ -33,7 +33,7 @@ assert.doesNotMatch(dashboardCss,/dashboard-controls #dashboard-refresh\{[^}]*mi
 assert.match(dashboardCss,/\.dash-settings-group h2\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:650/);
 assert.match(dashboardCss,/\.dash-h2-note\{[^}]*color:var\(--d-mute\);font-size:12px/);
 assert.match(resetCss,/\.settings-embedded legend\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:650/);
-assert.match(dashboardCss,/#dashboard-settings\{[^}]*overflow-y:scroll!important/);
+assert.match(dashboardCss,/#dashboard-settings\{[^}]*overflow-y:auto!important/);
 assert.match(dashboardCss,/#dashboard-settings::-webkit-scrollbar\{display:block!important;width:4px!important/);
 assert.match(dashboardCss,/#dashboard-settings::-webkit-scrollbar-thumb\{background:var\(--d-mute\)/);
 assert.match(page,/id="dashboard-view"[^>]*aria-label="Insights and Settings dashboard"/);

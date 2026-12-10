@@ -72,6 +72,9 @@ def test_dashboard_fills_its_box(fixed, tab, width, height):
     assert sent[3] == ("settings" if tab == "settings" else "dashboard"), sent
     if not height:
         height = sent[1]
+        assert 'Loading' not in fixed.locator('#dashboard-settings').inner_text()
+        # Opening it must not resize twice: the loading line takes no room.
+        assert len({args[1] for args in fixed.evaluate("window.__sent") if args[3] == "settings" and args[1] > height}) == 0
         assert 240 <= height <= 560, "Settings asks only for what it needs"
     box(fixed, width, height)
     fixed.wait_for_timeout(300)
