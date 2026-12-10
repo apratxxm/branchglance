@@ -660,7 +660,7 @@ const countSnapshot={...snapshot,providers:[{...provider,chats:countChats}]};
 T.state.query='no matching title';T.render(countSnapshot);
 assert.match(node('#notch-counts').innerHTML,/aria-label="4 active chats"/);
 assert.match(node('#notch-counts').innerHTML,/aria-label="5 active subagents"/);
-assert.match(node('#notch-counts').innerHTML,/aria-label="2 waiting[",]/);
+assert.match(node('#notch-counts').innerHTML,/aria-label="2 waiting, show the next"/);
 assert.equal((node('#notch-counts').innerHTML.match(/class="count-value"/g)||[]).length,3);
 assert.equal(T.notch.counts.roots,4);assert.equal(T.notch.counts.total,5);assert.equal(T.notch.counts.waiting,2);
 assert.ok(T.notch.active>0);
@@ -680,7 +680,8 @@ assert.match(T.rowHTML({...parent,status:'failed',stateDetail:'errored'}),/runwa
 {
   const firstWaiting=T.state.forest.rows.find(T.runwayWaiting),clicked=[];
   const waitingRoot=T.state.forest.roots.find(root=>root===firstWaiting||root.descendants.includes(firstWaiting));
-  T.state.hiddenChats.add(waitingRoot.key);
+  // Every waiting chat is hidden, so the shortcut has to reveal one.
+  for(const root of T.state.forest.roots)if([root,...root.descendants].some(T.runwayWaiting))T.state.hiddenChats.add(root.key);
   const link={dataset:{key:firstWaiting.key},focus(){clicked.push('focus');},scrollIntoView(){clicked.push('scroll');},click(){clicked.push('click');}};
   const original=context.document.querySelectorAll.bind(context.document);
   context.document.querySelectorAll=selector=>selector==='.runway-waiting-link'?[link]:original(selector);
@@ -688,7 +689,31 @@ assert.match(T.rowHTML({...parent,status:'failed',stateDetail:'errored'}),/runwa
   assert.equal(T.state.query,'','the waiting shortcut clears a filter that hides its target');
   assert.equal(T.state.hiddenChats.has(waitingRoot.key),false,'the waiting shortcut reveals a target under a hidden root');
   assert.deepEqual(clicked,['scroll','focus','click'],'the first counted waiting job is revealed, focused, then opened');
-  context.document.querySelectorAll=original;
+  context.document.querySelectorAll=original;T.state.hiddenChats.clear();T.render(countSnapshot);
+}
+// Each click on the waiting count goes to the next waiting chat and wraps, whatever stopped waiting in between.
+{
+  const forest=T.state.forest,jumpKey=T.state.waitingJumpKey,original=context.document.querySelectorAll.bind(context.document),opened=[];
+  const asking=id=>({...parent,key:'Codex:'+id,id,title:id,status:'needs-input',stateDetail:null,sourceStatus:null,executionStatus:undefined,telemetryUnavailable:false,pendingQuestion:'Pick?',pendingQuestionAt:ago(1),pendingQuestionExpired:false,descendants:[],children:[]});
+  const a=asking('jump-a'),b=asking('jump-b'),c=asking('jump-c'),busy={...asking('jump-busy'),status:'running',pendingQuestion:null,descendants:[b]};
+  const answered=chat=>({...chat,status:'running',pendingQuestion:null});
+  const links=[a,b,c].map(chat=>({dataset:{key:chat.key},focus(){},scrollIntoView(){},click(){opened.push(chat.id);}}));
+  // The reveal renders the fixture snapshot again, so each click starts from its own forest.
+  const jump=(...roots)=>{T.state.forest={roots,rows:roots.flatMap(root=>[root,...root.descendants])};T.jumpToWaiting();T.state.forest=forest;return opened.splice(0).join();};
+  context.document.querySelectorAll=selector=>selector==='.runway-waiting-link'?links:original(selector);
+  T.state.waitingJumpKey=null;
+  assert.deepEqual([1,2,3,4].map(()=>jump(a,busy,c)),['jump-a','jump-b','jump-c','jump-a'],'clicks visit every waiting chat, subagents included, then wrap');
+  assert.equal(jump(answered(a),busy,c),'jump-b','a chat that stopped waiting still holds the place');
+  assert.equal(jump(a,{...busy,descendants:[answered(b)]},answered(c)),'jump-a','chats that stopped waiting are skipped on the way round');
+  assert.equal(jump(c,busy),'jump-c','when the last chat has left the list, the round starts again');
+  assert.deepEqual([jump(c),jump(c)],['jump-c','jump-c'],'a single waiting chat stays reachable');
+  assert.equal(jump(answered(c)),'','nothing opens when nothing waits');
+  T.state.hiddenChats.add(busy.key);
+  assert.deepEqual([jump(a,busy,c),jump(a,busy,c)],['jump-a','jump-c'],'a hidden chat is skipped, as the count leaves it out');
+  assert.equal(T.state.hiddenChats.has(busy.key),true,'skipping a hidden chat keeps it hidden');
+  assert.equal(jump(answered(a),busy,answered(c)),'jump-b','a hidden chat opens when nothing visible waits');
+  assert.equal(T.state.hiddenChats.has(busy.key),false,'opening a hidden chat shows it again');
+  context.document.querySelectorAll=original;T.state.forest=forest;T.state.waitingJumpKey=jumpKey;
 }
 assert.match(node('#chat-list').innerHTML,/data-key="Codex:live-review"/);
 assert.doesNotMatch(node('#chat-list').innerHTML,/data-key="Codex:completed-review"/);
@@ -856,13 +881,13 @@ assert.match(node('#r0-fiveHour-cd').className,/last-known/);
   const staleAt=ago(110),claude={name:"Claude",connected:true,identityVerified:true,identityGeneration:"account-1",fiveHour:{percent:14,resetAt:fixedNow/1000+3600},weekly:{percent:27,resetAt:fixedNow/1000+6*86400},limitsUpdatedAt:staleAt};
   const fiveHour=T.resetView(claude,"fiveHour"),weekly=T.resetView(claude,"weekly");
   assert.equal(fiveHour.measured,false);assert.equal(fiveHour.lastKnown,true);assert.equal(fiveHour.usedLabel,"14%");assert.equal(fiveHour.lastKnownAge,"1h 50m ago");assert.equal(fiveHour.tone,"");
-  assert.equal(fiveHour.tip,"Last reported by Claude 1h 50m ago");assert.notEqual(fiveHour.countdown,"");
+  assert.equal(fiveHour.tip,"Last reported by Claude 1h 50m ago · Refreshes when Claude Code or live usage next reports");assert.notEqual(fiveHour.countdown,"");
   T.renderResets([claude]);
   assert.match(node('#r0-fiveHour-left').innerHTML,/<i>1h 50m ago<\/i>/,"the stale quota cell displays the complete reported age");
   assert.match(node('#r0-fiveHour-cd').className,/last-known/);
   assert.equal(node('#r0-fiveHour-cd').textContent,'',"the stale countdown is not shown in the compact cell");
   assert.match(node('#r0-fiveHour-left').title,/resets in 1h 00m/,"the full reset countdown remains in the stale cell's title");
-  assert.equal(T.resetView({...claude,identityVerified:false},"fiveHour").tip,"Account unverified · Last reported by Claude 1h 50m ago");
+  assert.equal(T.resetView({...claude,identityVerified:false},"fiveHour").tip,"Account unverified · Last reported by Claude 1h 50m ago · Refreshes when Claude Code or live usage next reports");
   assert.equal(weekly.lastKnown,true);assert.equal(weekly.usedLabel,"27%");
   const nearWeeklyLimit=T.resetView({...claude,limitsUpdatedAt:ago(6*24*60+23*60),weekly:{percent:27,resetAt:fixedNow/1000+3600}},"weekly");
   assert.equal(nearWeeklyLimit.lastKnown,true);assert.equal(nearWeeklyLimit.lastKnownAge,"6d 23h ago");
@@ -961,6 +986,19 @@ T.render({...snapshot,providers:[{...provider,chats:[dismissedIdle]}]});
 assert.match(node("#chat-list").innerHTML,/Live parent/,"is:hidden can render a dismissed chat with no live activity");
 T.state.query="";T.state.searchOpen=false;
 T.state.hiddenChats.clear();
+// is:failed keeps only failed chats; both chats are visible without the query.
+{
+  const failedJob={...root,id:"failed-job",title:"Broken job",status:"failed",stateDetail:"errored",updatedAt:ago(1)};
+  const runningJob={...root,id:"running-job",title:"Busy job",status:"running"};
+  const failSnapshot={...snapshot,providers:[{...provider,chats:[failedJob,runningJob]}]};
+  T.state.query="";T.state.searchOpen=false;T.render(failSnapshot);
+  assert.deepEqual(Array.from(T.visibleRoots(T.state.forest),chat=>chat.id).sort(),["failed-job","running-job"],"both chats are visible without a query");
+  T.state.query="is:failed";T.state.searchOpen=true;T.render(failSnapshot);
+  assert.deepEqual(Array.from(T.visibleRoots(T.state.forest),chat=>chat.id),["failed-job"],"is:failed keeps only failed chats");
+  assert.match(node("#chat-list").innerHTML,/data-key="Codex:failed-job"/);
+  assert.doesNotMatch(node("#chat-list").innerHTML,/data-key="Codex:running-job"/);
+  T.state.query="";T.state.searchOpen=false;T.render(snapshot);
+}
 
 // Exact question dismissal survives live refresh, without answering or queueing.
 const ask={...child,id:"ask",status:"needs-input",pendingQuestion:"May I continue?",pendingOptions:["Yes","No"],pendingQuestionId:"q1",attentionSince:ago(2)};
@@ -1295,4 +1333,32 @@ console.log("Token Tracker Runway telemetry contracts passed");
     assert.match(row,new RegExp('runway-state-word"[^>]*>'+word),'an untimed '+status+' parent shows its status word');
     assert.doesNotMatch(row,/runway-status-timer/,'an untimed '+status+' parent shows no timer');
   }
+}
+{
+  // Both providers carry a greeting dot; a failure turns it red, names its reason and stays visible without hover.
+  const greetWatcher=claudeState=>({enabled:true,running:true,providers:{Claude:claudeState,Codex:{phase:"keepalive_scheduled",automationMode:"greet"}}}),saved=T.state.watcher;
+  const failed=T.watcherTone(greetWatcher({phase:"armed",failedAttempts:2,lastError:"connection reset"}),"Claude");
+  assert.equal(failed.tone,"err");assert.match(failed.tip,/^Greeting failed: connection reset · Auto-greet/);
+  assert.match(T.watcherTone(greetWatcher({needsLogin:true,failedAttempts:1}),"Claude").tip,/^Sign-in needed · /);
+  assert.equal(T.watcherTone(greetWatcher({phase:"keepalive_scheduled",failedAttempts:0}),"Claude").tone,"live");
+  assert.match(T.watcherTone(greetWatcher({phase:"keepalive_scheduled",failedAttempts:0,lastError:"sender crashed"}),"Claude").tip,/^Greeting failed: sender crashed/);
+  assert.equal(T.watcherTone(greetWatcher({phase:"keepalive_scheduled",failedAttempts:0,lastError:"Claude greeting delivery is uncertain"}),"Claude").tone,"attn","an unconfirmed greeting is amber");
+  assert.equal(T.watcherTone(greetWatcher({failedAttempts:2,lastError:"weekly limit exhausted"}),"Claude").tone,"mute","earlier failures don't turn a used-up week red");
+  assert.equal(T.watcherTone(greetWatcher({needsLogin:true,failedAttempts:2,lastError:"weekly limit exhausted"}),"Claude").tone,"err","a sign-in problem still wins");
+  assert.equal(T.watcherTone(greetWatcher({failedAttempts:0,lastError:"weekly limit exhausted"}),"Claude").tone,"mute","a used-up week is not a fault");
+  {const was=T.state.snapshot,wasPolicy=T.state.providerPolicy,row=(name,send)=>({name,collect:true,show:true,send}),bad=greetWatcher({needsLogin:true,failedAttempts:3}),
+    policy=send=>({schemaVersion:1,generation:"g",providers:[row("Codex",false),row("Claude",send)]});T.state.providerPolicy=null;
+  T.state.snapshot={...was,providerPolicies:policy(true)};assert.equal(T.watcherTone(bad,"Claude").tone,"err","greetings turned on still report the failure");
+  T.state.snapshot={...was,providerPolicies:policy(false)};
+  assert.deepEqual({...T.watcherTone(greetWatcher({needsLogin:true,failedAttempts:3}),"Claude")},{tone:"mute",tip:"Auto-greet off"},"greetings turned off raise no alarm");
+  assert.equal(T.watcherTone(greetWatcher({lastPollError:"boom"}),"Claude").tone,"err","a failed quota check still shows with greetings off");
+  {const held=T.state.watcher;T.state.watcher=greetWatcher({phase:"needs_login",lastError:"old greeting error"});const html=T.watcherPopoverHTML("Claude");assert.match(html,/<dd>off<\/dd>/);assert.doesNotMatch(html,/old greeting error/);T.state.watcher=held;}T.state.snapshot=was;T.state.providerPolicy=wasPolicy;}
+  T.state.watcher=greetWatcher({needsLogin:true,failedAttempts:1,lastError:"<b>login</b>"});
+  node("#resets").dataset.shape="";T.renderResets([{...provider,name:"Codex"},{...provider,name:"Claude"}]);
+  assert.match(node("#resets").innerHTML,/id="r1-fiveHour-greet" data-action="watcher" data-provider="Claude"/,"Claude has a greeting dot");
+  assert.doesNotMatch(node("#weekly-resets").innerHTML,/-greet"/,"the weekly band has none");
+  assert.equal(node("#r1-fiveHour-greet").className,"greet t-err");assert.match(node("#r1-fiveHour-greet").title,/^Sign-in needed: <b>login<\/b>/);
+  assert.equal(node("#r0-fiveHour-greet").className,"greet t-live","one provider's failure leaves the other alone");
+  assert.match(fs.readFileSync(new URL("../token_tracker/static/runway_refined.css",import.meta.url),"utf8"),/\.rr \.greet\.t-err\{opacity:1;\}/,"a failed greeting shows without hover");
+  T.state.watcher=saved;node("#resets").dataset.shape="";T.renderResets([provider]);
 }

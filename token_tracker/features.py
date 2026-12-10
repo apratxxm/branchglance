@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import threading
 from pathlib import Path
 
@@ -23,6 +22,18 @@ def mark_send_start(value):
             _send_at_start = bool(value)
 
 
+MAX_BYTES = 64 * 1024
+
+
+def _switches(doc):
+    """The saved switches, or None for a document this version does not fully understand."""
+    if (not isinstance(doc, dict) or doc.get("schemaVersion") != 1 or
+            set(doc) - ({"schemaVersion"} | set(ENV)) or
+            any(type(doc[k]) is not bool for k in ENV if k in doc)):
+        return None
+    return {k: doc[k] for k in ENV if k in doc}
+
+
 def _read(root):
     path = root / "features.json"
     try:
@@ -30,7 +41,7 @@ def _read(root):
         path.lstat()
         with claude_statusline._guard_directories(root):
             info = claude_statusline._check_path(path, directory=False)
-            if info.st_size > 64 * 1024:
+            if info.st_size > MAX_BYTES:
                 return {}
             signature = (info.st_mtime_ns, info.st_size)
             cached = _cache.get(str(path))
@@ -38,11 +49,9 @@ def _read(root):
                 return dict(cached[1])
             with claude_statusline._open_checked(path) as stream:
                 doc = json.load(stream)
-        if (not isinstance(doc, dict) or doc.get("schemaVersion") != 1 or
-                set(doc) - ({"schemaVersion"} | set(ENV)) or
-                any(type(doc[k]) is not bool for k in ENV if k in doc)):
+        values = _switches(doc)
+        if values is None:
             return {}
-        values = {k: doc[k] for k in ENV if k in doc}
         _cache[str(path)] = (signature, values)
         return dict(values)
     except (OSError, ValueError, TypeError, RecursionError):
@@ -71,6 +80,37 @@ def enabled(name, **kwargs):
     return state(name, **kwargs)["effective"]
 
 
+def _write(path, payload):
+    """Replace ``path`` inside the directory guard, checking again that it is not a link just before the replace."""
+    def still_safe():
+        claude_statusline._check_path(path, allow_missing=True, directory=False)
+        return True
+    still_safe()
+    product.atomic_write_bytes(path, payload, before_replace=still_safe)
+
+
+def _read_for_save(path):
+    """Saved switches to merge into, unlike _read never mistaking a file it cannot use for an empty one.
+
+    Damaged JSON is copied to ``features.json.bad``, which keeps only the newest damaged copy.
+    """
+    if claude_statusline._check_path(path, allow_missing=True, directory=False) is None:
+        return {}
+    with claude_statusline._open_checked(path) as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    values = None
+    if len(raw) <= MAX_BYTES:
+        try:
+            doc = json.loads(raw)
+        except (ValueError, RecursionError):
+            _write(path.with_name(path.name + ".bad"), raw)
+            return {}
+        values = _switches(doc)
+    if values is None:
+        raise ValueError("The settings file is in a format this version doesn't know, so it could not be changed.")
+    return values
+
+
 def save(name, value, *, root=None, environ=None):
     if name not in ENV or type(value) is not bool:
         raise ValueError("invalid feature")
@@ -78,20 +118,10 @@ def save(name, value, *, root=None, environ=None):
     with _lock:
         if state(name, root=root, environ=environ)["env_locked"]:
             raise ValueError("feature is set by environment")
-        values = _read(root)
-        values[name] = value
-        temp = None
         with claude_statusline._guard_directories(root, create=True):
             path = root / "features.json"
-            claude_statusline._check_path(path, allow_missing=True, directory=False)
-            try:
-                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as stream:
-                    temp = stream.name
-                    json.dump({"schemaVersion": 1, **values}, stream)
-                os.replace(temp, path)
-                temp = None
-                _cache.pop(str(path), None)
-            finally:
-                if temp:
-                    os.unlink(temp)
+            values = _read_for_save(path)
+            values[name] = value
+            _write(path, json.dumps({"schemaVersion": 1, **values}).encode("utf-8"))
+            _cache.pop(str(path), None)
         return state(name, root=root, environ=environ)

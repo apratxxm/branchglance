@@ -240,8 +240,8 @@ window.addEventListener?.('dashboard-size',()=>{});
 window.tokenTrackerOpenDashboard=tab=>openDashboard(tab);
 window.tokenTrackerRecenter=()=>recenterWidget();
 window.tokenTrackerSetWidgetLock=value=>applyWidgetLock(value);
-// The compact widget never grows past this height (CSS px).
-const COMPACT_MAX_NOTCH_HEIGHT=420;
+// Tallest the compact widget can be (CSS px) while its monitor is still unknown.
+const COMPACT_FALLBACK_MAX_HEIGHT=420;
 // Height of everything around the tree list: the window is sized to this plus the list's content.
 function notchChromeHeight() {
   const visibleHeight=selector=>{const node=$(selector);if(!node||node.hidden||node.getAttribute?.('aria-hidden')==='true')return 0;const rects=node.getClientRects?.();if(rects&&rects.length===0)return 0;return node.offsetHeight||0;};
@@ -249,12 +249,10 @@ function notchChromeHeight() {
     (state.searchOpen?visibleHeight('#chats-head'):0);
   return fixed+16;
 }
-// Tallest the compact widget can become on the current monitor, in CSS px.
+// Tallest the compact widget can become, in CSS px: the usable height of its monitor, the limit the Windows app also applies. The macOS app stops at 420.
 function runwayMaxNotchHeight() {
-  let max=COMPACT_MAX_NOTCH_HEIGHT;
-  const monitor=monitorState.current,scale=Number(monitor?.scale),height=Number(monitor?.workArea?.height)/scale;
-  if(Number.isFinite(height)&&height>0)max=Math.min(max,height);
-  return max;
+  const monitor=monitorState.current,height=Number(monitor?.workArea?.height)/Number(monitor?.scale);
+  return Number.isFinite(height)&&height>0?height:COMPACT_FALLBACK_MAX_HEIGHT;
 }
 function notchHeight() {
   if(notch.mode==='dashboard')return dashboardState.height;
@@ -802,10 +800,18 @@ function runwayCounts(forest) {
   // The active badge counts subagents only: roots are already counted by the chat-group badge.
   return {roots:roots.filter(chat=>[chat,...chat.descendants].some(active)).length,total:[...unique.values()].filter(chat=>!rootKeys.has(chat.key)&&active(chat)).length,waiting:runwayCurrentEvidenceFresh()?[...unique.values()].filter(runwayWaiting).length:0};
 }
-// The yellow waiting count opens the widget on the first waiting chat and shows its question.
+// Each click on the yellow waiting count goes to the next waiting chat and wraps around.
+// The place is kept among all rows, so a chat that stopped waiting since the last click only gets skipped.
+// Like the count, it leaves out hidden chats, unless only hidden ones are waiting.
+function nextWaitingChat() {
+  const entries=(state.forest?.roots||[]).flatMap(root=>[root,...(root.descendants||[])].map(chat=>({chat,hidden:state.hiddenChats.has(root.key)})));
+  const after=entries.slice(entries.findIndex(entry=>entry.chat.key===state.waitingJumpKey)+1),waiting=entry=>runwayWaiting(entry.chat),visible=entry=>!entry.hidden&&waiting(entry);
+  return (after.find(visible)||entries.find(visible)||after.find(waiting)||entries.find(waiting))?.chat||null;
+}
 function jumpToWaiting() {
-  const roots=state.forest?.roots||[];
-  const target=roots.flatMap(root=>[root,...(root.descendants||[])]).find(chat=>runwayWaiting(chat));if(!target)return;
+  const target=nextWaitingChat();if(!target)return;
+  state.waitingJumpKey=target.key;
+  const roots=state.forest.roots;
   const root=roots.find(item=>item===target||(item.descendants||[]).includes(target));
   if(root)state.hiddenChats.delete(root.key);state.hiddenChats.delete(target.key);
   notch.manual=true;setNotch(true);
@@ -823,7 +829,7 @@ function renderRunwayCounts(counts) {
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
   const chatsWord=counts.roots===1?'chat':'chats';
   const label=stale?'Live job status unavailable':counts.roots+' active chat'+(counts.roots===1?'':'s')+', '+counts.total+' active subagent'+(counts.total===1?'':'s')+', '+counts.waiting+' waiting';
-  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the first':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
+  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
   const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2 2h8v6H5l-3 2Z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3 1v8h6M3 4h6M9 2v4M9 7v4',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M6 2v5M6 9h.01','waiting',Boolean(counts.waiting));
   for(const node of nodes){
     if(node._runwayCountHTML!==html){node.innerHTML=html;node._runwayCountHTML=html;}
@@ -1321,10 +1327,14 @@ function syncBreath(el) {
 }
 
 /* ---------- reset block ---------- */
+function greetingsOff(w, name) {
+  if(name==="Codex")return w.automationMode==="off"||w.phase==="off";
+  return policyForSources(state.snapshot)?.providers.find(row=>row.name===name)?.send===false;
+}
 function watcherTone(watcher, name) {
   const w=watcher?.providers?.[name];
   if(!watcher||!w)return {tone:"mute",tip:""};
-  if(name==="Codex"&&(w.automationMode==="off"||w.phase==="off")){
+  if(greetingsOff(w,name)){
     const error=w.lastPollError||watcher.persistenceError;
     const detail=w.lastPollError?"Quota check error: "+w.lastPollError:watcher.persistenceError?"State could not be saved: "+watcher.persistenceError:"";
     return error?{tone:"err",tip:"Auto-greet off · "+String(detail)}:{tone:"mute",tip:"Auto-greet off"};
@@ -1332,14 +1342,25 @@ function watcherTone(watcher, name) {
   if(!watcher.enabled||!watcher.running)return {tone:"mute",tip:"Auto-greet off"};
   const next=safeNumber(w.nextGreetingAt),last=stamp(w.lastTriggerAt),verified=w.verificationEvidence==="usage_and_deadline"&&last&&stamp(w.lastVerifiedAt)>=last;
   const tip=["Auto-greet",next?clock(next*1000):null,last?"last "+clock(last)+(verified?" ✓":""):null].filter(Boolean).join(" · ");
-  if(w.needsLogin||w.phase==="needs_login"||w.lastPollError||w.failedAttempts>0)return {tone:"err",tip};
+  // A failure names its reason, so the red dot explains itself on hover.
+  const signIn=w.needsLogin||w.phase==="needs_login";
+  // A used-up week is expected, not a fault.
+  if(!signIn&&!w.lastPollError&&/weekly limit exhausted/i.test(w.lastError||""))return {tone:"mute",tip:"Waiting for the weekly reset · "+tip};
+  if(signIn||w.lastPollError||w.failedAttempts>0){
+    const why=signIn?"Sign-in needed":w.lastPollError?"Quota check failed":"Greeting failed";
+    const detail=String(w.lastPollError||w.lastError||"").slice(0,160);
+    return {tone:"err",tip:why+(detail?": "+detail:"")+" · "+tip};
+  }
   if(w.lastError){
     if(w.unverifiedAttempts>0&&/no new reset deadline was observed/i.test(w.lastError))return {tone:"attn",tip:tip+" · greeting sent, reset unconfirmed"};
-    return {tone:"err",tip};
+    if(/uncertain$/i.test(w.lastError))return {tone:"attn",tip:tip+" · greeting sent, delivery unconfirmed"};
+    return {tone:"err",tip:"Greeting failed: "+String(w.lastError).slice(0,160)+" · "+tip};
   }
   if(["greeting_verifying","reset_observed_sending"].includes(w.phase))return {tone:"attn",tip};
   return {tone:"live",tip};
 }
+// An old Claude reading says what refreshes it.
+const CLAUDE_STALE_HINT=" · Refreshes when Claude Code or live usage next reports";
 function resetView(provider, key) {
   // A measured weekly cap blocks the 5-hour band: no 5-hour reading is offered to routing, and the countdown is the weekly reset.
   if(key==="fiveHour"){
@@ -1367,7 +1388,7 @@ function resetView(provider, key) {
     tone:shownUsed==null||lastKnown?"":shownUsed>80?"err":shownUsed>50?"attn":"",day:!hasReset?"":parts.day,time:!hasReset?"":parts.time,countdown:hasReset?runwayCountdown:"",due:parts.due,
     // Keep the last-known age beside each independently rendered quota value.
     stale:"",
-    tip:(provider.name==="Claude"&&provider.identityVerified!==true?"Account unverified · ":provider.name==="Claude"&&provider.identityLabel?provider.identityLabel+" · ":"")+(lastKnown?"Last reported by "+provider.name+" "+lastKnownAge:sampled&&measured?"Quota sample at "+clock(sampled):"")};
+    tip:(provider.name==="Claude"&&provider.identityVerified!==true?"Account unverified · ":provider.name==="Claude"&&provider.identityLabel?provider.identityLabel+" · ":"")+(lastKnown?"Last reported by "+provider.name+" "+lastKnownAge+(provider.name==="Claude"?CLAUDE_STALE_HINT:""):sampled&&measured?"Quota sample at "+clock(sampled):"")};
 }
 function clearRunwayArrival(el) {
   if(!el)return;
@@ -1429,7 +1450,7 @@ function renderResets(providers) {
     const markup=key=>providers.map((p,i)=>{
       const id="r"+i+"-"+key,providerClass=p.name==="Claude"?"provider-claude":"provider-codex";
       return '<div id="'+id+'-row" class="rr rr-'+key+' '+providerClass+'"><div class="rr-head"><span class="rr-label">'+(key==="fiveHour"?"5-hour":"Weekly")+'</span><span class="rr-provider" id="'+id+'-name">'+esc(p.name)+'</span>'+
-        (key==="fiveHour"&&p.name==="Codex"?'<button class="greet t-mute" id="'+id+'-greet" data-action="watcher" data-provider="'+esc(p.name)+'" aria-label="Auto-greet status"><i></i></button>':'')+
+        (key==="fiveHour"?'<button class="greet t-mute" id="'+id+'-greet" data-action="watcher" data-provider="'+esc(p.name)+'" aria-label="'+esc(p.name)+' auto-greet status"><i></i></button>':'')+
         '<span class="rr-stale" id="'+id+'-stale"></span>'+(key==="weekly"?'<span class="rr-banked" id="'+id+'-banked" hidden></span>':'')+'<span class="rr-left" id="'+id+'-left"><span class="rr-value"><b>\uFFFD</b><i>used</i></span></span></div>'+
         '<div class="rr-moment"><span class="rr-day" id="'+id+'-day"></span><span class="rr-time" id="'+id+'-time">\uFFFD:\uFFFD</span><span class="rr-cd" id="'+id+'-cd"></span></div>'+
         '<div class="meter" role="progressbar" aria-label="'+(key==="fiveHour"?"5-hour":"weekly")+' limit used" aria-valuemin="0" aria-valuemax="100" id="'+id+'-meter"><i id="'+id+'-bar"></i></div></div>';
@@ -1439,14 +1460,14 @@ function renderResets(providers) {
   providers.forEach((p,i)=>["fiveHour","weekly"].forEach(key=>{
     const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row");put(row,"title",view.tip);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
-    const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?'No live reading for '+String(p.name||'provider'):'';
-    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.':''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i></span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left.innerHTML!==labelled)left.innerHTML=labelled;put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
+    const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:''):'';
+    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i></span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left.innerHTML!==labelled)left.innerHTML=labelled;put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
     put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);
     const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;put(cd,"title",countdownText?(view.lastKnown?'Resets in '+countdownText:'Resets '+view.day+' '+view.time):'');attr(cd,'aria-hidden',String(!visibleCountdown));}
     const meter=$(id+"-meter");if(meter){put(meter,"className","meter"+(view.lastKnown?" last-known":""));if(view.blocked){meter.removeAttribute?.('aria-valuenow');attr(meter,'aria-valuetext',view.tip);meter.removeAttribute?.('aria-hidden');}else if(!view.hasValue){meter.removeAttribute?.('aria-valuenow');meter.removeAttribute?.('aria-valuetext');meter.setAttribute?.('aria-hidden','true');}else{attr(meter,"aria-valuenow",String(Math.round(view.usedPercent)));attr(meter,'aria-valuetext',(view.lastKnown?"Last known: ":"")+Math.round(view.usedPercent)+"% used");meter.removeAttribute?.('aria-hidden');}}
     const bar=$(id+"-bar");if(bar){const width=view.blocked?"100%":(view.usedPercent??0)+"%";if(bar.style.width!==width)bar.style.width=width;put(bar,"className",view.blocked?"is-blocked":view.lastKnown?"last-known":view.tone?"t-"+view.tone:"");}
-    if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;dot.title=w.tip;}}
+    if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;dot.title=w.tip;attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
     else{const banked=$(id+"-banked"),view=bankedResetView(p.bankedResets);if(banked){if(banked.textContent!==view.text)banked.textContent=view.text;put(banked,"title",view.tip);attr(banked,"aria-label",view.tip);banked.hidden=!view.text;}}
   }));
   renderGreeterStatus(providers);
@@ -2077,7 +2098,7 @@ async function loadIdentityPolicyWarnings(anchor) {
 function watcherPopoverHTML(name) {
   const watcher=state.watcher,w=watcher?.providers?.[name];
   if(!watcher||!w)return policyWarningHTML()+'<button class="ghost" data-action="reset-settings">Reset action settings</button>';
-  const automationOff=name==="Codex"&&(w.automationMode==="off"||w.phase==="off"),next=automationOff?null:safeNumber(w.nextGreetingAt),last=stamp(w.lastTriggerAt),verified=w.verificationEvidence==="usage_and_deadline"&&last&&stamp(w.lastVerifiedAt)>=last;
+  const automationOff=greetingsOff(w,name),next=automationOff?null:safeNumber(w.nextGreetingAt),last=stamp(w.lastTriggerAt),verified=w.verificationEvidence==="usage_and_deadline"&&last&&stamp(w.lastVerifiedAt)>=last;
   const phase=automationOff?"off":!watcher.enabled?"off":!watcher.running?"stopped":esc(PHASES[w.phase]||w.phase);
   const err=automationOff?(watcher.persistenceError||w.lastPollError):(watcher.persistenceError||w.lastPollError||w.lastError);
   const rows=[];if(phase)rows.push(['phase',phase]);if(next)rows.push(['next',dayWord(next*1000)+' '+clock(next*1000)]);if(last)rows.push(['last',clock(last)+(verified?' <span class="t-live">✓</span>':'')]);const fails=safeNumber(w.failedAttempts);if(fails!=null)rows.push(['fails',String(fails)]);

@@ -1324,6 +1324,7 @@ class LimitResetService:
             if not auth.get("ok"):
                 with self._lock:
                     self._record_failure(name, state, auth, now)
+                    state["authCheckFailed"] = True
                     self._save_state()
                 return
             org = auth["orgId"]
@@ -1347,6 +1348,9 @@ class LimitResetService:
                 state["needsLogin"] = False
                 if state.get("lastFailureKind") == "not_subscription":
                     state["lastFailureKind"] = None
+                if state.pop("authCheckFailed", False):
+                    # A passing check ends a failed check; a failed send stays on record.
+                    state.update({"failedAttempts": 0, "lastError": None, "lastErrorDetail": None, "lastFailureKind": None})
                 deadline = _epoch_seconds(evidence.reset_at)
                 old = _epoch_seconds(state.get("claudeDeadline"))
                 if old is not None and math.isfinite(old):
@@ -1406,6 +1410,7 @@ class LimitResetService:
                     self._claude_auth_cache = None
                     failure = fresh_auth if not fresh_auth.get("ok") else {"error": "Claude Code subscription sign-in changed"}
                     self._record_failure(name, state, failure, now)
+                    state["authCheckFailed"] = True
                     self._save_state()
                     return
                 previous_bootstrap = state.get("lastBootstrapAt")
@@ -1465,7 +1470,8 @@ class LimitResetService:
                         new_deadline = _epoch_seconds((limits.get("five_hour") or {}).get("resets_at"))
                         outcome = result.get("outcome") or ("completed" if result.get("ok") else "uncertain")
                         if outcome == "completed":
-                            state.update({"lastTriggerAt": self._now_iso(), "lastError": None, "retryAfter": 0})
+                            state.update({"lastTriggerAt": self._now_iso(), "lastError": None, "retryAfter": 0,
+                                          "needsLogin": False, "failedAttempts": 0, "lastFailureKind": None, "lastErrorDetail": None})
                             self._record(name, "greeting_sent", cycleKey=cycle)
                         else:
                             category = "cli_error" if outcome == "failed" else "delivery_unknown"
@@ -1473,6 +1479,8 @@ class LimitResetService:
                             self._record(name, "greeting_failed" if outcome == "failed" else "greeting_uncertain", cycleKey=cycle, failureKind=category)
                         if new_deadline and new_deadline > self._clock() and (deadline is None or new_deadline > deadline):
                             state.update({"claudeDeadline": new_deadline, "nextGreetingAt": new_deadline})
+                            if outcome == "uncertain" and str(state.get("lastError") or "").endswith("uncertain"):
+                                state["lastError"] = None  # the new window settles it
                             self._record(name, "greeting_verified", nextGreetingAt=new_deadline)
                         else:
                             self._record(name, "greeting_unverified", cycleKey=cycle)
@@ -1814,6 +1822,7 @@ class LimitResetService:
             error = raw
             delay = RETRY_SECONDS
         repeated = state.get("lastFailureKind") == kind and state.get("lastError") == error
+        state.pop("authCheckFailed", None)
         state.update({
             "lastError": error, "lastErrorDetail": raw, "lastFailureKind": kind,
             "needsLogin": kind == "auth", "failedAttempts": int(state.get("failedAttempts") or 0) + 1,

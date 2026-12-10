@@ -134,6 +134,68 @@ def test_not_subscription_consumes_and_pauses(setup):
     assert not state["needsLogin"]
 
 
+@pytest.mark.parametrize("kind", ["check", "not_subscription"])
+def test_sign_in_recovery_clears_failure_before_next_greeting(setup, monkeypatch, kind):
+    clock, sent, evidence, service = setup
+    watcher = service()
+    auth = {"ok": False, "error": "subscription sign-in required"}
+    monkeypatch.setattr(lr, "_claude_auth_status", lambda cwd: auth)
+    if kind == "check":
+        poll(watcher)
+        assert watcher._provider_state("Claude")["failedAttempts"] == 1
+    else:
+        watcher._provider_state("Claude").update({"needsLogin": True, "lastFailureKind": "not_subscription", "lastError": "sign in"})
+    auth = {"ok": True, "orgId": "org-a"}
+    clock.now += 8000
+    clock.mono += 8000
+    evidence["deadline"] = clock.now + 9000
+    poll(watcher)
+    state = watcher._provider_state("Claude")
+    assert not sent
+    assert state["failedAttempts"] == 0 and state["needsLogin"] is False
+    assert state["lastFailureKind"] is None and state["lastErrorDetail"] is None
+    # The check cannot prove that a rejected send is fixed, so that error stays.
+    assert state["lastError"] == (None if kind == "check" else "sign in")
+
+
+def test_send_failure_outlives_a_passing_sign_in_check(setup):
+    clock, sent, evidence, service = setup
+    watcher = service()
+    watcher.senders["Claude"] = lambda cwd: {"ok": False, "preSendFailure": True, "error": "spawn failed"}
+    clock.now += 200
+    poll(watcher)
+    clock.now += 4000
+    clock.mono += 4000
+    evidence["deadline"] = clock.now + 9000
+    poll(watcher)
+    state = watcher._provider_state("Claude")
+    assert state["failedAttempts"] == 1 and state["lastError"] == "spawn failed"
+
+
+@pytest.mark.parametrize("resets_at,error", [(NOW + 1000, None), (None, "Claude greeting delivery is uncertain")])
+def test_new_window_settles_uncertain_delivery(setup, resets_at, error):
+    clock, sent, evidence, service = setup
+    watcher = service()
+    clock.now += 200
+    limits = {"five_hour": {"used_percentage": 2, "resets_at": resets_at, "receivedAt": clock.now}} if resets_at else {}
+    watcher.senders["Claude"] = lambda cwd: {"ok": False, "outcome": "uncertain", "orgId": "org-a", "limits": limits}
+    poll(watcher)
+    assert watcher._provider_state("Claude")["lastError"] == error
+
+
+def test_success_clears_earlier_failure(setup):
+    clock, sent, evidence, service = setup
+    watcher = service()
+    watcher._provider_state("Claude").update({"needsLogin": True, "failedAttempts": 3, "lastFailureKind": "not_subscription",
+                                              "lastError": "sign in", "lastErrorDetail": "detail", "retryAfter": 0})
+    clock.now += 200
+    poll(watcher)
+    state = watcher._provider_state("Claude")
+    assert sent and state["lastTriggerAt"]
+    assert state["needsLogin"] is False and state["failedAttempts"] == 0
+    assert state["lastFailureKind"] is None and state["lastError"] is None and state["lastErrorDetail"] is None
+
+
 def test_greeting_limits_verify_and_persist(setup):
     clock, sent, evidence, service = setup
     clock.now += 200

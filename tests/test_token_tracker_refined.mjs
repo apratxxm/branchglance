@@ -171,6 +171,19 @@ assert.equal(T.notch.mode, "inspect"); assert.equal(T.notchHeight(), 420, "inspe
 assert.deepEqual(bridgeCalls.map(args => args[3]), ["controls", "inspect"]);
 assert.ok(bridgeCalls.every(args => args.length === 4), "compact native bridge receives its fourth mode argument");
 assert.deepEqual(bridgeCalls.map(args => args[1]), [110, 420]);
+// Once the monitor is known, the list grows to its usable height, and shrinks again with fewer rows.
+{
+  const list = node("#chat-list"), onMonitor = (height, scale) => assert.equal(T.applyMonitorResult([{ id: "fit", scale, workArea: { x: 0, y: 0, width: 1920, height }, selected: true }], 0), true);
+  onMonitor(1040, 1);
+  const tall = T.notchHeight();
+  assert.ok(tall > 900 && tall < 960, `900px of rows and the bands fit: ${tall}`);
+  list.scrollHeight = 3000; assert.equal(T.notchHeight(), 1040, "a longer list scrolls at the monitor's usable height");
+  onMonitor(1040, 1.25); assert.equal(T.notchHeight(), 832, "the usable height is in page pixels");
+  list.scrollHeight = 900; onMonitor(600, 1.5); assert.equal(T.notchHeight(), 400, "a small monitor keeps the list shorter");
+  list.scrollHeight = 250; assert.equal(T.notchHeight(), tall - 650, "fewer rows shrink it back");
+  Object.assign(T.getMonitorState(), { current: null }); list.scrollHeight = 900;
+  assert.equal(T.notchHeight(), 420);
+}
 
 const deferredBridge = [];
 context.window.pywebview.api.set_notch = (...args) => new Promise((resolve, reject) => deferredBridge.push({ args, resolve, reject }));

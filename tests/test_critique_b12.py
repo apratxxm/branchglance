@@ -249,3 +249,13 @@ def test_account_switch_leaves_unbound_statusline_non_authoritative(tmp_path, mo
     assert sample.five_hour_percent is None and sample.identity_generation is None
     watcher = limit_reset.LimitResetService(sources={}, senders={}, state_path=tmp_path / "state.json")
     assert watcher._claude_account_sample("org", now).reset_at is None
+
+
+def test_live_usage_defaults_off_without_store_or_env(tmp_path, monkeypatch):
+    monkeypatch.setattr(product, "state_root", lambda: tmp_path)
+    monkeypatch.delenv("TOKEN_TRACKER_CLAUDE_LIVE_USAGE", raising=False)
+    monkeypatch.setattr(claude_usage_api, "policy_for", lambda _: type("P", (), {"allows": lambda *_: True})())
+    assert not (tmp_path / "features.json").exists()
+    state = features.state("live_usage", root=tmp_path, environ={})
+    assert state["persisted"] is None and state["effective"] is False
+    assert not claude_usage_api.live_usage_allowed()

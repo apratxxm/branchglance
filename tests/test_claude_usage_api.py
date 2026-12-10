@@ -73,6 +73,22 @@ def test_profile_mismatch(setup_api, field):
     assert cache.read(state["identity"]) == {}
 
 
+@pytest.mark.parametrize("field", ["account", "organization"])
+def test_profile_mismatch_stops_before_usage(setup_api, field):
+    state, cache, _, _, _, usage = setup_api
+    calls = []
+    body = {"account": {"uuid": "account"}, "organization": {"uuid": "org"}}
+    body[field]["uuid"] = "other"
+    def request(path, token):
+        calls.append(path)
+        return 200, {}, body if path.endswith("profile") else usage
+    cache.request = request
+    cache.poll()
+    assert calls == ["/api/oauth/profile"]
+    assert cache.read(state["identity"]) == {}
+    assert cache._sample == {}
+
+
 @pytest.mark.parametrize("change", ["generation", "changed_at"])
 def test_identity_changes_mid_request(setup_api, change):
     state, cache, _, _, _, usage = setup_api

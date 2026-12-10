@@ -109,7 +109,7 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.
 - Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, with their expiry in the tooltip, and drop off when they expire.
 - When the weekly limit is used up, the 5-hour band reads **blocked** and counts down to the weekly reset.
-- The dot next to the Codex 5-hour label shows reset action status. Click it for details.
+- A red dot beside a 5-hour value means that provider's last greeting or quota check failed. Hover to see why, or click it for details.
 
 ## Insights
 

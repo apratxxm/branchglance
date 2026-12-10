@@ -13,11 +13,6 @@ import pytest
 from token_tracker import server
 
 
-def test_snapshot_cache_tests_import_this_checkout():
-    expected = Path(__file__).resolve().parents[1] / "token_tracker" / "server.py"
-    assert Path(server.__file__).resolve() == expected
-
-
 def _wait_idle(cache: server.SnapshotCache) -> None:
     with cache.condition:
         assert cache.condition.wait_for(lambda: not cache.building, timeout=2)

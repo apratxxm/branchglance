@@ -61,6 +61,7 @@ body.runway-refined:not(.phone) .rr-head{display:contents;}
 body.runway-refined:not(.phone) .rr-label{grid-column:1;grid-row:1;align-self:center;justify-self:start;padding-left:0;color:var(--ink);font-size:14px;line-height:20px;font-weight:500;letter-spacing:0;white-space:nowrap;}
 body.runway-refined:not(.phone) .greet{position:absolute;left:18px;top:50%;transform:translateY(-50%);width:64px;height:28px;display:grid;place-items:center;border:0;background:none;padding:0;}
 body.runway-refined:not(.phone) .greet i{display:none;}
+body.runway-refined:not(.phone) .greet.t-err i{display:block;}
 body.runway-refined:not(.phone) .rr:has(.greet:hover) .rr-label{text-decoration:underline;text-underline-offset:3px;}
 body.runway-refined:not(.phone) .rr-stale{display:none;}
 body.runway-refined:not(.phone) .rr-banked{position:absolute;right:18px;top:3px;font-size:10px;line-height:12px;}
@@ -507,7 +508,8 @@ body.runway-refined.runway-compact:not(.phone) .rr.provider-claude .meter i{back
 body.runway-refined.runway-compact:not(.phone) .rr .meter.last-known i{background:var(--muted);}
 body.runway-refined.runway-compact:not(.phone) .rr .greet{left:0;top:1px;width:14px;height:18px;opacity:0;}
 body.runway-refined.runway-compact:not(.phone) .rr .greet:focus-visible,
-body.runway-refined.runway-compact:not(.phone) .rr:hover .greet{opacity:1;}
+body.runway-refined.runway-compact:not(.phone) .rr:hover .greet,
+body.runway-refined.runway-compact:not(.phone) .rr .greet.t-err{opacity:1;}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-codex:has(.greet){padding-left:17px;}
 body.runway-refined.runway-compact:not(.phone) .weekly-resets .rr .greet{display:none;}
 body.runway-refined.runway-compact:not(.phone) #runway-greeter-status{display:none;}
@@ -568,6 +570,8 @@ body.runway-refined.runway-compact:not(.phone) .rr .rr-head:has(.rr-left.is-unav
 body.runway-refined.runway-compact:not(.phone) .rr-cd.last-known:empty::before{content:"";}
 body.runway-refined.runway-compact:not(.phone) .rr .meter{grid-column:1/-1;grid-row:2;height:4px;border-radius:4px;}
 body.runway-refined.runway-compact:not(.phone) .rr .greet{left:-13px;top:1px;}
+body.runway-refined.runway-compact:not(.phone) .rr .greet.t-err{left:-9px;top:0;width:8px;height:20px;transform:none;}
+body.runway-refined.runway-compact:not(.phone) .rr+.rr .greet.t-err{left:1px;}
 
 /* ---- Toolbar: lock, pin and Refresh left, window actions right; Insights, Settings and Recenter in the dock ---- */
 body.runway-refined.runway-compact:not(.phone) .compact-toolbar .updated-marker{flex:none;margin:0 6px;color:#d8b980;font:500 11px/16px var(--sans);white-space:nowrap;}
