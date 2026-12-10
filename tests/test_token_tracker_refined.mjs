@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 
 const app = fs.readFileSync(new URL("../token_tracker/static/app.js", import.meta.url), "utf8");
 const page = fs.readFileSync(new URL("../token_tracker/static/runway.html", import.meta.url), "utf8");
-const css = fs.readFileSync(new URL("../token_tracker/static/runway_refined.css", import.meta.url), "utf8");
+const css = readCss(new URL("../token_tracker/static/runway_refined.css", import.meta.url));
 assert.match(css,/\.compact-toolbar>\.toolbar-group\+\.toolbar-group\{margin-left:8px;\}/,"toolbar groups keep the approved 8px gap");
 assert.match(css,/\.rr-left\.is-unavailable\{color:var\(--muted\);\}/,"missing quota values use muted ink");
 assert.match(css,/\.rr-left\.is-unavailable:not\(\.t-attn\):not\(\.t-err\):not\(\.last-known\) b\{color:var\(--muted\);\}/,"an unavailable dash never inherits healthy green");

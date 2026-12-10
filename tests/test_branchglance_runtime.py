@@ -11,6 +11,7 @@ import uuid
 
 import pytest
 
+from css_text import read_css
 from token_tracker import limit_reset, product, provider_policy, widget
 from token_tracker.provider_policy import (
     ProviderPolicyError,
@@ -1080,7 +1081,7 @@ def test_unified_tree_static_assets_have_no_source_switch_and_share_provider_tra
     static = Path(widget.__file__).parent / "static"
     page = (static / "runway.html").read_text(encoding="utf-8")
     app = (static / "app.js").read_text(encoding="utf-8")
-    refined = (static / "runway_refined.css").read_text(encoding="utf-8")
+    refined = read_css(static / "runway_refined.css")
     assert 'id="source-switch"' not in page
     assert 'data-action="source"' not in page
     assert 'data-notch-mode="controls"' in page
@@ -1094,7 +1095,7 @@ def test_unified_tree_static_assets_have_no_source_switch_and_share_provider_tra
     assert '.runway-refined-title .runway-agent-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' in refined
     assert '.rr.provider-codex .rr-cd' in refined and '.rr.provider-claude .rr-cd' in refined
     assert '--claude-accent:var(--claude)' in refined
-    assert '--claude:#e8813f' in (static / "runway.css").read_text(encoding="utf-8")
+    assert '--claude:#e8813f' in read_css(static / "runway.css")
     assert "--tree-claude-surface:#19130f" in refined
     assert "ellipse 90px 18px at 80px 50%,color-mix(in srgb,var(--claude-accent) 12%,transparent),transparent 100%" in refined
     assert "ellipse 90px 18px at 80px 50%,color-mix(in srgb,var(--claude-accent) 9%,transparent),transparent 100%" in refined
@@ -1116,7 +1117,7 @@ def test_dashboard_assets_expose_insights_controls_without_settings_token_access
     static = Path(widget.__file__).parent / "static"
     page = (static / "runway.html").read_text(encoding="utf-8")
     dashboard = (static / "dashboard.js").read_text(encoding="utf-8")
-    styles = (static / "dashboard.css").read_text(encoding="utf-8")
+    styles = read_css(static / "dashboard.css")
     # "All" duplicated 30d and was removed; a stored "all" migrates to 30d in dashboard.js.
     assert 'data-dashboard-range="24h"' in page and 'data-dashboard-range="30d"' in page
     assert 'data-dashboard-range="all"' not in page

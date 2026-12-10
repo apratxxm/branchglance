@@ -645,3 +645,9 @@ body.runway-refined.runway-compact.one-limit:not(.phone) #resets[data-provider-c
 body.runway-refined.runway-compact.one-limit:not(.phone) .weekly-resets[data-provider-count="1"]{column-gap:5px;}
 body.runway-refined.runway-compact.one-limit:not(.phone) .rr{column-gap:4px;}
 }
+
+/* With three counters showing, the small widget closes up its toolbar so the close button stays inside. */
+@media (max-width:460px){
+body.runway-refined.runway-compact:not(.phone) .compact-toolbar:has(.runway-count:not(.is-empty)~.runway-count:not(.is-empty)~.runway-count:not(.is-empty))>.toolbar-group+.toolbar-group{margin-left:2px;}
+body.runway-refined.runway-compact:not(.phone) .compact-toolbar:has(.runway-count:not(.is-empty)~.runway-count:not(.is-empty)~.runway-count:not(.is-empty)) .runway-count{padding:0 1px;}
+}

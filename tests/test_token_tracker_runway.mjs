@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 // Visible text of rendered markup (test helper; drops everything between < and >).
 const visibleText=(html)=>{let out="",depth=0;for(const ch of String(html)){if(ch==="<")depth+=1;else if(ch===">"&&depth)depth-=1;else if(!depth)out+=ch;}return out;};
 
 const app=fs.readFileSync(new URL("../token_tracker/static/app.js",import.meta.url),"utf8");
 const page=fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8");
-const css=fs.readFileSync(new URL("../token_tracker/static/runway.css",import.meta.url),"utf8");
-const refinedCss=fs.readFileSync(new URL("../token_tracker/static/runway_refined.css",import.meta.url),"utf8");
-const dashboardCss=fs.readFileSync(new URL("../token_tracker/static/dashboard.css",import.meta.url),"utf8");
-const resetCss=fs.readFileSync(new URL("../token_tracker/static/reset_actions.css",import.meta.url),"utf8");
+const css=readCss(new URL("../token_tracker/static/runway.css",import.meta.url));
+const refinedCss=readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url));
+const dashboardCss=readCss(new URL("../token_tracker/static/dashboard.css",import.meta.url));
+const resetCss=readCss(new URL("../token_tracker/static/reset_actions.css",import.meta.url));
 const dashboardScript=fs.readFileSync(new URL("../token_tracker/static/dashboard.js",import.meta.url),"utf8");
 const cssRule=selector=>[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([,name])=>name.replace(/\/\*[\s\S]*?\*\//g,'').trim()===selector)?.[2]||"";
 assert.match(page,/window\.__TOKEN_TRACKER_RUNWAY__=true/);
@@ -1330,7 +1331,7 @@ console.log("Token Tracker Runway telemetry contracts passed");
   assert.deepEqual(keys([live('lead'),live('kid','lead'),stopped('done','lead')]),['Claude:kid'],'stopped child under a running parent is hidden');
   assert.deepEqual(keys([live('lead'),stopped('mid','lead'),live('leaf','mid')]).sort(),['Claude:leaf','Claude:mid'],'a stopped middle agent stays while its descendant runs');
 }
-{const runwayCss=fs.readFileSync(new URL("../token_tracker/static/runway.css",import.meta.url),"utf8");assert.match(runwayCss,/(?:^|[\s}])\.sr-only\{position:absolute;width:1px;height:1px;[^}]*clip-path:inset\(50%\)/,"widget screen-reader text is visually hidden outside the dashboard too");}
+{const runwayCss=readCss(new URL("../token_tracker/static/runway.css",import.meta.url));assert.match(runwayCss,/(?:^|[\s}])\.sr-only\{position:absolute;width:1px;height:1px;[^}]*clip-path:inset\(50%\)/,"widget screen-reader text is visually hidden outside the dashboard too");}
 // ---------- widget logic: a capped week blocks the 5-hour band; a running root's yellow title opens its waiting subagent ----------
 {
   const cappedProvider={...provider,weekly:{percent:100,resetAt:fixedNow/1000+80000}};
@@ -1392,6 +1393,6 @@ console.log("Token Tracker Runway telemetry contracts passed");
   assert.doesNotMatch(node("#weekly-resets").innerHTML,/-greet"/,"the weekly band has none");
   assert.equal(node("#r1-fiveHour-greet").className,"greet t-err");assert.match(node("#r1-fiveHour-greet").title,/^Sign-in needed: <b>login<\/b>/);
   assert.equal(node("#r0-fiveHour-greet").className,"greet t-live","one provider's failure leaves the other alone");
-  assert.match(fs.readFileSync(new URL("../token_tracker/static/runway_refined.css",import.meta.url),"utf8"),/\.rr \.greet\.t-err\{opacity:1;\}/,"a failed greeting shows without hover");
+  assert.match(readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url)),/\.rr \.greet\.t-err\{opacity:1;\}/,"a failed greeting shows without hover");
   T.state.watcher=saved;node("#resets").dataset.shape="";T.renderResets([provider]);
 }

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 // Visible text of rendered markup (test helper; drops everything between < and >).
 const visibleText=(html)=>{let out="",depth=0;for(const ch of String(html)){if(ch==="<")depth+=1;else if(ch===">"&&depth)depth-=1;else if(!depth)out+=ch;}return out;};
 
 const root=new URL("../token_tracker/static/",import.meta.url);
 const source=fs.readFileSync(new URL("dashboard.js",root),"utf8");
-const css=fs.readFileSync(new URL("dashboard.css",root),"utf8");
+const css=readCss(new URL("dashboard.css",root));
 const values=new Map();
 let responseQueue=[];
 const localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};
