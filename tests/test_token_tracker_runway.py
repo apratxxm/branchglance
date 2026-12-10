@@ -384,6 +384,24 @@ def test_page_is_told_the_size_the_window_is_heading_for(native_notch):
     _drag_until(lambda: "window.tokenTrackerPageBox?.(560,500,0)" in calls)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows-only: reads the window's DPI")
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_page_fits_a_window_windows_is_stretching(native_notch, monkeypatch):
+    """Started at 100%, now on a 125% display: 700 screen pixels are 560 of the window's own."""
+    app, monitors, _rect, calls = native_notch
+    for monitor in monitors:
+        monitor["scale"] = 1.25
+    monkeypatch.setattr(app, "_native_window_handle", lambda: 1)
+    monkeypatch.setattr(widget.ctypes.windll.user32, "GetDpiForWindow", lambda _hwnd: 96, raising=False)
+    app._page_place = lambda: None
+    app._page_size = app._wanted_page_size()
+    assert app._page_size == (840, 864)
+    app._publish_page_box(700, 500, 0)
+    _drag_until(lambda: "window.tokenTrackerPageBox?.(560,400,0)" in calls)
+    monkeypatch.setattr(widget.ctypes.windll.user32, "GetDpiForWindow", lambda _hwnd: 120, raising=False)
+    assert app._wanted_page_size() == (1050, 1080), "a window at the display's own scaling is not converted"
+
+
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
 def test_animation_emits_settle_after_final_frame(native_notch, monkeypatch):
     app, _monitors, rect, calls = native_notch

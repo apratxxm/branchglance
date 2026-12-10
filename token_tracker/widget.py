@@ -3055,20 +3055,39 @@ class WidgetApp:
     def _wanted_page_size(self):
         monitor = self._selected_monitor()
         left, top, right, bottom = monitor["area"]
-        return min(round(PAGE_WIDTH * monitor["scale"]), right - left), bottom - top
+        unit = self._window_unit(monitor)
+        return (round(min(round(PAGE_WIDTH * monitor["scale"]), right - left) * unit),
+                round((bottom - top) * unit))
+
+    def _window_unit(self, monitor) -> float:
+        """Window pixels per screen pixel on this monitor.
+
+        The window keeps the scaling the app started with; where a display uses another, Windows
+        stretches it, so the window and its page count fewer (or more) pixels than the screen does.
+        """
+        hwnd = self._native_window_handle()
+        if hwnd is None:
+            return 1.0
+        try:
+            dpi = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(hwnd))
+            return dpi / 96 / monitor["scale"] if dpi else 1.0
+        except (AttributeError, OSError, ctypes.ArgumentError, TypeError, ZeroDivisionError):
+            return 1.0
 
     def _publish_page_box(self, width, height, seconds) -> None:
         """Tell the page which size the window is heading for. Only the host decides it."""
         if getattr(self, "_page_place", None) is None:
             return
+        unit = 1.0
         with suppress(Exception):
+            unit = self._window_unit(self._selected_monitor())
             wanted = self._wanted_page_size()
             if wanted != self._page_size:
                 self._page_size = wanted
                 from System import Action
                 self.window.native.BeginInvoke(Action(self._page_place))
         with self._page_box_lock:
-            self._page_box = (int(width), int(height), round(seconds * 1000))
+            self._page_box = (round(width * unit), round(height * unit), round(seconds * 1000))
             if self._page_box_thread is not None:
                 return
             self._page_box_thread = threading.Thread(target=self._send_page_box, name="widget-page-box", daemon=True)
@@ -3645,9 +3664,8 @@ class WidgetApp:
                 return
             left, top, width, height = rect
             user32 = ctypes.windll.user32
-            dpi = user32.GetDpiForWindow(ctypes.c_void_p(self._native_window_handle())) or 96
             room = _work_area(self._native_window_handle())[3] - top
-            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * dpi / 96), room))
+            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * self._selected_monitor()["scale"]), room))
             user32.SetWindowPos(ctypes.c_void_p(native.Handle.ToInt64()), None, left, top, width, height,
                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)
 

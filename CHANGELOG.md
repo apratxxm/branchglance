@@ -26,6 +26,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- On Windows, the widget is no longer cut off on a display whose scaling differs from the one it started on.
 - On Windows, the widget can be dragged by any free space in its toolbar again.
 - A settings or window file that cannot be read for a moment no longer loses its other saved values on the next save.
 - A failed Claude or Codex greeting shows a red dot beside that provider's 5-hour limit.
