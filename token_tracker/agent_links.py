@@ -1523,6 +1523,14 @@ def _run_identity(run: dict[str, Any]) -> tuple[int, int]:
 _RUN_FIELDS = ("runPid", "runCreated", "runVerified")
 _LINEAGE_FIELDS = ("parentId", "parentProvider", "parentLinkMethod", "linkSource",
                    "parentIncarnation", "childRunIdentity")
+def _saved_parent(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Copy a parent row for later; a saved copy is no proof its process still runs."""
+    saved = copy.deepcopy(row)
+    if saved is not None:
+        saved["silentSince"] = None
+    return saved
+
+
 _STOP_FIELDS = ("retainedRun", "stoppedAt", "runEndedAt", "executionTerminalAt")
 _ACTIVE_STATES = frozenset({"running", "waiting", "active", "working", "thinking", "compacting",
                             "needs input", "needs-input", "needs_input"})
@@ -2212,7 +2220,7 @@ def apply_exact_links(
                 if process_proof is None and prior and run_key not in _CODEX_PARENT_CONTRADICTIONS:
                     process_proof = prior.get("processProof")
                 _RUN_ROWS[run_key] = {"row": copy.deepcopy(row), "parent": row.get("parentId"), "parentProvider": row.get("parentProvider"), "stoppedAt": None,
-                                      "parentRow": copy.deepcopy(parent_row), "processProof": process_proof}
+                                      "parentRow": _saved_parent(parent_row), "processProof": process_proof}
                 seen_live_runs.add(run_key)
                 # Other live receipts are retained as separate rows, never merged into this one.
                 for older in receipt_runs:
@@ -2231,7 +2239,7 @@ def apply_exact_links(
                         old_row.pop("parentProvider", None)
                     old_parent = next((item for item in claude.get("chats") or [] if str(item.get("id")) == older_sid), None)
                     _RUN_ROWS[other_key] = {"row": old_row, "parent": older_sid,
-                                            "parentRow": copy.deepcopy(old_parent), "stoppedAt": None,
+                                            "parentRow": _saved_parent(old_parent), "stoppedAt": None,
                                             "processProof": older.get("_process_proof") or _codex_parent_proof(older)}
             else:
                 # The parent session is absent from the Claude list: keep this row's own

@@ -46,8 +46,10 @@ PUBLIC_FIELDS = frozenset({
     "activityUnavailable", "pendingQuestion", "pendingOptions", "pendingQuestionAt", "pendingQuestionId",
     "contextTokens", "contextWindow", "contextPercent", "contextObservedAt", "contextModel",
     "lastRequest", "tokens", "turns", "usageUpdatedAt", "parentId", "agentName", "updatedAt",
-    "recordSource", "lastValidAt", "resumable",
+    "recordSource", "lastValidAt", "resumable", "silentSince",
 })
+# A working chat with no events for longer than this has gone quiet for good.
+QUIET_MAX_SECONDS = 30 * 60
 
 
 def claude_home() -> Path:
@@ -501,6 +503,12 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
     # Internal only (popped before any response): the transcript, or the hook
     # event file when the transcript cannot be found, so live polling still tracks it.
     row["_path"] = str(path) if path else events_path
+    # Set only while the chat's process is proven alive; the widget decides when it counts as quiet.
+    observed = _epoch(row.get("executionObservedAt"))
+    row["silentSince"] = row["executionObservedAt"] if (
+        entry.get("alive") is True and row["executionSource"] == "hook"
+        and row["executionStatus"] in {"running", "compacting"} and not row["executionTerminalAt"]
+        and not row["telemetryUnavailable"] and observed is not None and 0 <= now - observed <= QUIET_MAX_SECONDS) else None
     return row
 
 
@@ -859,7 +867,8 @@ def live_row(row: dict[str, Any], indexed: dict[str, Any]) -> dict[str, Any]:
         base.update(id=identity, status="unavailable", statusSource="unavailable", telemetryUnavailable=True,
                     metricsUnavailable=False, executionStatus="unavailable", executionSource="unavailable",
                     executionObservedAt=None, executionSince=None, executionCompactionStartedAt=None,
-                    executionTerminalAt=None, executionActivity=None, activity=None, activityUnavailable=True)
+                    executionTerminalAt=None, executionActivity=None, activity=None, activityUnavailable=True,
+                    silentSince=None)
         return base
     base.update(public_row(match))
     return base
