@@ -988,3 +988,30 @@ def test_usage_aggregates_tolerate_checkpoints_without_epochs(tmp_path, monkeypa
     monkeypatch.setattr(claude_provider, "_usage_files", lambda base, since: [(0, "x", tmp_path / "s.jsonl")])
     result = claude_provider.usage_aggregates(root=tmp_path)
     assert "_insightsData" in result
+
+
+@pytest.mark.parametrize("age,alive,silent", [
+    (20, True, True), (1799, True, True), (1801, True, False), (400, False, False), (400, None, False)])
+def test_silent_since_needs_a_live_process(world, age, alive, silent):
+    world.transcript(SID, [user(NOW - 5000)])
+    world.hooks([ev(NOW - age - 1, "UserPromptSubmit"), ev(NOW - age, "PreToolUse", tool_name="Bash", tool_use_id="t1")])
+    row = world.rows(alive=alive)[SID]
+    assert row["silentSince"] == (claude_events.iso(NOW - age) if silent else None)
+
+
+def test_silent_since_is_null_once_the_run_ends(world):
+    world.transcript(SID, [user(NOW - 500), interrupted_user(NOW - 300)])
+    world.hooks([ev(NOW - 490, "UserPromptSubmit"), ev(NOW - 400, "PreToolUse", tool_name="Bash", tool_use_id="t1")])
+    assert world.rows()[SID]["silentSince"] is None
+
+
+def test_live_row_without_a_match_clears_silent_since(monkeypatch):
+    monkeypatch.setattr(claude_provider, "_cached_rows", lambda: [])
+    assert claude_provider.live_row({"key": "Claude:x", "silentSince": "x"}, {"id": "x"})["silentSince"] is None
+
+
+def test_saved_parent_row_is_never_quiet():
+    from token_tracker import agent_links
+    row = {"id": "x", "silentSince": "2026-10-06T12:00:00Z"}
+    assert agent_links._saved_parent(row)["silentSince"] is None and row["silentSince"]
+    assert agent_links._saved_parent(None) is None

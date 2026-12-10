@@ -770,6 +770,39 @@ T.render({...lifecycleSnapshot,providers:[{...provider,chats:lifecycleNext}]});a
   T.render(shot(lifecycleNext));assert.equal(T.notch.expanded,true,'a finished subagent coming back reveals');expireReveal();
   testNow=at;T.render(shot(lifecycleNext));
 }
+{ // Silence isn't a finish: a quiet, unavailable or missing subagent pops nothing, going or returning; its real ending still does.
+  const at=testNow,worker=lifecycleNext.find(chat=>chat.id==='new-worker'),others=lifecycleNext.filter(chat=>chat!==worker);
+  const shot=extra=>({...lifecycleSnapshot,generatedAt:new Date(testNow).toISOString(),providers:[{...provider,chats:extra?[...others,{...worker,...extra}]:others}]});
+  const hook=seen=>({executionStatus:'running',executionSource:'hook',executionObservedAt:seen,executionTerminalAt:null});
+  const silences={quiet:()=>hook(new Date(at-160000).toISOString()),unavailable:()=>({status:'idle',telemetryUnavailable:true,statusSource:'unavailable'}),missing:()=>null};
+  for(const [name,silent] of Object.entries(silences)){
+    T.render(shot(hook(new Date(testNow).toISOString())));assert.equal(T.notch.autoTimer,null,name+' starts running');
+    T.render(shot(silent()));testNow+=20000;T.render(shot(silent()));
+    assert.equal(T.notch.autoTimer,null,'a '+name+' subagent is not a finish');
+    T.render(shot(hook(new Date(testNow).toISOString())));assert.equal(T.notch.autoTimer,null,'a '+name+' subagent speaking again is not a start');
+  }
+  { // A lost connection proves nothing either.
+    T.render(shot({}));if(T.notch.autoTimer)expireReveal();
+    T.syncNotch(0,[]);testNow+=20000;T.syncNotch(0,[]);assert.equal(T.notch.autoTimer,null,'rows lost for a while are not finishes');
+    T.render(shot({}));assert.equal(T.notch.autoTimer,null,'nor starts when they return');
+  }
+  T.render(shot(hook(new Date(testNow).toISOString())));T.render(shot(silences.quiet()));testNow+=20000;T.render(shot(silences.quiet()));
+  { // A Codex run whose only clock changes is still the same run.
+    T.render(shot({...hook(new Date(testNow).toISOString()),activeRunStartedAt:null,executionSince:new Date(testNow).toISOString()}));
+    assert.equal(T.notch.autoTimer,null,'a moving status clock is not a new run');T.render(shot(silences.quiet()));
+  }
+  T.render(shot({...hook(new Date(testNow).toISOString()),executionSince:new Date(testNow).toISOString(),activeRunStartedAt:new Date(testNow).toISOString()}));
+  assert.equal(T.notch.expanded,true,'a new run after silence reveals');expireReveal();
+  T.render(shot(silences.quiet()));testNow+=20000;T.render(shot(silences.quiet()));
+  const ended=()=>({status:'idle',stateDetail:'completed',activeRunStartedAt:null});
+  T.render(shot(ended()));assert.equal(T.notch.autoTimer,null,'an ending after silence still settles first');
+  testNow+=8001;T.render(shot(ended()));assert.equal(T.notch.expanded,true,'an ending after silence reveals');expireReveal();
+  T.render(shot(ended()));assert.equal(T.notch.autoTimer,null,'once');
+  testNow=at;T.render(shot({}));if(T.notch.autoTimer)expireReveal();
+  T.render(shot({}));T.render(shot(ended()));testNow+=2000;
+  T.render(shot({activeRunStartedAt:new Date(testNow).toISOString()}));assert.equal(T.notch.autoTimer,null,'a next turn within 8 s is not a return');
+  testNow=at;T.render(shot({}));if(T.notch.autoTimer)expireReveal();
+}
 { // Activity never reorders rows: a quiet chat that becomes busiest keeps its place; a new chat goes on top.
   const row=(id,updated,parentId)=>({...root,id,parentId,status:'running',activeRunStartedAt:ago(1),updatedAt:ago(updated),usageUpdatedAt:ago(updated)});
   const keys=forest=>JSON.stringify(T.visibleRoots(forest).map(chat=>chat.id).filter(id=>id.startsWith('order-')));

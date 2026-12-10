@@ -428,3 +428,71 @@ const snapshotOf=({codex=[],claude=[],policy=policies(),claudeQuota=quota}={})=>
 }
 
 console.log("Branchglance source switch tests passed");
+
+// 7. Quiet Claude chats fold into one line; they never draw a row, count, or open the widget.
+{
+  const quiet=(min,extra={})=>running({executionObservedAt:ago(min),silentSince:ago(min),...extra});
+  const line=node=>node("#quiet-line");
+  const show=(claude)=>{const instance=boot({branchglanceSource:"Claude"});instance.T.render(snapshotOf({claude}));return instance;};
+  const label=chats=>{const {node}=show(chats);return line(node).hidden?"":/aria-expanded[^>]*>([^<]*)</.exec(line(node).innerHTML)[1];};
+
+  assert.equal(label([claudeChat("q",quiet(2.4))]),"","still running under 150 s");
+  assert.equal(label([claudeChat("q",quiet(2.6))]),"1 quiet");
+  assert.equal(label([claudeChat("q",quiet(30))]),"1 quiet");
+  assert.equal(label([claudeChat("q",quiet(30.1))]),"","gone past 30 minutes");
+  assert.equal(label([claudeChat("q",quiet(5,{silentSince:null}))]),"","no proof the process lives");
+  assert.equal(label([claudeChat("q",quiet(5,{executionTerminalAt:ago(1)}))]),"","ended");
+  assert.equal(label([claudeChat("q",quiet(5,{status:"idle",executionStatus:"idle"}))]),"","idle");
+  assert.equal(label([claudeChat("q",quiet(5,{telemetryUnavailable:true}))]),"","unavailable");
+  assert.equal(label([claudeChat("q",quiet(5)),claudeChat("w",quiet(6))]),"2 quiet");
+  assert.equal(label([claudeChat("q",quiet(5)),claudeChat("q:a",quiet(6,{parentId:"q"}))]),"1 quiet","one job counts once");
+  assert.equal(label([claudeChat("q",running()),claudeChat("q:a",quiet(6,{parentId:"q"}))]),"1 quiet","a quiet subagent leaves its running parent's tree");
+  assert.equal(label([claudeChat("q",quiet(5)),claudeChat("q:a",running({parentId:"q"}))]),"","a quiet parent holding a running subagent keeps its row");
+  assert.equal(label([claudeChat("q",running()),claudeChat("q:a",quiet(5,{parentId:"q"})),claudeChat("q:b",running({parentId:"q:a"}))]),"","so does a quiet subagent");
+
+  const {T,node}=show([claudeChat("q",quiet(5,{title:"<b>Q</b>"}))]);
+  assert.equal(T.notch.active,0);assert.equal(T.notch.quiet,1);assert.equal(T.notch.autoExpanded,false,"quiet chats open nothing");
+  assert.equal(T.visibleRoots(T.state.forest).length,0,"no row");
+  T.state.quietOpen=true;T.renderChats(T.state.snapshot.providers);
+  assert.match(line(node).innerHTML,/&lt;b&gt;.*Quiet 5m/);assert.doesNotMatch(line(node).innerHTML,/<b>/);
+  const again=extra=>T.render(snapshotOf({claude:[claudeChat("q",extra)]}));
+  T.state.quietDismissed.set("Claude:q",ago(5));again(quiet(5));
+  assert.equal(line(node).hidden,true,"dismissed");assert.equal(T.notch.quiet,0);
+  again(quiet(4));assert.equal(line(node).hidden,false,"new work after a dismissal counts again");
+  T.state.hiddenChats.add("Claude:q");again(quiet(4));assert.equal(line(node).hidden,true,"a hidden chat stays hidden");
+  T.state.hiddenChats.clear();
+
+  const stopped=claudeChat("q:a",{parentId:"q",status:"idle",stateDetail:"stopped",executionTerminalAt:ago(1),retainedRun:true,stoppedAt:ago(1)});
+  const tree=show([claudeChat("q",quiet(5)),claudeChat("q:b",running({parentId:"q"})),stopped]).T,root=tree.state.forest.roots[0];
+  assert.equal(tree.trayEntries(root,{active:false}).map(entry=>entry.key).join(),"Claude:q:b","a quiet parent hides stopped subagents");
+  const empty=show([claudeChat("q",quiet(5)),stopped]);
+  assert.equal(empty.T.visibleRoots(empty.T.state.forest).length,0,"stopped subagents alone don't give a quiet chat a row");
+  assert.equal(line(empty.node).hidden,false);
+
+  const idle=claudeChat("q"),ended=extra=>({...stopped,...extra});
+  assert.equal(label([idle,ended()]),"1 stopped","a stopped run under an idle parent joins the line");
+  {const held=show([idle,ended()]).T;assert.equal(held.visibleRoots(held.state.forest).length,0);}
+  assert.equal(label([idle,ended({stoppedAt:ago(16)})]),"","for 15 minutes");
+  assert.equal(label([claudeChat("q",running()),ended()]),"","not under a working parent");
+  assert.equal(label([idle,ended(),claudeChat("w",quiet(5))]),"1 quiet · 1 stopped");
+  {const held=show([idle,ended()]);held.T.state.quietOpen=true;held.T.renderChats(held.T.state.snapshot.providers);assert.match(line(held.node).innerHTML,/>Stopped 1m</);
+  held.T.state.quietDismissed.set("Claude:q:a",stopped.stoppedAt);held.T.renderChats(held.T.state.snapshot.providers);assert.equal(line(held.node).hidden,true,"a dismissed stopped run stays hidden");}
+
+  for(const [chats,mode] of [[[idle,ended()],"controls"],[[claudeChat("q",quiet(5))],"inspect"]]){
+    const held=show(chats).T;held.applyKeepOpen({ok:true,keepOpen:true,keepOpenRevision:1});held.setNotch(false);
+    assert.equal(held.notch.mode,mode,"keep-open holds for quiet chats, not for stopped ones");
+  }
+  {const held=show([claudeChat("q",{status:"idle"}),ended(),claudeChat("q:b",running({parentId:"q:a"}))]).T;
+  assert.equal(held.trayEntries(held.state.forest.roots[0],{active:false}).map(entry=>entry.key).join(),"Claude:q:a,Claude:q:b","a stopped run still anchors a running one");}
+
+  const live=show([claudeChat("q",quiet(5)),claudeChat("q:a",quiet(6,{parentId:"q",silentSince:null,retainedRun:true,runVerified:true}))]);
+  assert.equal(live.T.visibleRoots(live.T.state.forest).length,1,"a quiet chat keeps its row while a retained run is alive");
+  assert.equal(line(live.node).hidden,true);
+
+  // Hover reaches a quiet-only list, but nothing opens it by itself.
+  empty.T.notch.inspecting=true;empty.T.setNotch(true);assert.equal(empty.T.notch.mode,"inspect","hover opens a quiet-only list");
+  empty.T.notch.inspecting=false;empty.T.setNotch(false);assert.equal(empty.T.notch.mode,"controls");
+  empty.T.handleClick({target:{closest:selector=>selector==="button"||selector.includes("data-action")?{dataset:{action:"quiet-dismiss"},closest:()=>null,getAttribute:()=>null}:null},preventDefault(){},stopPropagation(){}});
+  assert.equal(line(empty.node).hidden,true,"the x hides the line");
+  console.log("ok quiet line");
+}

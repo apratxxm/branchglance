@@ -30,7 +30,7 @@ const state = { snapshot:null, refreshedAt:null, lastOkAt:null, failSince:null, 
   windowDays:loadWindow(), pins:loadPins(), watcher:null,
   snapshotCache:null,snapshotCacheInvalid:false,watcherFetchError:null,watcherAcceptedSequence:new Map(),
   liveBusy:false, structuralRefreshAt:0, lastWatcherFetchAt:0, outsideSeen:new Map(), pendingOutside:new Map(), refreshPending:false, refreshPendingForce:false, pointerInList:false, lastOrder:null, agentLive:new Map(), finishedAt:new Map(), analyticsOpen:false,
-  hiddenChats:loadHiddenChats(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(), providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
+  hiddenChats:loadHiddenChats(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(), providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
   source:loadSource(), sourceManualAt:loadSourceManualAt(), sourceAttention:new Set(), sourceLive:new Set(), sourceBase:new Map(), sourceSwitching:false, sourceHeightHold:null, sourceRelease:null, notchOpeningTimer:null, policyWarnings:[] };
 const watcherLoader={promise:null,pending:false,sequence:0,successSequence:0,errorSequence:0};
 const watcherAcceptedQuota=new Map();
@@ -119,8 +119,9 @@ function compactModeForState(){
   if(dashboardState.open)return 'dashboard';
   if(dashboardState.restoreMode)return dashboardState.restoreMode;
   const focus=compactHasFocus(),explicit=notch.manual||notch.keyboardInspecting||state.searchOpen||Boolean(state.popover);
+  // Keep-open ignores a list holding only stopped runs.
   // With no active chats there is nothing to show: keep-open, hover and focus stay on the toolbar.
-  if(explicit||notch.active>0&&(keepOpenState.value||notch.autoExpanded||notch.inspecting||focus))return 'inspect';
+  if(explicit||(notch.active>0||notch.quiet>0)&&(keepOpenState.value&&(notch.active>0||notch.quietHolds)||notch.autoExpanded||notch.inspecting||focus))return 'inspect';
   return 'controls';
 }
 function blurPointerToolbarFocus(mode){
@@ -157,7 +158,7 @@ async function syncWidgetLock() {
   const initial=!widgetLock.known;
   try{
     const result=await waitForBridge(window.pywebview?.api?.get_widget_lock?.(),10000,"Widget lock status timed out.");if(!applyWidgetLock(result))return null;
-    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(runwayVisibleActive).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
+    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(chat=>runwayVisibleActive(chat)&&!runwayStoppedRun(chat)).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
     return result;
   }catch{return null;}
 }
@@ -265,8 +266,8 @@ function notchHeight() {
   // The list's own content height includes variable wrapped rows and the empty state,
   // while avoiding the flex-filled height of its parent layout.
   const children=[...list.children||[]];
-  const content=(children.length?children.reduce((sum,node)=>sum+(node.offsetHeight||0),0):0)||list.scrollHeight||[...list.querySelectorAll('.chat')].reduce((sum,row)=>sum+(row.offsetHeight||0),0)||children.reduce((sum,node)=>sum+(node.offsetHeight||0),0);
-  const measured=Math.max(148,Math.ceil(chrome+content));
+  const content=(children.length?children.reduce((sum,node)=>sum+(node.offsetHeight||0),0):0)||(notch.quiet?0:list.scrollHeight)||[...list.querySelectorAll('.chat')].reduce((sum,row)=>sum+(row.offsetHeight||0),0)||children.reduce((sum,node)=>sum+(node.offsetHeight||0),0);
+  const measured=Math.max(148,Math.ceil(chrome+content+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
   return Math.min(runwayMaxNotchHeight(),Math.max(114,measured));
 }
 function scheduleNotchSize() {
@@ -380,9 +381,10 @@ function expandForNewWork() {
   notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;setNotch(false);},3000);
 }
 // Reveal only on subagent lifecycle (started, finished, back after finishing) and on new questions;
-// messages, turns and token updates never pop the widget. A status flap shorter than
+// messages, turns, token updates and silence never pop the widget. A status flap shorter than
 // LIFECYCLE_SETTLE_MS counts as neither a finish nor a return.
 const LIFECYCLE_SETTLE_MS=8000;
+const newRun=(was,item)=>Boolean(was?.runStartedAt&&item.runStartedAt&&was.runStartedAt!==item.runStartedAt);
 function lifecycleStates(current,now=Date.now()) {
   const next=new Map();let changed=false;const changedItems=[];
   const baseline=notch.activeKeys===null;
@@ -390,17 +392,19 @@ function lifecycleStates(current,now=Date.now()) {
   for(const key of keys){
     const previous=notch.workStates.get(key),item={...(current.get(key)||{...previous,active:false})};
     if(item.active){
-      const born=!baseline&&!previous&&item.subagent,back=Boolean(item.subagent&&previous&&!previous.active&&(previous.finished||!previous.wasActive));
+      const born=!baseline&&!previous&&item.subagent,back=Boolean(item.subagent&&previous&&!previous.active&&(previous.finished||!previous.wasActive||newRun(previous,item)&&!previous.ended));
       const asked=Boolean(item.waiting&&(!previous?.waiting||previous.questionToken!==item.questionToken));
-      item.wasActive=true;item.finished=false;item.inactiveSince=0;
+      item.wasActive=true;item.finished=false;item.ended=false;item.inactiveSince=0;
       if(!baseline&&(born||back||asked)){changed=true;changedItems.push(item);}
     }else{
       item.wasActive=Boolean(previous?.wasActive||previous?.active);item.finished=Boolean(previous?.finished);
-      item.inactiveSince=previous?.active?now:(previous?.inactiveSince||0);
+      // Silence, a missing row or lost evidence proves nothing: only a recorded ending starts the clock.
+      item.inactiveSince=item.ended?(previous&&!previous.active&&previous.inactiveSince||now):0;
       if(item.subagent&&item.wasActive&&!item.finished&&item.inactiveSince&&now-item.inactiveSince>=LIFECYCLE_SETTLE_MS){
         item.finished=true;item.wasActive=false;if(!baseline){changed=true;changedItems.push(item);}
       }
     }
+    item.runStartedAt=item.runStartedAt||previous?.runStartedAt||0;
     next.set(key,item);
   }
   return {next,changed,changedItems};
@@ -413,7 +417,10 @@ function syncCompactNotch(count,items) {
   const newWorkItems=notch.activeKeys===null?[...current.values()].filter(item=>item.active):lifecycle.changedItems;
   const nextStates=lifecycle.next;
   const previousActive=notch.activeKeys;
-  notch.workStates=nextStates;notch.activeKeys=activeKeys;notch.active=fresh?count:0;
+  // A chat speaking again after a silence is the same run, not a start.
+  const resumed=item=>{const was=notch.workStates.get(item.key);return Boolean(was&&!was.active&&was.wasActive&&!was.finished&&!was.ended&&!newRun(was,item));};
+  const started=previousActive===null?[]:[...current.values()].filter(item=>item.active&&!previousActive.has(item.key)&&!resumed(item));
+  notch.workStates=nextStates;notch.activeKeys=activeKeys;notch.active=fresh?count:0;if(!fresh)notch.quiet=0;
   if(!fresh){
     clearTimeout(notch.inspectTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.timer);
     notch.inspectTimer=notch.exitTimer=notch.autoTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;
@@ -421,18 +428,18 @@ function syncCompactNotch(count,items) {
     if(!notch.hover&&!compactHasFocus())notch.contentHover=false;
     setNotch(false);return;
   }
-  if(newWork&&!notch.active)notch.autoExpanded=true;
+  if(newWork&&!notch.active&&!notch.quiet)notch.autoExpanded=true;
   // The source still follows any chat that starts, even when that start doesn't reveal the widget.
-  const started=previousActive===null?[]:[...current.values()].filter(item=>item.active&&!previousActive.has(item.key));
   if(newWork||started.length)selectSourceForNewWork(newWork?newWorkItems:started);
-  if(!notch.active){
+  if(!notch.active&&!notch.quiet){
     clearTimeout(notch.inspectTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.timer);
     notch.inspectTimer=notch.exitTimer=notch.autoTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;
     if(!notch.manual&&!notch.keyboardInspecting&&!state.popover&&!(notch.hover&&!notch.hoverSuppressed))notch.inspecting=false;
     if(!notch.hover&&!compactHasFocus())notch.contentHover=false;
     setNotch(false);return;
   }
-  if(newWork)expandForNewWork();else setNotch(false);
+  // Quiet chats keep the list reachable, but only active ones may open it.
+  if(newWork&&notch.active)expandForNewWork();else setNotch(false);
 }
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
@@ -1153,7 +1160,7 @@ function visibleRoots(forest, days=state.windowDays) {
     const rows=[chat,...chat.descendants],matches=!query.active||rows.some(row=>matchesQuery(row,query));
     const hiddenMatch=query.flags.has("hidden")&&rows.some(row=>state.hiddenChats.has(row.key)&&matchesQuery(row,query));
     return (state.showHidden||!state.hiddenChats.has(chat.key)||hiddenMatch)&&
-      (hiddenMatch||rows.some(row=>state.pins.has(row.key)||row.retainedRun===true||runwayVisibleActive(row))||runwayActionable(chat)||chat.descendants.some(runwayActionable))&&matches;
+      (hiddenMatch||rows.some(row=>state.pins.has(row.key)||!runwayStoppedRun(row)&&(row.retainedRun===true||runwayVisibleActive(row)))||runwayActionable(chat)||chat.descendants.some(runwayActionable))&&matches;
   });
 }
 function nextWindowWithChats(forest) {
@@ -1774,19 +1781,59 @@ function noteLiveness(chat, live) {
 // The tray is a live control surface, not agent history. Never retain completed or failed children.
 // Auto-review/guardian sessions are internal bookkeeping; surface them only when they need a reply.
 const runwayActionable = a => runwayCurrentEvidenceFresh()&&!runwayTerminated(a)&&(runwayWaiting(a)||recentFail(a)||runwayEffectiveStatus(a)==='failed');
-const isVisibleAgent = a => a.retainedRun===true||runwayVisibleActive(a)||runwayActionable(a);
+// A run kept after it ended: it joins the quiet line instead of taking a row.
+const runwayStoppedRun = a => a.retainedRun===true&&stamp(a.stoppedAt)>0;
+const isVisibleAgent = a => !runwayStoppedRun(a)&&(a.retainedRun===true||runwayVisibleActive(a))||runwayActionable(a);
 function trayState(chat) {
   return chat.descendants.some(isVisibleAgent)?"active":"resting";
 }
 function agentRowEntry(agent, query, visibleParent=null, visibleDepth=null) {
   return {key:agent.key,cls:'ag runway-agent'+(query.active&&matchesQuery(agent,query)?' match':''),attrs:{'data-sub':agent.key,'data-provider':agent.provider,'data-visible-parent':visibleParent,style:'--agent-depth:'+Math.max(0,(visibleDepth??agent.depth??1)-1)},html:'<div class="runway-agent-glance">'+runwayTelemetryHTML(agent,true)+'</div>'};
 }
-function trayEntries(chat, query) {
+const QUIET_AFTER_MS=150000,QUIET_MAX_MS=1800000;
+// A Claude chat whose process is alive but which has said nothing for a while.
+function runwayQuiet(chat) {
+  if(chat.provider!=='Claude'||chat.executionSource!=='hook'||!['running','compacting'].includes(normalizeStatus(chat.executionStatus))||stamp(chat.executionTerminalAt)||
+    chat.telemetryUnavailable||runwayTerminated(chat)||runwayWaiting(chat)||!runwayCurrentEvidenceFresh())return false;
+  const since=stamp(chat.silentSince),age=Date.now()-since;
+  return Boolean(since)&&age>QUIET_AFTER_MS&&age<=QUIET_MAX_MS;
+}
+const quietToken=chat=>runwayQuiet(chat)?chat.silentSince:chat.stoppedAt;
+// Stopped children of a working parent aren't shown at all.
+const hiddenStopped=(a,parent)=>Boolean(parent&&(runwayRunning(parent)||runwayQuiet(parent))&&(runwayTerminated(a)||a.stateDetail==='stopped'||a.executionTerminalAt));
+// Quiet chats and stopped runs with no row of their own, grouped by top-level chat: one job counts once.
+function quietGroups(forest, roots, query) {
+  const drawn=new Set();
+  for(const root of roots){drawn.add(root.key);for(const key of shownAgents(root))drawn.add(key);}
+  const byKey=new Map(forest.rows.map(chat=>[chat.key,chat])),fresh=runwayCurrentEvidenceFresh();
+  const stopped=chat=>fresh&&runwayStoppedRun(chat)&&Date.now()-stamp(chat.stoppedAt)<900000&&!hiddenStopped(chat,byKey.get(treeParentKey(chat)));
+  return forest.roots.filter(root=>!state.hiddenChats.has(root.key)).map(root=>[root,...root.descendants].filter(chat=>
+    (runwayQuiet(chat)||stopped(chat))&&!drawn.has(chat.key)&&state.quietDismissed.get(chat.key)!==quietToken(chat)&&(!query.active||matchesQuery(chat,query)))).filter(rows=>rows.length);
+}
+function renderQuietLine(groups) {
+  const line=$('#quiet-line');if(!line)return;
+  line.hidden=!groups.length;
+  const quiet=groups.filter(rows=>rows.some(runwayQuiet)).length,stopped=groups.length-quiet;
+  const label=[quiet?quiet+' quiet':'',stopped?stopped+' stopped':''].filter(Boolean).join(' · ');
+  const open=state.quietOpen,html=!groups.length?'':'<div class="quiet-head"><button class="quiet-toggle" data-action="quiet-toggle" aria-expanded="'+open+'" title="Quiet chats may still be working">'+label+'</button>'+
+    '<button class="quiet-dismiss" data-action="quiet-dismiss" aria-label="Hide these chats" title="Hide until they do something new"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button></div>'+
+    (open?'<div class="quiet-rows">'+groups.flatMap(rows=>rows.map(chat=>'<div class="quiet-row'+(hasTreeParent(chat)?' quiet-child':'')+'"><span>'+esc(chat.title||chat.agentName||'Chat')+'</span><span>'+(runwayQuiet(chat)?'Quiet ':'Stopped ')+Math.floor((Date.now()-stamp(quietToken(chat)))/60000)+'m</span></div>')).join('')+'</div>':'');
+  if(line._html!==html){
+    const focused=line.contains?.(document.activeElement)&&document.activeElement.dataset?.action;
+    line.innerHTML=html;line._html=html;
+    if(focused)line.querySelector?.('[data-action="'+focused+'"]')?.focus?.({preventScroll:true});
+  }
+}
+// Keys of the subagents that get a row: the visible ones and the parents that hold them in place.
+function shownAgents(chat) {
   const allDescendants=chat.descendants||[],byParent=new Map([chat,...allDescendants].map(a=>[a.key,a]));
-  const hiddenStopped=a=>{const parent=byParent.get(treeParentKey(a));return Boolean(parent&&runwayRunning(parent)&&(runwayTerminated(a)||a.stateDetail==='stopped'||a.executionTerminalAt));};
-  const needed=new Set(allDescendants.filter(a=>!hiddenStopped(a)&&isVisibleAgent(a)).map(a=>a.key));
+  const needed=new Set(allDescendants.filter(a=>!hiddenStopped(a,byParent.get(treeParentKey(a)))&&isVisibleAgent(a)).map(a=>a.key));
   const byKey=new Map(allDescendants.map(a=>[a.key,a]));
   for(const key of [...needed]){let row=byKey.get(key),seen=new Set();while(row){const parent=treeParentKey(row);if(!parent||seen.has(parent)||!byKey.has(parent))break;seen.add(parent);needed.add(parent);row=byKey.get(parent);}}
+  return needed;
+}
+function trayEntries(chat, query) {
+  const allDescendants=chat.descendants||[],needed=shownAgents(chat);
   const agents=allDescendants.filter(a=>needed.has(a.key));
   agents.forEach(a=>{if(state.agentLive.get(a.key)!==agentStats(a).live)noteLiveness(a,agentStats(a).live);});
   const all=new Map(allDescendants.map(a=>[a.key,a])),visible=new Map(agents.map(a=>[a.key,a]));
@@ -1805,6 +1852,7 @@ function chatBlockHTML(chat, query) {
   return '<div class="chat" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
 }
 function emptyHTML(forest, providers) {
+  if(notch.quiet)return "";
   if(parseQuery(state.query).active)return '<div class="empty">No matches</div>';
   if(!runwayCurrentEvidenceFresh())return '<div class="empty tree-empty">Live job status unavailable</div>';
   const down=providers.filter(p=>p.connected===false);
@@ -1913,8 +1961,9 @@ function renderChats(providers) {
       const evidenceFresh=runwayCurrentEvidenceFresh();
       const itemsOf=roots=>roots.flatMap(chat=>[chat,...chat.descendants]).map(chat=>({
         key:chat.key,provider:chat.provider,active:evidenceFresh&&runwayActive(chat)&&!chat.telemetryUnavailable&&chat.statusSource!=='unavailable',subagent:hasTreeParent(chat),
+        ended:runwayTerminated(chat)||Boolean(stamp(chat.executionTerminalAt))||!chat.telemetryUnavailable&&chat.statusSource!=='unavailable'&&['idle','failed'].includes(chat.provider==='Claude'&&chat.statusSource==='transcript'?normalizeStatus(chat.status):runwayEffectiveStatus(chat)),
         waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,questionId:runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
-      runStartedAt:stamp(chat.activeRunStartedAt)||(chat.telemetryUnavailable?notch.workStates.get(chat.key)?.runStartedAt:0),latestMessageAt:stamp(chat.latestMessageAt),latestMessageDirection:chat.latestMessageDirection,
+      runStartedAt:stamp(chat.activeRunStartedAt)||(chat.provider==='Claude'?stamp(chat.executionSince):0)||(chat.telemetryUnavailable?notch.workStates.get(chat.key)?.runStartedAt:0),latestMessageAt:stamp(chat.latestMessageAt),latestMessageDirection:chat.latestMessageDirection,
       activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt)),
     }));
       const activeIn=roots=>evidenceFresh?roots.filter(chat=>[chat,...chat.descendants].some(item=>runwayActive(item)&&!item.telemetryUnavailable&&item.statusSource!=='unavailable')).length:0;
@@ -1926,9 +1975,10 @@ function renderChats(providers) {
         state.liveRecoveryPending=false;
       }
       if(evidenceFresh)for(const item of workItems)if(item.questionId){if(state.seenQuestions.size>500)state.seenQuestions.clear();state.seenQuestions.add(item.questionId);}
+      const quiet=quietGroups(forest,roots,query);notch.quiet=quiet.length;notch.quietHolds=quiet.some(rows=>rows.some(runwayQuiet));renderQuietLine(quiet);
       syncNotch(activeCount,workItems);
       updateSourceSwitch();
-    const available=activeCount>0||roots.length>0||state.hiddenChats.size>0||keepOpenState.value||state.searchOpen||Boolean(state.popover)||compactHasFocus();
+    const available=activeCount>0||roots.length>0||notch.quiet>0||state.hiddenChats.size>0||keepOpenState.value||state.searchOpen||Boolean(state.popover)||compactHasFocus();
     const header=$('#chats-head'),searchToggle=$('#search-toggle');
     if(header)header.hidden=!available;if(searchToggle)searchToggle.hidden=!available;
     if(!available){state.query='';state.searchOpen=false;const input=$('#chat-search');if(input)input.value='';header?.classList?.remove('searching');}
@@ -2451,7 +2501,7 @@ function handleVisibilityChange() {
 
   return refresh();
 }
-const LIVE_FIELDS=["resumeCount","firstSeenAt","runPid","runCreated","runVerified","runBindingUnresolved","retainedRun","stoppedAt","contextTokens","contextWindow","contextPercent","recentTokens","usageUpdatedAt","lastRequest","toolCalls","filesEdited","fileChanges","runStartedAt","runEndedAt","pendingQuestionId","questionId","attentionSince","pendingQuestionAt","model",...["latestRequest","latestRequestAt","latestUpdate","latestUpdateAt","trackerUpdate","trackerUpdateAt","activeRunStartedAt","stateSince","compactionStartedAt","executionStatus","executionSource","executionObservedAt","executionSince","executionCompactionStartedAt","executionTerminalAt","executionActivity","statusObservedAt","telemetryUnavailable","metricsUnavailable","previousStatus","lastValidAt","statusSource","latestMessageAt","latestMessageDirection","latestMessageSourceId","latestMessageTargetId","contextObservedAt","contextModel","contextDelta","contextDeltaObservedAt","modelChangeAt","stateDetail","failureReason","activity","activityUnavailable","resumable","sessionId"],...["parentId","parentKey","title","agentName","agentRole","workspace","workspaceKind","source","pendingQuestionIds","questionResolutionAt"]];
+const LIVE_FIELDS=["resumeCount","firstSeenAt","runPid","runCreated","runVerified","runBindingUnresolved","retainedRun","stoppedAt","contextTokens","contextWindow","contextPercent","recentTokens","usageUpdatedAt","lastRequest","toolCalls","filesEdited","fileChanges","runStartedAt","runEndedAt","pendingQuestionId","questionId","attentionSince","pendingQuestionAt","model",...["latestRequest","latestRequestAt","latestUpdate","latestUpdateAt","trackerUpdate","trackerUpdateAt","activeRunStartedAt","stateSince","compactionStartedAt","executionStatus","executionSource","executionObservedAt","executionSince","executionCompactionStartedAt","executionTerminalAt","executionActivity","silentSince","statusObservedAt","telemetryUnavailable","metricsUnavailable","previousStatus","lastValidAt","statusSource","latestMessageAt","latestMessageDirection","latestMessageSourceId","latestMessageTargetId","contextObservedAt","contextModel","contextDelta","contextDeltaObservedAt","modelChangeAt","stateDetail","failureReason","activity","activityUnavailable","resumable","sessionId"],...["parentId","parentKey","title","agentName","agentRole","workspace","workspaceKind","source","pendingQuestionIds","questionResolutionAt"]];
 // A live row is qualified as "<Provider>:<id>"; ids may themselves contain ":" (Claude subagents).
 function liveIdentity(item) {
   if(!item||typeof item.id!=='string'||!item.id||typeof item.key!=='string')return null;
@@ -2689,6 +2739,11 @@ function handleClick(event) {
   }
   else if(action==="close-popover"){closePopover({restoreFocus:true});return;}
   else if(action==="jump"){jumpTo(button.dataset.target,button.dataset.sub);return;}
+  else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
+  else if(action==='quiet-dismiss'){
+    const forest=state.forest;if(forest)for(const rows of quietGroups(forest,visibleRoots(forest),parseQuery(state.query)))for(const chat of rows)state.quietDismissed.set(chat.key,quietToken(chat));
+    state.quietOpen=false;if(state.snapshot)renderChats(providersFor(state.snapshot));return;
+  }
   else if(action==='hide-chat'){state.hiddenChats.has(key)?state.hiddenChats.delete(key):state.hiddenChats.add(key);saveHiddenChats();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
   else if(action==='show-hidden'){state.showHidden=!state.showHidden;if(state.snapshot)renderChats(providersFor(state.snapshot));queueSelectionRefresh();return;}
   else if(action==="analytics"){state.analyticsOpen=!state.analyticsOpen;if(state.snapshot)renderAnalytics(state.snapshot);return;}
