@@ -4,7 +4,7 @@ import vm from "node:vm";
 
 // Settings > Providers: Auto, Show and Hide, and the one-limit layout.
 const app = fs.readFileSync(new URL("../token_tracker/static/app.js", import.meta.url), "utf8");
-const fixedNow = Date.UTC(2026, 11, 10, 12, 0, 0);
+let fixedNow = Date.UTC(2026, 11, 10, 12, 0, 0);
 const iso = (ms) => new Date(ms).toISOString();
 
 function boot(saved = new Map()) {
@@ -166,5 +166,38 @@ const columns = (T, snapshot) => names(T.shownLimits(snapshot, T.limitProvidersF
   T.render(snap([claude()]));
   T.quotaBootstrap.providers.Codex = codex();
   assert.ok(names(T.quotaBootstrapTargets()).includes("Codex"));
+}
+// A saved absence from an earlier session does not hide the column.
+{
+  const { T } = boot();
+  T.render(snap([codex({ stale: true, fiveHour: absent, weekly: absent, limitsUpdatedAt: null }), claude()]));
+  assert.deepEqual(columns(T, T.state.snapshot), ["Codex", "Claude"]);
+}
+
+// Every redraw of the tree keeps the same shape while a provider is hidden, not just the timed ones.
+{
+  const { T } = boot(new Map([["branchglanceProviders", JSON.stringify({ Codex: "hide" })]]));
+  const snapshot = snap([codex({ chats: [chat("Codex", "mid", { parentKey: "Claude:root" })] }),
+    claude({ chats: [chat("Claude", "root"), chat("Claude", "leaf", { parentKey: "Codex:mid" })] })]);
+  snapshot.graph = { edges: { "Codex:mid": "Claude:root", "Claude:leaf": "Codex:mid" } };
+  T.render(snapshot);
+  const roots = () => Array.from(T.state.forest.roots, (row) => row.key);
+  assert.deepEqual(roots(), ["Claude:root"]);
+  T.renderChats(T.treeProvidersFor(snapshot));
+  assert.deepEqual(roots(), ["Claude:root"]);
+  assert.doesNotMatch(app, /renderChats\(providersFor\(/, "no redraw leaves out hidden providers' links");
+}
+
+// A subagent that finished while its parent was hidden does not open the widget when the parent comes back.
+{
+  const { T } = boot(); const start = fixedNow;
+  const run = (kid) => { const s = snap([codex({ chats: [chat("Codex", "kid", { parentKey: "Claude:root", ...kid }), chat("Codex", "busy")] }), claude({ chats: [chat("Claude", "root")] })]); s.graph = { edges: { "Codex:kid": "Claude:root" } }; T.render(s); };
+  run({}); T.setProviderDisplay("Claude", "hide"); run({});
+  const end = { status: "idle", executionStatus: "idle", executionTerminalAt: iso(fixedNow) };
+  run(end); fixedNow += 20000; run(end);
+  T.notch.autoExpanded = false; T.notch.autoTimer = null;
+  T.setProviderDisplay("Claude", "auto"); run(end);
+  assert.equal(T.notch.autoExpanded, false); assert.equal(T.notch.autoTimer, null);
+  fixedNow = start;
 }
 console.log("test_provider_display: ok");

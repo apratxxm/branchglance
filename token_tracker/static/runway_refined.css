@@ -640,3 +640,8 @@ body.runway-refined.runway-compact.one-limit:not(.phone) .resets{width:50%;}
 body.runway-refined.runway-compact.one-limit:not(.phone) .weekly-resets{position:absolute;top:2px;right:0;width:50%;}
 body.runway-refined.runway-compact.one-limit:not(.phone) #resets[data-provider-count="1"],
 body.runway-refined.runway-compact.one-limit:not(.phone) .weekly-resets[data-provider-count="1"]{grid-template-columns:46px minmax(0,1fr);}
+@media (max-width:460px){
+body.runway-refined.runway-compact.one-limit:not(.phone) #resets[data-provider-count="1"],
+body.runway-refined.runway-compact.one-limit:not(.phone) .weekly-resets[data-provider-count="1"]{column-gap:5px;}
+body.runway-refined.runway-compact.one-limit:not(.phone) .rr{column-gap:4px;}
+}

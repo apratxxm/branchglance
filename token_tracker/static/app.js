@@ -421,6 +421,8 @@ function syncCompactNotch(count,items) {
       notch.workStates.set(item.key,{...item,wasActive:item.active,finished:false,inactiveSince:0});
       if(item.active)notch.activeKeys?.add(item.key);
     }
+    // Nor is a run that ended while its hidden parent made it look like a top-level chat.
+    for(const item of current.values()){const was=notch.workStates.get(item.key);if(was&&!was.active&&was.subagent!==item.subagent){was.finished=true;was.wasActive=false;}}
     notch.quietProviders.clear();
   }
   const lifecycle=lifecycleStates(current);
@@ -835,7 +837,7 @@ function jumpToWaiting() {
   notch.manual=true;setNotch(true);
   const reveal=()=>{
     if(state.query){state.query='';const search=$('#chat-search');if(search)search.value='';}
-    renderChats(providersFor(state.snapshot));
+    renderChats(treeProvidersFor(state.snapshot));
     const link=[...(document.querySelectorAll?.('.runway-waiting-link')||[])].find(item=>item.dataset?.key===target.key);if(!link)return;
     link.scrollIntoView?.({block:'nearest'});link.focus?.({preventScroll:true});if(state.popover===link&&!$('#popover')?.hidden)return;link.click?.();
   };
@@ -1046,9 +1048,10 @@ function sourceNames(snapshot) {
 // On Auto, a limit column goes only when the provider is known to have nothing to show: both limits missing from the plan,
 // or not installed and never read. Errors, sign-outs and old readings keep their column.
 function limitsAbsent(snapshot,provider) {
-  const bands=[provider.fiveHour,provider.weekly];
+  const bands=[provider.fiveHour,provider.weekly],row=(snapshot?.providers||[]).find(item=>item.name===provider.name);
+  // A row saved by an earlier session says nothing about the plan now.
+  if(row?.stale===true)return false;
   if(bands.every(band=>band?.absent===true))return true;
-  const row=(snapshot?.providers||[]).find(item=>item.name===provider.name);
   return row?.notInstalled===true&&bands.every(band=>safeNumber(band?.percent)==null);
 }
 function shownLimits(snapshot,all) {
@@ -2784,7 +2787,7 @@ function jumpTo(target, sub) {
   if(parseQuery(state.query).active&&state.forest&&!visibleRoots(state.forest).some(c=>c.key===target))openSearch(false);
   const chat=state.forest?.roots.find(c=>c.key===target);
   if(chat&&!inWindow(chat,state.windowDays)&&!state.pins.has(chat.key))setWindow(WINDOWS.find(d=>inWindow(chat,d))||7);
-  if(state.snapshot)renderChats(providersFor(state.snapshot));
+  if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
   const list=$("#chat-list");if(!realDom(list))return;
   const el=[...list.children].find(e=>e.dataset.key===target);if(!el)return;
   const focus=sub?[...el.querySelectorAll("[data-sub]")].find(e=>e.dataset.sub===sub)||el:el;
@@ -2823,13 +2826,13 @@ function handleClick(event) {
   }
   else if(action==="close-popover"){closePopover({restoreFocus:true});return;}
   else if(action==="jump"){jumpTo(button.dataset.target,button.dataset.sub);return;}
-  else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
+  else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
   else if(action==='quiet-dismiss'){
     const forest=state.forest;if(forest)for(const rows of quietGroups(forest,visibleRoots(forest),parseQuery(state.query)))for(const chat of rows)state.quietDismissed.set(chat.key,quietToken(chat));
-    state.quietOpen=false;if(state.snapshot)renderChats(providersFor(state.snapshot));return;
+    state.quietOpen=false;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;
   }
-  else if(action==='hide-chat'){state.hiddenChats.has(key)?state.hiddenChats.delete(key):state.hiddenChats.add(key);saveHiddenChats();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
-  else if(action==='show-hidden'){state.showHidden=!state.showHidden;if(state.snapshot)renderChats(providersFor(state.snapshot));queueSelectionRefresh();return;}
+  else if(action==='hide-chat'){state.hiddenChats.has(key)?state.hiddenChats.delete(key):state.hiddenChats.add(key);saveHiddenChats();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
+  else if(action==='show-hidden'){state.showHidden=!state.showHidden;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));queueSelectionRefresh();return;}
   else if(action==="analytics"){state.analyticsOpen=!state.analyticsOpen;if(state.snapshot)renderAnalytics(state.snapshot);return;}
   else if(action==="window"){setWindow(Number(button.dataset.days));queueSelectionRefresh();}
   else if(action==="watcher"){if(state.popover===button)closePopover();else{const html=watcherPopoverHTML(button.dataset.provider);if(html){openPopover(html,button);void loadIdentityPolicyWarnings(button);}else closePopover();}return;}
@@ -2837,14 +2840,14 @@ function handleClick(event) {
   else if(action==="search"){openSearch(!state.searchOpen);}
   else if(action==="search-close"){openSearch(false);}
   else if(action==="refresh"){refresh(true);return;}
-  if(state.snapshot)renderChats(providersFor(state.snapshot));
+  if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
 }
 function handleKey(event) {
   const typing=/INPUT|TEXTAREA/.test(event.target?.tagName||"");
   if(event.key==="Escape"){
     if(dashboardState.open||dashboardState.closing){event.preventDefault();event.stopImmediatePropagation?.();closeDashboard();return;}
-    if(state.popover){closePopover({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
-    if(state.searchOpen){openSearch(false);event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(providersFor(state.snapshot));return;}
+    if(state.popover){closePopover({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
+    if(state.searchOpen){openSearch(false);event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
     return;
   }
   if(!typing&&(event.key==="/"||(event.ctrlKey&&event.key.toLowerCase()==="k"))){event.preventDefault();openSearch(true);return;}
@@ -2863,9 +2866,9 @@ if(!window.__TOKEN_TRACKER_TEST__){
   document.addEventListener("keydown",handleKey);
   window.addEventListener?.('resize',()=>{noteInspectViewportResize();refreshInspectCssScale();scheduleNotchSize();},{passive:true});
   window.visualViewport?.addEventListener?.('resize',()=>{if(refreshInspectCssScale()&&notch.mode==='inspect'){noteInspectViewportResize();scheduleNotchSize();}},{passive:true});
-  $("#chat-search")?.addEventListener("input",event=>{state.query=event.target.value;if(state.snapshot)renderChats(providersFor(state.snapshot));queueSelectionRefresh();});
+  $("#chat-search")?.addEventListener("input",event=>{state.query=event.target.value;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));queueSelectionRefresh();});
   $("#chat-list")?.addEventListener("pointerenter",()=>{state.pointerInList=true;});
-  $("#chat-list")?.addEventListener("pointerleave",()=>{state.pointerInList=false;if(state.snapshot)renderChats(providersFor(state.snapshot));});
+  $("#chat-list")?.addEventListener("pointerleave",()=>{state.pointerInList=false;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));});
   {
     $("#window-minimize")?.addEventListener("click",()=>window.pywebview?.api?.minimize?.());
     $("#window-fit")?.addEventListener("click",()=>window.pywebview?.api?.fit?.());
