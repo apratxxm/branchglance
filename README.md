@@ -25,19 +25,6 @@
   <sub>Collapsed, it is a thin strip with a clock and limit bands. Hover over it, or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, to open the tree.</sub>
 </p>
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img alt="Branchglance Insights: tokens, estimated cost, models and quota use" src="docs/images/insights.png"></td>
-    <td width="50%" valign="top"><img alt="Branchglance Settings: widget controls, providers and plan prices" src="docs/images/settings.png"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Insights</b>: tokens, estimated cost, models and quota peaks, from 24 hours to 30 days.</td>
-    <td align="center"><b>Settings</b>: widget controls, provider policy and plan prices in one place.</td>
-  </tr>
-</table>
-
-<p align="center"><sub>All screenshots use synthetic sample data.</sub></p>
-
 > These docs describe `master`. For the latest release, use the docs at its release tag; features in [Unreleased](CHANGELOG.md) need a source build.
 
 ## Features
