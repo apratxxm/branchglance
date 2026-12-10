@@ -67,7 +67,7 @@ Each root chat is a row, with its subagents nested beneath it, ordered by recent
 **What a row shows**
 
 - the title, tidied: brief-style prefixes like `# ` and `[Project]`, and a leading word that just repeats the model name, are dropped, so `# [Orchestrator] Terra · row layout` reads as `row layout`. Other titles are left as written
-- a status glyph: running (breathing), waiting, idle, failed or finished
+- its status, in colour: green is running, yellow is waiting for you
 - the model, current tool activity and time spent in the current state, when available
 - context and cache figures from the last observed request
 
@@ -113,32 +113,38 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 ## Insights
 
-Open **Insights** from the dock. The hero shows the total for the selected range and metric, followed by the provider split. Below it are **Models** (or **By work** when ledger data exists; use the segmented toggle to switch), quota, activity and chart sections.
+Open **Insights** from the dock. The top line is the total for the range and metric you pick, with the split between providers. Click a provider's name to leave it out.
 
-- **Quota used** shows the current percentage and time to reset for each available provider and quota window.
-- The activity strip shows **Sessions**, **Subagents**, **Cache hit rate** and **Active hours** when data is available.
-- The **Daily** or **Hourly** chart has points you can inspect with the keyboard.
-- Choose **24h**, **7d** or **30d**, and switch between **Tokens** and **Cost**. Use the **Refresh** icon to reload Insights.
-- Partial costs are shown as lower bounds (≥); models without a known price are marked **Unpriced**. More than five models fold into **Other (n)**.
-- Cost is an estimate for comparison, not a bill.
+Below it are three graphs. Move between them with the arrows, the Left and Right keys, or their names:
+
+- **Usage** has one bar per day, or per hour for 24h. Point at a bar to see that day's numbers.
+- **Models** shows each model's share. Point at a slice to see its tokens, its cost and the work it did.
+- **Work** shows each kind of work, such as building or reviewing, and the models that did it. It needs [usage history](CONFIGURATION.md#usage-ledger-and-by-work).
+
+Other things to know:
+
+- Choose **24h**, **7d** or **30d**, and **Tokens** or **Cost**.
+- Cost is an estimate at API prices, not a bill. A partial cost shows as a lower bound (≥).
+- **Plan value** is the last 30 days' cost at API prices over what you pay. Set the price in Settings.
+- More than six models, or five kinds of work, fold into one slice.
 
 Use it to see what is eating your allowance: a model you didn't mean to use, a heavy day, or low cache reuse. It doesn't break usage down by individual chat.
 
 ## Settings
 
-The **Settings** tab sits next to Insights. Its sections appear in this order:
+The **Settings** tab sits next to Insights:
 
-1. **Widget:** lock position, keep the widget open, choose 12- or 24-hour time, and use **Position** (or **Monitor** when multiple displays are available) › **Recenter** to return it to the centre of the current screen. Recenter is disabled while locked and says “Unlock the widget to move it”.
-2. **Providers:** shows the show, collect and send flags from the policy file; these are read-only here.
-3. **After a Codex quota reset:** configure reset actions.
-4. **Plan price:** set monthly plan prices used by the “30d vs plan” comparison.
-5. **About:** shows the version and build and provides a privacy-filtered bug report to create, copy or open in a GitHub issue. For a report file, see [Attaching a debug report](CONTRIBUTING.md#attaching-a-debug-report).
+1. **Widget:** the monitor (when you have more than one), 12- or 24-hour time, and the shortcut that opens the tree.
+2. **Providers:** show or hide each provider's limits (**Auto** leaves out limits your plan doesn't have), and what you pay for it each month.
+3. **More:** **Resets, Claude and history** opens a page inside Settings, with the [reset actions](#reset-actions), [Claude options](#claude-code) and saved usage history. **Report a bug** builds a privacy-filtered report to copy; see [Attaching a debug report](CONTRIBUTING.md#attaching-a-debug-report).
+
+Lock, Keep open and Recenter are on the widget's own toolbar.
 
 Close the panel with **×** or **Escape** to return to the widget. Focus returns to the button that opened it.
 
 ## Reset actions
 
-Off by default. Configure them from Settings or the reset-action status pop-up. Each applies to a verified reset. The greeting recurs while enabled (Claude may send a first greeting to establish a window); `continue` is one-shot:
+Off by default. Set them in **Settings › Resets, Claude and history**. Each applies to a verified reset. The greeting recurs while enabled (Claude may send a first greeting to establish a window); `continue` is one-shot:
 
 - **Greeting:** sends a short greeting through the provider's own CLI once a real reset is observed. This sends a request to that provider. A greeting does not reset your allowance and does not prove work finished.
 - **Continue selected chats once:** with the needed Codex permissions, queues the exact message `continue` for eligible chats you pick, after the next verified reset. Chats that are active or can't be verified are skipped. Queued doesn't mean started.
@@ -147,7 +153,7 @@ Before acting, Branchglance checks again that the reset is real and records each
 
 ## Claude Code
 
-Claude collection is off until you turn it on in **Claude tracking**.
+Claude collection is off until you turn it on in **Settings › Resets, Claude and history › Track Claude chats**.
 
 - Turning it on backs up your existing Claude Code settings file, then adds Branchglance-owned hooks. Your other hooks stay as they are.
 - The hooks record event metadata only: identifiers, model and tool categories, state, and the workspace drive and final folder name. They never record prompts, tool inputs or outputs, full paths or chat titles. Titles are read from local transcripts for display only.

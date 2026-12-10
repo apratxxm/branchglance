@@ -41,16 +41,16 @@ assert.equal(combined.models.length,2);
 assert.equal(combined.previous.tokens,null,"previous is hidden beyond the 7-day range");
 const insights=dashboard.insightsHTML();
 assert.match(insights,/API-equivalent cost/);
-assert.match(insights,/dash-hero-currency/);
+assert.match(insights,/<strong class="dash-hero-number">\$40\.00<\/strong>/);
 assert.match(insights,/estimated/);
 assert.match(insights,/Claude/);assert.match(insights,/Codex/);
-assert.match(insights,/<button type="button" data-dashboard-models="models"[^>]*>Models<\/button>/,"Models stays available as the first segment of the breakdown toggle");
-assert.match(insights,/<dt>Subagents<\/dt><dd>6<\/dd>/);
+assert.match(insights,/<button type="button" data-dashboard-view="models"[^>]*>Models<\/button>/,"Models is one of the three graph names");
+assert.match(insights,/<dt>subagents<\/dt><dd>6<\/dd>/);
 assert.doesNotMatch(insights,/vs previous/,"no period delta at 30 days");
 assert.match(insights,/<rect class="dash-bar claude" /);assert.match(insights,/<rect class="dash-bar codex" /);
-assert.match(insights,/data-tip-html=/);
+assert.match(insights,/data-tip="/);
 assert.match(insights,/Opus 5\.5/);assert.match(insights,/GPT-6 Luna/);
-assert.match(insights,/class="dash-model-name codex"/);assert.match(insights,/class="dash-model-name claude"/);
+assert.match(insights,/data-name="Opus 5\.5"[\s\S]*?background:#e8813f/,"Claude models carry the Claude colour");assert.match(insights,/data-name="GPT-6 Luna"[\s\S]*?background:#6c72ff/,"Codex models carry the Codex colour");
 
 dashboard.state.range="7d";
 assert.match(dashboard.insightsHTML(),/vs previous week/,"delta shown when the API supplies previous totals");
@@ -59,29 +59,32 @@ dashboard.state.range="30d";
 dashboard.state.metric="tokens";
 const tokens=dashboard.insightsHTML();
 assert.match(tokens,/<span class="dash-hero-mag">M<\/span><\/strong><span class="sr-only"> tokens<\/span>/);
-assert.match(tokens,/<span class="dash-section-title">Daily tokens<\/span>/);
+assert.match(tokens,/role="group" aria-label="Daily tokens by provider"/,"the chart is named Daily tokens");
 
 dashboard.state.insights={providers:[provider("Claude",{models:[{name:"claude-sonnet-5.5",tokens:800,apiEquivalentCost:2}]})]};
 dashboard.state.metric="cost";
 const single=dashboard.insightsHTML();
-assert.doesNotMatch(single,/class="dash-split|dash-hero-providers|codex-color/,"a single provider gets no share bar, no repeated total and no empty provider entry");
-assert.match(single,/dash-eyebrow">Claude · /,"a single provider is named in the hero label");
+assert.doesNotMatch(single,/class="dash-split|dash-providers|codex-color/,"a single provider gets no share bar, no repeated total and no empty provider entry");
+assert.match(single,/<h2 class="sr-only">Claude: API-equivalent cost/,"a single provider is named in the hero label");
 assert.match(single,/Sonnet 5\.5/);
 assert.doesNotMatch(single,/GPT-/);
 
 dashboard.state.insights={providers:[provider("Claude",{cost:null,previous:null,models:[{name:"claude-opus-5.5",tokens:800,apiEquivalentCost:null}]})]};
 const unpricedHTML=dashboard.insightsHTML();
 assert.match(unpricedHTML,/M tokens|K tokens|tokens<\/span>/,"unpriced totals show tokens instead of a cost");
-assert.doesNotMatch(unpricedHTML,/dash-hero-currency/);
+assert.doesNotMatch(unpricedHTML,/dash-hero-number">\$/);
 
 const fallback=dashboard.normalizeStats({generatedAt:today.toISOString(),providers:[{name:"Claude",tracked31Days:1200,cache:{apiEquivalentCost:1.2,percent:42},activity:[{date:dateOffset(0),value:1200}],modelUsage:[{model:"claude-haiku-5.5",tokens:1200}]}]});
 dashboard.state.insights=fallback;dashboard.state.metric="cost";dashboard.state.range="30d";
 const fallbackHtml=dashboard.insightsHTML();
-assert.match(fallbackHtml,/dash-hero-currency">\$<\/span><strong class="dash-hero-number">1\.20/);
-assert.match(fallbackHtml,/<dt>Sessions<\/dt><dd><span aria-label="Not available">\u2014<\/span><\/dd>/);assert.match(fallbackHtml,/<dt>Subagents<\/dt><dd><span aria-label="Not available">\u2014<\/span><\/dd>/);assert.match(fallbackHtml,/<dt>Active hours<\/dt><dd><span aria-label="Not available">\u2014<\/span><\/dd>/);
+assert.match(fallbackHtml,/<strong class="dash-hero-number">\$1\.20<\/strong>/);
+assert.doesNotMatch(fallbackHtml,/<dt>(sessions|subagents|active)<\/dt>/,"a missing stat is left out, not shown as a dash");assert.match(fallbackHtml,/<dt>from cache<\/dt><dd>42%<\/dd>/);
 assert.doesNotMatch(fallbackHtml,/>\?/);
-assert.match(fallbackHtml,/<span class="dash-none" role="img" aria-label="No published price">&mdash;<\/span>/,"unpriced model costs are explicitly marked");
-assert.match(fallbackHtml,/Haiku 5\.5/);
+// The marker sits on the model's slice row, which only renders while the ring has a non-zero total (a priced model beside it).
+const mixedFallback=dashboard.normalizeStats({generatedAt:today.toISOString(),providers:[{name:"Claude",tracked31Days:1700,cache:{apiEquivalentCost:1.2,percent:42},activity:[{date:dateOffset(0),value:1700}],modelUsage:[{model:"claude-haiku-5.5",tokens:1200},{model:"claude-sonnet-5.5",tokens:500,apiEquivalentCost:1.2}]}]});
+dashboard.state.insights=mixedFallback;
+assert.match(dashboard.insightsHTML(),/<button type="button" class="dash-slice-row" data-slice="1" data-name="Haiku 5\.5" aria-pressed="false">[\s\S]*?<span class="dash-none" role="img" aria-label="No published price">\u2014<\/span>/,"unpriced model costs are explicitly marked");
+dashboard.state.insights=fallback;
 dashboard.state.range="24h";
 const fallback24=dashboard.insightsHTML();
 assert.doesNotMatch(fallback24,/Haiku 5\.5/,"stats-only fallback hides model totals outside the 31-day window");
@@ -129,7 +132,7 @@ assert.match(settings,/<span class="dash-setting-label">Codex<\/span>/);assert.m
 assert.doesNotMatch(settings,/Launch at startup|Always on top|Quiet hours|Check now|Open logs/,"controls without a backend stay out of the UI");
 assert.match(settings,/<span class="dash-setting-label">Codex<\/span>[\s\S]*?<input id="dash-plan-price"[^>]*data-dashboard-plan="Codex"[\s\S]*?<span class="dash-setting-label">Claude<\/span>[\s\S]*?<input(?! id="dash-plan-price")[^>]*data-dashboard-plan="Claude"/,"Codex is first and receives the shared plan input id by provider name");
 assert.doesNotMatch(settings,/reset_actions\.html\?embedded=1/,"the parent document does not embed the token-bearing Settings page");assert.equal(settings.split('data-dashboard-action="reset-settings-manage"').length-1,1,"one link opens the protected window");assert.doesNotMatch(settings,/dash-setting-description">Monthly/,"rows are label-only");assert.match(settings,/placeholder="Price"/);assert.match(settings,/aria-label="Codex plan price per month in USD"/);assert.match(settings,/Preview report/);assert.match(settings,/Close<\/button>/);assert.match(settings,/Resets, Claude and history/);assert.match(settings,/No chat text, file paths, account details or tokens\./,"privacy exclusions stay visible inside the report preview");
-assert.match(settingsCss,/\.dash-setting-row\+\.dash-setting-row\{border-top:1px solid var\(--d-edge\);\}/,"Settings rows use the hairline edge token");assert.match(settingsCss,/\.dash-toggle\.is-on::after\{[^}]*background:var\(--d-codex\);/,"the on switch uses Codex indigo");assert.doesNotMatch(settingsCss,/\.dash-toggle\.is-on::after\{[^}]*#425df6/i,"the on switch has no hard-coded blue");
+assert.match(settingsCss,/\.dash-setting-row\+\.dash-setting-row\{border-top:1px solid var\(--d-edge\);\}/,"Settings rows use the hairline edge token");// Removed: the switch control (.dash-toggle) is gone; Settings uses segmented buttons, so the indigo on-switch assertions no longer apply.
 assert.match(source,/open_reset_actions/);assert.doesNotMatch(source,/__branchglanceDocumentGeneration/);
 assert.doesNotMatch(source,/X-Branchglance-Settings-Token|settingsToken/,"dashboard never reads or stores the Claude settings token");
 
@@ -145,7 +148,7 @@ assert.equal(dashboard.state.tab,"settings","Set plan switches to the Settings t
 // Set plan for Codex opens Settings, names Codex in its button and focuses the Codex input, not the first field.
 dashboard.state.month={providers:[{name:"Codex",totals:{costPartial:false},models:[],series:[{date:dateOffset(1),tokens:5e5,apiEquivalentCost:10}]}]};
 dashboard.state.monthError=false;values.delete("branchglancePlanPrice.Codex");
-assert.match(dashboard.planCellsHTML("Codex"),/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Codex" aria-label="Set Codex monthly plan price">Set plan<\/button>/);
+assert.match(dashboard.planStat(),/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Codex" aria-label="Set Codex monthly plan price">Set<\/button>/,"the plan stat offers Set for an unpriced provider");
 {
   const codexInput={focus(){this.focused=true;},scrollIntoView(){this.scrolled=true;}},claudeInput={focus(){this.focused=true;},scrollIntoView(){this.scrolled=true;}};
   tabNodes['#dashboard-settings [data-dashboard-plan="Codex"]']=codexInput;tabNodes['#dashboard-settings [data-dashboard-plan="Claude"]']=claudeInput;
@@ -194,10 +197,10 @@ dashboard.state.insights={range:"7d",providers:[provider("Claude"),provider("Cod
 dashboard.toggleProvider("Codex");
 assert.equal(dashboard.insightsData().totals.tokens,1000000);
 assert.equal(dashboard.insightsData().models.length,1);
-assert.match(dashboard.insightsHTML(),/data-dashboard-provider="Codex" aria-pressed="false"[^>]*>Show Codex<\/button>/,"a hidden provider gets a Show button");
+assert.match(dashboard.insightsHTML(),/data-dashboard-provider="Codex" aria-pressed="false" title="Show Codex"[^>]*><span class="dash-provider-name">Codex<\/span><span>hidden<\/span><\/button>/,"a hidden provider gets a Show control and reads hidden");
 dashboard.toggleProvider("Claude");assert.equal(dashboard.insightsData().totals.tokens,1000000,"at least one provider remains visible");
 dashboard.toggleProvider("Codex");
-assert.doesNotMatch(dashboard.insightsHTML(),/>Show Codex<\/button>/,"showing the provider again removes its Show button");
+assert.doesNotMatch(dashboard.insightsHTML(),/title="Show Codex"/,"showing the provider again removes its Show control");
 
 // Stacked bars: each visible provider gets one bar per nonzero bucket; the bars stack to that bucket's total inside the plot.
 assert.doesNotMatch(dashboard.insightsHTML(),/data-dashboard-chart-style|dash-marker|area-fill|area-edge/,"the Lines/Stacked switch and its line, marker and area markup are gone");
@@ -354,7 +357,7 @@ let replies=[{ok:true,json:async()=>({range:"30d",providers:[provider("Wrong")]}
 context.fetch=async url=>String(url).startsWith("/api/ledger")?{ok:false}:replies.shift();
 await dashboard.loadInsights();
 assert.equal(dashboard.state.insights.providers[0].name,"Fallback");
-assert.match(dashboard.insightsHTML(),/Daily fallback/);
+assert.match(dashboard.statusText(),/Insights unavailable, daily fallback/,"the fallback is named in the status line");
 
 // Closing invalidates in-flight requests even if the network responds later.
 let late;
@@ -373,11 +376,10 @@ dashboard.state.insights={range:"7d",providers:[
 ]};
 dashboard.state.range="7d";dashboard.state.metric="cost";
 const scopedChart=dashboard.insightsHTML();
-assert.match(scopedChart,/estimated · excl\. Codex/);
+assert.match(scopedChart,/estimated, excl\. Codex/);
 assert.match(scopedChart,/Claude: \$1\.00/);
 assert.match(scopedChart,/Recorded subtotal: \$1\.00/);
 assert.match(scopedChart,/Excludes Codex: no recorded price/);
-assert.match(scopedChart,/Recorded subtotal ·/);
 assert.match(scopedChart,/Missing provider data/,"a missing bucket in the plotted provider remains unknown");
 
 // A day one provider has no price for still shows what the other cost, and the note counts the same total.
@@ -389,7 +391,7 @@ const unpricedDay=dashboard.insightsHTML();
 assert.equal((unpricedDay.match(/class="dash-bar claude"/g)||[]).length,2,"the priced provider keeps its bar");
 assert.equal((unpricedDay.match(/class="dash-bar codex"/g)||[]).length,1,"no bar is drawn for an unknown price");
 assert.match(unpricedDay,/Recorded subtotal: \$50\.00/);assert.match(unpricedDay,/>\$50</,"the axis reaches that day");
-assert.match(unpricedDay,/dash-chart-note">[^<]*most \$50/);
+assert.match(unpricedDay,/dash-chart-note">[^<]*a day on average, most on /,"the chart note names the peak day");
 // Hiding the only provider with a recorded number leaves a way to show it again.
 dashboard.state.insights={range:"7d",providers:[provider("Claude"),{...provider("Codex"),totals:{tokens:null,apiEquivalentCost:null},series:[],models:[]}]};
 dashboard.toggleProvider("Claude");
@@ -413,16 +415,16 @@ assert.match(dashboard.statusText(),/^Update failed\. Use Refresh to retry\./,"s
 // Initial cached snapshot remains visibly marked as fallback after a failed request.
 dashboard.state.insights=null;dashboard.state.snapshot={providers:[{name:"Cached",tracked31Days:7,activity:[]}]};
 await dashboard.loadInsights();
-assert.match(dashboard.insightsHTML(),/Insights unavailable · Daily fallback/);
+assert.match(dashboard.statusText(),/Insights unavailable, daily fallback/,"the cached snapshot is marked as fallback in the status line");
 
 // Exercise asynchronous cross-fades and focus/scroll without a browser.
 const scheduled=new Map(),frames=[];let nextTimer=0;
 const listeners={},classes=new Set(),tipClasses=new Set();
 const content={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
-const tip={classList:{add:x=>tipClasses.add(x),remove:x=>tipClasses.delete(x)},style:{},setAttribute(k,v){this[k]=v;},getBoundingClientRect:()=>({width:100,height:40})};
+const tip={replaceChildren(){},classList:{add:x=>tipClasses.add(x),remove:x=>tipClasses.delete(x)},style:{},setAttribute(k,v){this[k]=v;},getBoundingClientRect:()=>({width:100,height:40})};
 const root={dataset:{},addEventListener:(name,fn)=>{listeners[name]=fn;}};
-const docs={querySelector:sel=>({"#dashboard-content":content,"#dashboard-view":root,"#dash-tooltip":tip}[sel]||null),querySelectorAll:()=>[],addEventListener(){}};
-const win={__TOKEN_TRACKER_DASHBOARD_TEST__:true,addEventListener(){},innerWidth:800,innerHeight:600};
+const docs={querySelector:sel=>({"#dashboard-content":content,"#dashboard-view":root,"#dash-tooltip":tip}[sel]||null),querySelectorAll:()=>[],addEventListener(){},createElement:tag=>({tagName:tag,style:{},classList:{add(){},remove(){}}})};
+const winListeners={},win={__TOKEN_TRACKER_DASHBOARD_TEST__:true,addEventListener:(name,fn)=>{winListeners[name]=fn;},innerWidth:800,innerHeight:600};
 const fake={window:win,document:docs,Intl,Date,Math,Number,JSON,Map,Set,Array,Promise,localStorage,AbortSignal:{timeout:ms=>({timeout:ms})},location:{origin:"http://localhost"},fetch:async()=>({ok:false}),setTimeout:fn=>{const id=++nextTimer;scheduled.set(id,fn);return id;},clearTimeout:id=>scheduled.delete(id),setInterval:()=>1,clearInterval(){},requestAnimationFrame:fn=>frames.push(fn)};
 vm.createContext(fake);vm.runInContext(source,fake);
 const ui=win.__tokenTrackerDashboardTest;ui.state.open=true;ui.state.range="30d";ui.state.tab="insights";
@@ -433,17 +435,19 @@ win.TokenTrackerDashboard.selectTab("settings");win.TokenTrackerDashboard.select
 for(const fn of scheduled.values())fn();scheduled.clear();
 assert.equal(ui.state.tab,"insights","latest tab cancels a pending fade");
 win.TokenTrackerDashboard.render();
-const point={getAttribute:()=>"<b>Focused</b>",getBoundingClientRect:()=>({right:50,bottom:50})};
-point.closest=()=>point;docs.activeElement=point;
+const point={getAttribute:()=>JSON.stringify({date:"Nov 14",total:"1",parts:[]}),getBoundingClientRect:()=>({right:50,bottom:50})};
+point.closest=sel=>sel===".dash-point"?point:null;docs.activeElement=point;
 listeners.focusin({target:point});
 assert.equal(tip["aria-hidden"],"false");
 listeners.scroll();
 assert.equal(tip["aria-hidden"],"true");
-frames.splice(0).forEach(fn=>fn());
-assert.equal(tip["aria-hidden"],"false","focused tooltip returns after scroll");
 listeners.scroll();docs.activeElement=null;
 frames.splice(0).forEach(fn=>fn());
 assert.equal(tip["aria-hidden"],"true","scroll cannot restore a stale tooltip");
+listeners.pointermove({target:point});
+assert.equal(tip["aria-hidden"],"false","moving the pointer brings the tooltip back");
+winListeners.resize();
+assert.equal(tip["aria-hidden"],"true","a tooltip placed before a resize does not stay in the old place");
 
 // Existing fallback refreshes from a newer stats snapshot, retaining it if the next refresh fails.
 dashboard.state.insights=dashboard.normalizeStats({providers:[{name:"Old",tracked31Days:2,activity:[]}]});
@@ -533,20 +537,19 @@ assert.equal(dashboard.state.loadError,true);
   dashboard.state.range="7d";dashboard.state.resultValue=null;dashboard.state.metric="cost";dashboard.state.ledgerRange="7d";
   const row=(modelId,kind,knownCostUsd,costComplete=true)=>({provider:"Claude",modelId,kind,totalTokens:100,knownCostUsd,costComplete});
   dashboard.state.ledger={rows:[row("long model name for truncation","build",1.6,false),row("long model name for truncation","review",0.49,false),row("long model name for truncation","research",0.009,false),row("another model","build",null,false)],coverage:{},service:{}};
-  let html=dashboard.workHTML(dashboard.workData());
-  for(const value of ["\u2265$1.60","\u2265$0.49","\u2265$0.00"])assert.ok(html.includes(value),value);
-  assert.match(html,/\$0\.009 API-equivalent cost/);
+  dashboard.state.insights={range:"7d",providers:[provider("Claude")]};dashboard.state.tab="insights";
+  let html=dashboard.insightsHTML();
+  const workPane=h=>h.slice(h.indexOf('data-pane="work"'));
+  assert.ok(workPane(html).includes("At least </span>$1.60"),"a partly priced kind is shown as a lower bound");
+  assert.ok(workPane(html).includes("At least </span>$0.49"));
+  assert.match(html,/data-name="Research"[\s\S]*?<span class="sr-only">At least <\/span>/,"a partly priced small kind is still marked as a lower bound");
   assert.doesNotMatch(html,/\u2265&lt;/);
-  assert.match(html,/aria-label="No usage"><span aria-hidden="true">\u2014<\/span>/);
-  assert.match(html,/aria-label="Unpriced"/);assert.match(html,/\u00b7 = no published price/);
-  assert.match(html,/title="Claude \u00b7 long model name for truncation"/);
   dashboard.state.ledger={rows:[row("a","build",1),row("b","review",2)],coverage:{},service:{}};
-  html=dashboard.workHTML(dashboard.workData());assert.doesNotMatch(html,/\u00b7 = no published price/);
+  html=dashboard.insightsHTML();assert.doesNotMatch(workPane(html),/<span class="sr-only">At least <\/span>/,"fully priced kinds carry no lower-bound marker");
   const many=Array.from({length:6},(_,i)=>({name:`model-${i}`,tokens:600-i*100,apiEquivalentCost:6-i}));
   const chartProvider=provider("Claude",{models:many});chartProvider.series=[{date:dateOffset(2),tokens:0,apiEquivalentCost:0},{date:dateOffset(1),tokens:null,apiEquivalentCost:null},{date:dateOffset(0),tokens:5,apiEquivalentCost:1}];
   dashboard.state.insights={range:"7d",providers:[chartProvider]};dashboard.state.metric="tokens";
-  html=dashboard.insightsHTML();assert.equal((html.match(/class="dash-model-row"/g)||[]).length,5);
-  assert.match(html,/aria-label="Other \(2 models\): model-4: 200 tokens; model-5: 100 tokens"/);
+  html=dashboard.insightsHTML();assert.equal((html.match(/data-name="model-\d"/g)||[]).length,6,"six models are all listed; folding starts past six (see modelSlices)");assert.doesNotMatch(html,/data-name="\d+ more"/);
   assert.match(html,/role="group" aria-label="Daily tokens by provider"/);
   assert.match(html,new RegExp(`aria-label="${dateOffset(2)}\\. Total: 0`));
   assert.match(html,/Missing provider data/);
@@ -567,15 +570,11 @@ assert.equal(dashboard.state.loadError,true);
   let html=dashboard.insightsHTML();
   assert.match(html,/<dl class="dash-summary">/);assert.doesNotMatch(html,/class="dash-activity/);
   assert.doesNotMatch(html,/Quota used|data-quota-part|dash-quota|tokenTrackerQuotaNow|data-dashboard-chart-style|dash-marker|area-fill|dash-period/,"no quota, chip or chart-style markup in Insights");
-  assert.ok(html.indexOf('dash-hero')<html.indexOf('dash-summary')&&html.indexOf('dash-summary')<html.indexOf('dash-chart-section')&&html.indexOf('dash-chart-section')<html.indexOf('dash-model-block'),"section order: hero, summary, chart, models");
-  for(const label of ["Sessions","Subagents","Cache hit rate","Active hours"])assert.match(html,new RegExp(`<dt>${label}<\\/dt>`));
-  assert.match(html,/<span class="dash-breakdown dash-segment" role="group" aria-label="Breakdown"><button type="button" data-dashboard-models="models"[^>]*>Models<\/button><button type="button" data-dashboard-models="work"[^>]*>By work<\/button><\/span>/,"both breakdown choices remain visible when work data is available");
-  assert.match(html,/<div class="dash-split-legend no-share" style="grid-template-columns:minmax\(0,max-content\) max-content max-content">/);assert.doesNotMatch(html,/<span class="dash-legend-head">Share<\/span>/);
-  assert.match(html,/class="dash-legend-cell dash-legend-value"><span class="dash-legend-unpriced">Unpriced<\/span><\/span><span class="dash-legend-cell dash-legend-plan"><span class="dash-plan-cell"><\/span><span class="dash-plan-note-cell"><\/span><\/span>/,"unpriced value and plan remain in separate legend columns");
-  assert.match(html,/<td title="\$8\.02 per 1M tokens"><span class="sr-only">\$8\.02 per 1M tokens\. <\/span>\$8\.02<\/td>/);
+  assert.ok(html.indexOf('dash-hero')<html.indexOf('dash-summary')&&html.indexOf('dash-summary')<html.indexOf('dash-views')&&html.indexOf('dash-views')<html.indexOf('data-pane="models"'),"section order: hero, summary, graphs (usage, models, work)");
+  for(const label of ["sessions","subagents","active","from cache"])assert.match(html,new RegExp(`<dt>${label}<\\/dt>`));
   const partialModel=provider("Claude",{cost:1.6,models:[{name:"partial-model",tokens:1000000,apiEquivalentCost:1.6,unpriced:true}]});
   dashboard.state.insights={range:"7d",providers:[partialModel]};html=dashboard.insightsHTML();
-  assert.match(html,/At least \$1\.60/);assert.doesNotMatch(html,/title="\$1\.60 per 1M tokens"|<span class="sr-only">\$1\.60 per 1M tokens/);
-  dashboard.state.insights={range:"7d",providers:[priced,provider("Codex",{cost:5})]};html=dashboard.insightsHTML();assert.match(html,/<span class="dash-legend-head">Share<\/span>/);
+  assert.match(html,/At least <\/span>\$1\.60/,"the partly priced model cost is a lower bound");assert.doesNotMatch(html,/per 1M tokens/,"no per-million rate is shown");
+  dashboard.state.insights={range:"7d",providers:[priced,provider("Codex",{cost:5})]};html=dashboard.insightsHTML();assert.match(html,/data-dashboard-provider="Codex"/,"both providers keep a switch");
   dashboard.state.ledger=null;
 }

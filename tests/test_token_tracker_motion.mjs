@@ -45,10 +45,10 @@ assert.match(dashboardCss,/@media\(prefers-reduced-motion:reduce\)\{[^}]*\}body\
 assert.match(dashboardCss,/#dashboard-view\[data-open-compact="true"\] #dashboard-insights:not\(\[hidden\]\)\{[^}]*height:max-content;max-height:100%;overflow-x:hidden;overflow-y:auto/,"a compact-open dashboard keeps taller range content scrollable inside the fixed frame");
 assert.match(dashboardCss,/#dashboard-view\[data-open-compact="true"\] #dashboard-insights::-webkit-scrollbar\{display:block!important;width:4px!important;height:4px!important;\}/);
 assert.match(dashboardCss,/#dashboard-view\[data-open-compact="true"\] #dashboard-insights \.dash-lower\{flex:0 0 auto;\}/,"compact-open lower content keeps its full height inside the scroll area");
-assert.match(dashboardCss,/#dashboard-view\[data-open-compact="true"\] #dashboard-insights \.dash-chart-section\{min-height:194px;\}/,"compact-open scrolling preserves the chart section minimum height");
+// Removed: .dash-insights-body wrapper no longer exists (its flex split is now .dash-views flex:1 1 auto).
 assert.match(dashboardCss,/#dashboard-insights:not\(\[hidden\]\)\{[^}]*overflow-x:hidden;overflow-y:auto;[^}]*scrollbar-width:thin;scrollbar-color:var\(--d-mute\) transparent/,"Insights scrolls vertically at every panel height");
-assert.match(dashboardCss,/\.dash-insights-body\{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;\}/,"the chart and fixed-height middle section share the available height");
-assert.match(dashboardCss,/\.dash-chart-section\{flex:1 1 auto;[^}]*min-height:194px/,"the chart takes remaining height while retaining the V160 minimum");
+assert.match(dashboardCss,/\.dash-views\{flex:1 0 356px;[^}]*min-height:356px/,"the graph section takes the remaining height");
+assert.match(dashboardCss,/\.dash-plot\{[^}]*min-height:140px/,"the plot keeps a 140px minimum (replaces the 194px section minimum)");
 const switchingSelector=dashboardCss.match(/([^{}]+)\{opacity:\.12;transform:translateY\(2px\);\}/)?.[1].trim()||"";
 const hiddenSelector='body[data-notch-mode="dashboard"] #dashboard-content.dashboard-transition-hidden';
 const specificity=selector=>{const normalized=selector.replace(/:not\(([^)]*)\)/g,"$1");return [(normalized.match(/#[\w-]+/g)||[]).length,(normalized.match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g)||[]).length,(normalized.match(/(?:^|\s|[>+~])(?:[a-z][\w-]*)/gi)||[]).length];};
@@ -229,7 +229,7 @@ assert.equal(root.style["--runway-inspect-layout-width"],"536px");
   const api=win.__tokenTrackerDashboardTest,state=api.state;state.open=true;state.range='24h';
   state.tab='settings';state.range='30d';state.resultRange='30d';state.insights={range:'30d',providers:[{name:'Codex',totals:{tokens:0},series:[],models:[]}]};
   assert.equal(win.TokenTrackerDashboard.windowHeight(),478,"a cached empty selected range opens compact even when Settings is selected");
-  state.insights={range:'30d',providers:[{name:'Codex',totals:{tokens:500},series:[],models:[]}]};assert.equal(win.TokenTrackerDashboard.windowHeight(),608,"a populated selected-range cache keeps the normal open height");
+  state.insights={range:'30d',providers:[{name:'Codex',totals:{tokens:500},series:[],models:[]}]};assert.equal(win.TokenTrackerDashboard.windowHeight(),548,"a populated selected-range cache keeps the normal open height (DASHBOARD_HEIGHT 548)");
   state.insights=null;state.resultRange=null;state.tab='insights';state.range='24h';
   win.TokenTrackerDashboard.selectTab('settings');assert.equal(view.dataset.tab,'settings');assert.equal(state.tab,'insights');
   api.setRange('24h');assert.equal(view.dataset.tab,'insights');assert.equal(state.tab,'insights');assert.equal(pending.size,0,'an already-selected range cancels the pending tab transition and restores Insights controls');
@@ -301,6 +301,6 @@ assert.equal(root.style["--runway-inspect-layout-width"],"536px");
   assert.equal(nativeResizes,openingResizes,'populated and empty range changes do not call set_notch to resize the OS window');
   T.closeDashboard();advanceFakeTime(90);context.window.tokenTrackerNotchSettled('controls',false,T.dashboardState.generation);advanceFakeTime(90);
   rangePref='30d';state.resultRange='7d';state.insights.range='7d';state.insights.providers[0].totals.tokens=500;
-  assert.equal(T.openDashboard(),true);assert.equal(T.dashboardState.height,608,"a populated cached response for another range keeps the normal open-height rule");
+  assert.equal(T.openDashboard(),true);assert.equal(T.dashboardState.height,548,"a populated cached response for another range keeps the normal open-height rule (DASHBOARD_HEIGHT 548)");
   T.closeDashboard();advanceFakeTime(90);context.window.tokenTrackerNotchSettled('controls',false,T.dashboardState.generation);advanceFakeTime(90);
 }

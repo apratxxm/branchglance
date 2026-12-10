@@ -1129,7 +1129,7 @@ def test_dashboard_assets_expose_insights_controls_without_settings_token_access
     assert 'window.TokenTrackerSetClockFormat' in dashboard
     assert 'TokenTrackerFormatModel' in dashboard
     assert 'X-Branchglance-Settings-Token' not in dashboard and 'settingsToken' not in dashboard
-    assert 'dash-chart-section' in styles and 'prefers-reduced-motion:reduce' in styles
+    assert '.dash-views' in styles and 'prefers-reduced-motion:reduce' in styles
     assert '.area-fill.claude' in styles and '.area-fill.codex' in styles
 
 

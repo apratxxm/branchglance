@@ -61,7 +61,7 @@ def test_bridge_operation_allowlists_match_the_only_public_api_methods():
     main_public = {name for name in dir(main) if not name.startswith("_") and callable(getattr(main, name))}
     settings_public = {name for name in dir(settings) if not name.startswith("_") and callable(getattr(settings, name))}
     assert main_public == widget._MAIN_BRIDGE_OPERATIONS
-    assert settings_public == widget._SETTINGS_BRIDGE_OPERATIONS == {"save_ledger_csv"}
+    assert settings_public == widget._SETTINGS_BRIDGE_OPERATIONS == {"close_settings", "save_ledger_csv"}
 
 
 def test_busy_native_bridge_receipt_returns_retryable_failure_only_to_current_document():

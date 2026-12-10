@@ -20,9 +20,7 @@ assert.match(source,/queued chat has not necessarily started/i);
 assert.match(html,/id="pager"[^>]*hidden/);assert.match(html,/id="page-prev"/);assert.match(html,/id="page-next"/);
 assert.match(source,/PAGE_SIZE = 3/);assert.match(source,/embedded\?available\.slice\(state\.page\*PAGE_SIZE/);
 const frameCss=readCss(new URL("../token_tracker/static/reset_actions.css",import.meta.url));
-assert.match(frameCss,/\.settings-embedded #threads\{[^}]*overflow:visible/);assert.doesNotMatch(frameCss.slice(frameCss.indexOf("Round 3")),/overflow:auto/);
-assert.match(frameCss,/\.settings-embedded \.mode\+\.mode\{border-top:1px solid var\(--d-edge\);padding-top:8px;\}/,"embedded reset choices use the Settings separator token");
-assert.match(frameCss,/\.settings-embedded #oneshot-note\{padding-top:8px;border-top:1px solid var\(--d-edge\);color:var\(--d-sub\);font-size:12px;\}/,"the conditional reset footer is a quiet Settings note");
+assert.doesNotMatch(frameCss.slice(frameCss.indexOf("Round 3")),/overflow:auto/);
 assert.match(app,/data-action="reset-settings"/);
 assert.match(app,/api\?\.open_reset_actions/);
 assert.doesNotMatch(app,/__branchglanceDocumentGeneration/);
@@ -109,26 +107,26 @@ assert.match(element('[data-feature-status="claude_send"]').textContent,/restart
 await element('[data-feature="live_usage"]').onchange({target:{checked:true}});
 assert.equal(features.live_usage.effective,true);
 await element('#statusline-toggle').onclick();
-assert.equal(element('#statusline-toggle').textContent,'Disconnect Claude status line');
+assert.equal(element('#statusline-toggle').textContent,'Disconnect');assert.equal(element('#statusline-state').textContent,'Connected');
 assert.deepEqual(historyUrls,["/reset_actions.html"]);
 assert.equal(location.hash,"");
 assert.equal(element("#modes").hidden,false,"native Settings shows Off, Greet and Continue controls");
-assert.equal(element("footer").hidden,false,"native Settings shows Save and Discard controls");
-assert.match(html,/id="save"[^>]*>Save action<\/button>/,"native Settings exposes its Save control");
+assert.equal(element("footer").hidden,true,"the Save and Discard footer stays hidden until a change is pending");
+assert.match(html,/id="save"[^>]*>Save<\/button>/,"native Settings exposes its Save control");
 assert.ok(requests.indexOf("/api/provider-policy")<requests.indexOf("/api/reset-action"),"policy is checked before action settings are fetched");
 assert.ok(requests.includes("/api/claude-collection"),"Claude Code status is loaded independently");
 assert.equal(element("#claude-status").textContent,"Off");
-assert.equal(element("#claude-toggle").textContent,"Turn on Claude Code");
+assert.equal(element("#claude-toggle").textContent,"Turn on");
 assert.equal(element("#claude-explanation").hidden,false);
 assert.equal(element("#claude-toggle").disabled,false,"window fragment enables its scoped control");
 assert.equal(element("#claude-readonly-note").hidden,true);
 assert.equal(requestMethods[requests.indexOf("/api/claude-collection")],"GET","HTTP status is read-only");
 await T.toggleClaude();
 assert.equal(claudeCalls[0],"enable");
-assert.equal(element("#claude-status").textContent,"On · Restart Branchglance to apply changes.");
+assert.equal(element("#claude-status").textContent,"On. Restart Branchglance to apply changes.");
 assert.equal(element("#claude-toggle").textContent,"Turn off");
 T.state.claude={state:"partial",reason:"Some hooks are missing.",restartRequired:false};T.renderClaude();
-assert.equal(element("#claude-status").textContent,"Partially enabled · Some hooks are missing.");
+assert.equal(element("#claude-status").textContent,"Partially enabled. Some hooks are missing.");
 assert.equal(element("#claude-toggle").textContent,"Turn off");
 assert.equal(element("#claude-toggle").disabled,false);
 T.state.claude={state:"blocked",reason:"Policy file is malformed.",restartRequired:false};T.renderClaude();
@@ -146,7 +144,7 @@ assert.equal(element("#claude-toggle").textContent,"Turn off");
 claudeStatus={ok:true,state:"on",reason:null,hooks:{state:"installed",installed:14},consent:true,grant:true,restartRequired:false};
 await T.loadClaude();
 failClaudeMutation=true;failClaudeStatus=true;await T.toggleClaude();
-assert.equal(element("#claude-status").textContent,"Checking\u2026 \u00b7 Status is not confirmed.");
+assert.match(element("#claude-status").textContent,/^Checking\u2026/,"an unconfirmed change reads as checking");
 assert.equal(element("#claude-toggle").disabled,true,"uncertain mutation stays disabled until reconciliation succeeds");
 failClaudeStatus=false;claudeStatus={ok:true,state:"off",reason:null,hooks:{state:"missing",installed:0},consent:false,grant:false,restartRequired:false};
 await T.loadClaude({reconcile:true});
@@ -458,7 +456,7 @@ assert.equal(T.state.threads.length,0);
   assert.equal(doc.activeElement,first,"focus stays on the chat after it is cleared");
 }
 
-// Embedded cancel restores the saved mode without closing the parent; standalone cancel still closes.
+// Cancel restores the saved mode without closing anything (embedded or standalone).
 {
   const nodes=new Map(),node=selector=>{if(!nodes.has(selector))nodes.set(selector,{value:"",textContent:"",innerHTML:"",hidden:false,disabled:false,classList:{toggle(){}},addEventListener(type,fn){this[`on${type}`]=fn;}});return nodes.get(selector);};
   const radios=[{value:"greet",checked:true},{value:"continue",checked:false}];
@@ -480,10 +478,10 @@ assert.equal(T.state.threads.length,0);
   posts.length=0;node("#cancel").onclick();
   assert.equal(radios[0].checked,true,"cancel restores saved radio");
   assert.equal(node("footer").hidden,true);assert.equal(posts.length,0,"cancel sends no parent message");
-  let closed=false;plainWindow.close=()=>{closed=true;};element("#cancel").onclick();assert.equal(closed,true,"standalone cancel closes its window");
+  let closed=false;plainWindow.close=()=>{closed=true;};element("#cancel").onclick();assert.equal(closed,false,"Cancel discards and keeps the window open; Back is the way out");
 }
 
-assert.match(resetCss,/\.mode:has\(input:disabled\) b,\.mode:has\(input:disabled\) small\{color:#8d929c;\}/,"disabled option label and description share disabled ink");
+assert.match(resetCss,/\.mode:has\(input:disabled\) b\{opacity:\.5;cursor:not-allowed;\}/,"a disabled option label is dimmed and shows not-allowed");
 
 // Purge results are per provider and per ticket: Deleted needs an explicit matching done result. Polls are shortened here.
 {

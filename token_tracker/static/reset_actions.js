@@ -3,9 +3,10 @@
   const embedded=new URLSearchParams(window.location.search).get("embedded")==="1";
   let policyFailed=false;
   if(embedded){document.querySelectorAll("#ledger-history .ledger-row").forEach(row=>row.remove());document.documentElement.classList.add("settings-embedded");document.body.classList.add("settings-embedded");document.body.dataset.source="Codex";}
-  let settingsToken="";
+  let settingsToken="",docked=false;
   try {
-    settingsToken=new URLSearchParams((window.location?.hash||"").replace(/^#/g,"")).get("t")||"";
+    const opened=new URLSearchParams((window.location?.hash||"").replace(/^#/g,""));
+    settingsToken=opened.get("t")||"";docked=opened.get("docked")==="1";
     window.history?.replaceState?.(null,"",`${window.location.pathname}${window.location.search}`);
   } catch {}
   const state = { action: null, serverActionFingerprint: null, threads: [], selected: new Set(), busy: false, loaded: false, actionReady: false, threadsReady: false, dirty: false, actionChanged: false, policy: null, policyReady: false, canGreet: false, canContinue: false, claude: null, claudeBusy: false, page: 0, ledger: null, purge: {}, purgeSequence: 0, exportBusy: false, exportStatus: "", exportError: false };
@@ -41,8 +42,8 @@
         if(note)note.textContent=[value.env_locked?'Set by environment.':'',value.restart_pending?'Applies after restart.':'',name==='claude_send'?'Requires Claude collection consent; applies after restart.':''].filter(Boolean).join(' ');
       }
       const button=$('#statusline-toggle'),label=$('#statusline-state');
-      if(button){button.disabled=!settingsToken;button.textContent=statuslineConnected?'Disconnect Claude status line':'Connect Claude status line';}
-      if(label)label.textContent=statuslineConnected?'Status line: connected':'Status line: not connected';
+      if(button){button.disabled=!settingsToken;button.textContent=statuslineConnected?'Disconnect':'Connect';}
+      if(label)label.textContent=statuslineConnected?'Connected':'Not connected';
     } catch(e){const note=$('#feature-message');if(note)note.textContent=e.message;}
   }
   async function changeFeature(name,value) {
@@ -78,10 +79,10 @@
     const value=state.claude,status=$("#claude-status"),button=$("#claude-toggle"),explanation=$("#claude-explanation"),readOnly=$("#claude-readonly-note");
     if(!value){status.textContent="Unavailable";button.textContent="Turn on Claude Code";button.disabled=true;explanation.hidden=true;readOnly.hidden=canChangeClaude();return;}
     const labels={off:"Off",on:"On",partial:"Partially enabled",blocked:"Blocked",unavailable:"Unavailable",vetoed:"Turned off by an environment setting",checking:"Checking?"};
-    status.textContent=value.state==="checking"?"Checking… · Status is not confirmed.":[labels[value.state]||"Unavailable",value.reason,value.restartRequired?"Restart Branchglance to apply changes.":""].filter(Boolean).join(" · ");status.title=status.textContent;
+    status.textContent=value.state==="checking"?"Checking…":[labels[value.state]||"Unavailable",value.reason,value.restartRequired?"Restart Branchglance to apply changes.":""].filter(Boolean).join(". ");status.title=status.textContent;
     const cleanup=(value.state==="blocked"||value.state==="vetoed")&&Boolean(value.consent||(value.hooks?.installed||0)>0);
     const turningOff=["on","partial"].includes(value.state)||cleanup;
-    button.textContent=turningOff?"Turn off":"Turn on Claude Code";
+    button.textContent=turningOff?"Turn off":"Turn on";
     button.disabled=state.claudeBusy||!canChangeClaude()||["checking","unavailable"].includes(value.state)||(["blocked","vetoed"].includes(value.state)&&!cleanup);
     explanation.hidden=value.state!=="off";
     readOnly.hidden=canChangeClaude();
@@ -177,11 +178,11 @@
     if(pager){pager.hidden=!embedded||available.length<=PAGE_SIZE;$("#page-info").textContent=available.length?`${state.page*PAGE_SIZE+1}–${state.page*PAGE_SIZE+visible.length} of ${available.length}`:"";$("#page-prev").disabled=state.page<=0;$("#page-next").disabled=state.page>=pages-1;}
     renderSelection();
     renderLastRun(state.action?.lastRun);
-    const saved=$("#saved-action-state");if(saved){const armed=state.action?.mode==="continue"&&state.action.armed;saved.hidden=!state.actionReady||!armed;saved.textContent=armed?`Scheduled for the next reset · ${state.action.threadIds?.length||0} chats`:"No continuation scheduled";}
+    const saved=$("#saved-action-state");if(saved){const armed=state.action?.mode==="continue"&&state.action.armed;saved.hidden=!state.actionReady||!armed;saved.textContent=armed?`Scheduled for the next reset: ${state.action.threadIds?.length||0} chats`:"No continuation scheduled";}
   }
   // Selection controls update in place so a toggled chat keeps keyboard focus (no list rebuild).
   function renderSelection() {
-    if(embedded)$("footer").hidden=!state.policyReady||!state.dirty;
+    $("footer").hidden=!state.dirty||embedded&&!state.policyReady;backWarning(false);
     $("#selected-count").textContent=`${state.selected.size} selected`;
     $("#save").disabled=state.busy||!state.policyReady||!state.actionReady||state.actionChanged||mode()==="greet"&&!state.canGreet||mode()==="continue"&&(!state.canContinue||!state.threadsReady);
   }
@@ -190,10 +191,17 @@
     const all=Array.isArray(run.targets)?run.targets:[],rows=embedded?all.slice(0,2):all,more=all.length-rows.length;
     if(embedded){const when=new Date(run.at||""),stamp=Number.isNaN(when.getTime())?String(run.at||"Time unavailable"):when.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}),skipped=all.filter(t=>t.status==="skipped").length;
       const queued=all.filter(t=>t.status==="queued").length,unknown=all.filter(t=>t.status==="unknown").length;
-      box.hidden=false;box.innerHTML=`<h2>Last reset action</h2><span>${esc(stamp)} · ${all.length} ${all.length===1?"chat":"chats"}${queued?`, ${queued} queued`:""}${skipped?`, ${skipped} skipped`:""}${unknown?`, ${unknown} unknown`:""}</span>${all.length?`<details><summary>Show details</summary><ul>${all.map(t=>`<li>${esc(titleFor(t.threadId))}: ${esc(t.status==="queued"?"Queued":t.status||"unknown")}${t.reason?` — ${esc(t.reason)}`:""}</li>`).join("")}</ul></details>`:""}`;return;}
+      box.hidden=false;box.innerHTML=`<h2>Last reset action</h2><span>${esc(stamp)}, ${all.length} ${all.length===1?"chat":"chats"}${queued?`, ${queued} queued`:""}${skipped?`, ${skipped} skipped`:""}${unknown?`, ${unknown} unknown`:""}</span>${all.length?`<details><summary>Show details</summary><ul>${all.map(t=>`<li>${esc(titleFor(t.threadId))}: ${esc(t.status==="queued"?"Queued":t.status||"unknown")}${t.reason?` — ${esc(t.reason)}`:""}</li>`).join("")}</ul></details>`:""}`;return;}
     box.hidden=false; box.innerHTML=`<h2>Last reset action</h2><div>${esc(run.at||"Time unavailable")}</div>${rows.length?`<ul>${rows.map(t=>`<li>${esc(titleFor(t.threadId))}: ${esc(t.status||"unknown")}${t.reason?` — ${esc(t.reason)}`:""}</li>`).join("")}</ul>${more>0?`<div>+${more} more</div>`:""}`:"<div>No target details recorded.</div>"}`;
   }
   function titleFor(id) { return state.threads.find(t=>t.id===id)?.title || id || "Unknown chat"; }
+  // Opened inside the widget, the page has a way back instead of a window frame. An unsaved choice asks once before it goes.
+  let leaving=false;
+  function backWarning(on){if(leaving===on)return;leaving=on;const back=$("#back"),label=$("#back-label");if(label)label.textContent=on?"Discard changes and go back":"Settings";back?.classList.toggle("is-warning",on);}
+  function goBack(){
+    if(state.dirty&&!leaving){backWarning(true);return;}
+    window.pywebview?.api?.close_settings?.();
+  }
   async function load() {
     const draft=state.dirty?{mode:mode(),selected:new Set(state.selected)}:null;
     state.busy=true;state.policyReady=false;state.actionReady=false;state.actionLoadError=false;state.threadsReady=false;policyFailed=false; render(); message("Loading settings…");if(embedded)setEmbeddedState("Checking reset permissions…");
@@ -342,9 +350,10 @@
   document.addEventListener("keydown",event=>{if(embedded&&event.key==="Escape"){event.preventDefault();if(state.dirty){discardDraft();$("#modes")?.focus?.();}else window.parent.postMessage({type:"dashboard-reset-cancel"},window.location.origin);}});
   window.addEventListener?.("message",event=>{if(embedded&&event.origin===window.location.origin&&event.source===window.parent&&event.data?.type==="dashboard-reset-refresh"&&!state.dirty)load();});
   $("#search").addEventListener("input",()=>{state.page=0;render();}); $("#page-prev")?.addEventListener("click",()=>{state.page--;render();}); $("#page-next")?.addEventListener("click",()=>{state.page++;render();}); $("#refresh").addEventListener("click",reloadAll); $("#save").addEventListener("click",save);
+  const back=$("#back");if(back&&docked){back.hidden=false;back.addEventListener("click",goBack);document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!event.defaultPrevented){event.preventDefault();goBack();}});}
   $("#embedded-policy-retry")?.addEventListener("click",reloadAll);
   $("#saved-action-retry")?.addEventListener("click",load);$("#chat-list-retry")?.addEventListener("click",load);
-  $("#cancel").addEventListener("click",()=>{if(embedded)discardDraft();else window.close();});$("#export-history")?.addEventListener("click",exportHistory); $("#claude-toggle").addEventListener("click",toggleClaude);
+  $("#cancel").addEventListener("click",()=>discardDraft());$("#export-history")?.addEventListener("click",exportHistory); $("#claude-toggle").addEventListener("click",toggleClaude);
   for(const provider of LEDGER_PROVIDERS){document.querySelector(`[data-purge="${provider}"]`)?.addEventListener("click",()=>purgeClick(provider));document.querySelector(`[data-cancel-purge="${provider}"]`)?.addEventListener("click",event=>cancelPurge(provider,event.currentTarget?.dataset?.confirmationId));document.querySelector(`[data-confirm-purge="${provider}"]`)?.addEventListener("click",event=>void confirmPurge(provider,event.currentTarget?.dataset?.confirmationId));}
   $('#claude-rearm')?.addEventListener('click',rearmClaudeGreeting);
   for(const name of ['live_usage','ledger','claude_send']) $(`[data-feature="${name}"]`)?.addEventListener('change',e=>changeFeature(name,e.target.checked));

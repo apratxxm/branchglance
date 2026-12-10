@@ -53,7 +53,7 @@ Codex and Claude expose five-hour and weekly usage meters when their local sourc
 
 The frontend offers compact idle/rest/control modes and larger inspection/dashboard views. `widget.py` owns placement, lock and keep-open state, drag handling, monitor choice, recentering, size transitions, DPI conversion and the native window region. Placement and monitor identities are persisted locally. A global inspection shortcut and tray menu are also registered by the Windows host.
 
-The host is a frameless, transparent, resizable, always-on-top pywebview window with a loopback URL. A child settings window is used for reset-action configuration. These window behaviours currently rely on Windows-specific APIs and event semantics.
+The host is a frameless, transparent, resizable, always-on-top pywebview window with a loopback URL. A protected child window holds reset-action configuration; on Windows it has no frame and sits over the widget, so it reads as a page of Settings. These window behaviours currently rely on Windows-specific APIs and event semantics.
 
 ## Packaging and lifecycle
 
