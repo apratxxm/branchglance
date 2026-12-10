@@ -1,6 +1,6 @@
 # Branchglance code signing policy
 
-Local builds, v0.1.0 and v0.2.0 are unsigned. Release signing depends on configuration; each release states its own signing status. When enabled, signing is provided by SignPath.io with a certificate by SignPath Foundation.
+Local builds, v0.1.0, v0.2.0 and v0.2.1 are unsigned. Release signing depends on configuration; each release states its own signing status. When enabled, signing is provided by SignPath.io with a certificate by SignPath Foundation.
 
 This policy describes the release-signing controls for Branchglance. Signing is enabled only after SignPath Foundation approves the project and the repository is configured. Each signing request requires manual approval in SignPath.
 

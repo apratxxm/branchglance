@@ -5,3 +5,5 @@ From the repository root, run `python scripts/screenshots/render.py` on Windows 
 All chats, workspaces, usage and limits are synthetic. No real accounts or local tracking data are read.
 
 For 24-hour and 30-day Insights captures only, use `python scripts/screenshots/render.py --insights-only --output-dir <directory> --prefix <prefix>`.
+
+For the pictures in the main README, use `python scripts/screenshots/readme_images.py`. It needs Playwright and Pillow, uses the same fictional data, and writes to `docs/images/`.

@@ -325,13 +325,15 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .dash-summary .dash-plan-set{font-weight:600;color:var(--source-accent);}
 
 .dash-views{flex:1 0 356px;min-height:356px;display:flex;flex-direction:column;margin-top:24px;padding-top:14px;border-top:1px solid var(--d-edge);}
-.dash-view-head{flex:none;display:flex;align-items:center;gap:4px;height:28px;margin-left:-8px;}
-.dash-view-head .dash-segment button{font-size:14px;height:28px;}
-.dash-arrow{display:grid;place-items:center;width:26px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--d-mute);cursor:pointer;transition:background 120ms ease,color 120ms ease;}
+/* The picker sits in the middle; its note takes what is left on the right. */
+.dash-view-head{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);align-items:center;gap:2px;height:24px;}
+.dash-view-head>.dash-arrow:first-child{grid-column:2;}
+.dash-view-head .dash-segment button{min-width:0;height:24px;padding:0 9px;font-size:var(--in-small);}
+.dash-arrow{display:grid;place-items:center;width:22px;height:24px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--d-mute);cursor:pointer;transition:background 120ms ease,color 120ms ease;}
 .dash-arrow:hover{background:#ffffff0a;color:var(--d-ink);}
-.dash-arrow .ic{width:12px;height:12px;}
-.dash-view-notes{position:relative;flex:1;min-width:0;display:grid;justify-items:end;}
-.dash-view-notes>span{grid-area:1/1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--d-mute);font-size:var(--in-text);font-variant-numeric:tabular-nums;opacity:0;visibility:hidden;transition:opacity 180ms ease,visibility 0s 180ms;}
+.dash-arrow .ic{width:10px;height:10px;}
+.dash-view-notes{position:relative;min-width:0;padding-left:16px;display:grid;justify-items:end;}
+.dash-view-notes>span{grid-area:1/1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--d-mute);font-size:var(--in-small);font-variant-numeric:tabular-nums;opacity:0;visibility:hidden;transition:opacity 180ms ease,visibility 0s 180ms;}
 .dash-views[data-view="usage"] .dash-view-notes>[data-pane="usage"],.dash-views[data-view="work"] .dash-view-notes>[data-pane="work"]{opacity:1;visibility:visible;transition:opacity 180ms ease;}
 .dash-stage{flex:1 1 auto;min-height:0;margin:12px -8px 0;overflow:clip;}
 .dash-track{display:flex;height:100%;transform:translateX(calc(var(--view,0)*-100%));transition:transform 320ms cubic-bezier(.22,1,.36,1);}

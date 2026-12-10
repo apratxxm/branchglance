@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img alt="The Branchglance widget: a tree of Codex and Claude Code chats with their subagents, between the 5-hour and weekly limit bars" src="docs/images/widget.png" width="600">
+  <img alt="The Branchglance widget: a tree of Codex and Claude Code chats with their subagents, between the 5-hour and weekly limit bars" src="docs/images/widget.png" width="860">
 </p>
 
 You start five chats, each one starts three subagents, and soon you are clicking through windows to find the one that is stuck. Branchglance sits at the top of your screen and answers three questions:
@@ -33,7 +33,7 @@ You start five chats, each one starts three subagents, and soon you are clicking
 The rest of the time it is a thin strip:
 
 <p align="center">
-  <img alt="The collapsed widget: clock, chat counts and limit bars" src="docs/images/widget-collapsed.png" width="400">
+  <img alt="The collapsed widget: clock, chat counts and limit bars" src="docs/images/widget-strip.png" width="860">
 </p>
 
 Hover over it, or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, to open the tree.
@@ -71,7 +71,10 @@ To update, roll back or uninstall, see the [install guide](docs/INSTALL.md).
 Insights shows tokens or estimated cost over a day, a week or a month. Use the arrows to move between usage over time, models, and kinds of work.
 
 <p align="center">
-  <img alt="Insights: total tokens, the split between Codex and Claude, and a bar for each day" src="docs/images/insights.png" width="640">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/insights.png">
+    <img alt="Insights sliding from a cost bar for each day, to a ring of models, to a ring of kinds of work" src="docs/images/insights.webp" width="860">
+  </picture>
 </p>
 
 Cost is what the same usage would cost at API prices. If a model has no published price, Branchglance says so instead of guessing. The kinds-of-work view needs usage history, which is off until you turn it on.
