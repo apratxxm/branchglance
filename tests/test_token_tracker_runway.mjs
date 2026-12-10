@@ -30,9 +30,9 @@ assert.match(dashboardCss,/\.dashboard-controls #dashboard-refresh\{[^}]*positio
 assert.match(dashboardCss,/\.dashboard-controls #dashboard-refresh::before\{[^}]*position:absolute;left:6px;top:6px/,"the refresh glyph is explicitly centred inside its button");
 assert.match(dashboardCss,/dashboard-refresh-spin \.8s linear infinite/);assert.match(dashboardCss,/prefers-reduced-motion:reduce\)\{\.dashboard-controls #dashboard-refresh\[aria-busy="true"\]::before\{animation:none;opacity:\.5/);
 assert.doesNotMatch(dashboardCss,/dashboard-controls #dashboard-refresh\{[^}]*min-width:92px/);
-assert.match(dashboardCss,/\.dash-settings-group h2\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:650/);
+assert.match(dashboardCss,/\.dash-settings-group h2\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:600/);
 assert.match(dashboardCss,/\.dash-h2-note\{[^}]*color:var\(--d-mute\);font-size:12px/);
-assert.match(resetCss,/\.settings-embedded legend\{[^}]*color:var\(--d-ink\);font-size:14px;font-weight:650/);
+// Removed: .settings-embedded legend rule (embedded CSS deleted on purpose).
 assert.match(dashboardCss,/#dashboard-settings\{[^}]*overflow-y:auto!important/);
 assert.match(dashboardCss,/#dashboard-settings::-webkit-scrollbar\{display:block!important;width:4px!important/);
 assert.match(dashboardCss,/#dashboard-settings::-webkit-scrollbar-thumb\{background:var\(--d-mute\)/);

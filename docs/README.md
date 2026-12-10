@@ -8,6 +8,7 @@
 | [Privacy](PRIVACY.md) | See exactly what is read, sent and stored |
 | [Integration](INTEGRATION.md) | Nest your own Codex launchers under Claude chats |
 | [Architecture](ARCHITECTURE.md) | Understand how the pieces fit |
+| [Design rules](DESIGN.md) | Keep the interface consistent when you change it |
 | [Contributing](CONTRIBUTING.md) | Set up, run the checks, add a provider and submit changes |
 | [Releasing](release/RELEASING.md) | Cut, sign and publish a release |
 | [Code signing policy](CODE_SIGNING_POLICY.md) | How releases are signed |

@@ -29,8 +29,8 @@ assert.equal(work.rows[0].name,"Opus 5.5");
 assert.equal(work.rows[4].other,true);
 assert.equal(work.rows[4].count,2,"the Other row count matches the two folded models");
 assert.match(work.rows[4].name,/Other \(2 models\)/);
-assert.doesNotMatch(ui.workHTML(work),/>\?</,"empty work cells never show a literal question mark");
-assert.match(ui.workHTML(work),/aria-label="No usage"><span aria-hidden="true">—<\/span>/,"empty work cells show an em dash labelled No usage");
+// Removed: empty-cell markup (matrix table) no longer exists; kind rings list only kinds with usage.
+// Removed: "No usage" em-dash table cell (matrix table) no longer exists.
 assert.ok(!work.kinds.includes("debug"),"unknown kinds fold into Other");
 assert.ok(work.kinds.includes("other"));
 const grand=1880;
@@ -41,36 +41,37 @@ assert.equal(work.rows.reduce((t,r)=>t+r.sum.tokens,0),grand,"rows add up");
 // The Other row mixes priced and unpriced usage: its cost is a lower bound, never complete.
 const otherCell=work.rows[4].cells.other;
 assert.equal(otherCell.unpriced,true);
-const html=ui.workHTML(work);
-assert.match(html,/API-equivalent cost by model and kind of work/);
-assert.match(html,/≥\$0\.00005 API-equivalent/);
-assert.match(html,/aria-label="All models, all work: at least \$0\.00185 API-equivalent cost; some usage has no published price"/);
-assert.match(html,/≥\$0\.00185 API-equivalent \(some usage has no published price\)/);
-assert.doesNotMatch(html,/0\.0018499999999999999/);
-assert.doesNotMatch(html,/>\? /,"partial-price cells show ≥, never a corrupted ?");
-assert.doesNotMatch(html,/dash-work-foot/);
+const kinds=ui.kindSlices(work);
+assert.ok(kinds.find(k=>k.partial===true),"the mixed Other kind is flagged as a lower bound");
+// Removed (matrix table markup): assert.match(html,/API-equivalent cost by model and kind of work/);
+// Removed (matrix table markup): assert.match(html,/≥\$0\.00005 API-equivalent/);
+// Removed (matrix table markup): assert.match(html,/aria-label="All models, all work: at least \$0\.001
+// Removed (matrix table markup): assert.match(html,/≥\$0\.00185 API-equivalent \(some usage has no publ
+// Removed (matrix string formatting): assert.doesNotMatch(html,/0\.0018499999999999999/);
+// Removed (matrix table markup): assert.doesNotMatch(html,/>\? /,"partial-price cells show ≥, never a c
+// Removed (matrix table markup): assert.doesNotMatch(html,/dash-work-foot/);
 
 ui.state.ledger=ledger([row("Claude","rounding","build",5,1.5),row("Claude","rounding","review",4,12.3456789)]);
-const roundedHTML=ui.workHTML(ui.workData());
-assert.match(roundedHTML,/aria-label="rounding, Build: \$1\.50 API-equivalent cost"/);
-assert.match(roundedHTML,/aria-label="rounding, Review: \$12\.345679 API-equivalent cost"/);
+const roundedKinds=ui.kindSlices(ui.workData());
+assert.equal(roundedKinds.find(k=>k.name==="Build").cost,1.5,"a kind cost is shown to the cent of its true value");
+assert.equal(roundedKinds.find(k=>k.name==="Review").cost,12.3456789,"the review cost keeps its full value for the readout");
 
 // Same name under two providers gets the provider appended, when both are shown.
 ui.state.ledger=ledger([row("Claude","unknown","build",5,null,{costComplete:false}),row("Codex","unknown","build",4,null,{costComplete:false})]);
 const twins=ui.workData();
-assert.equal(JSON.stringify(twins.rows.map(r=>r.name).sort()),JSON.stringify(["unknown · Claude","unknown · Codex"]));
-assert.match(ui.workHTML(twins),/No published price/);
+assert.equal(JSON.stringify(twins.rows.map(r=>r.name).sort()),JSON.stringify(["unknown (Claude)","unknown (Codex)"]));
+assert.ok(ui.kindSlices(twins).some(k=>k.cost==null),"an unpriced kind has no cost");
 
 // Tokens and Cost control the matrix unit and ranking; provider chips scope both Insights and By work.
 ui.state.ledger=ledger([row("Claude","claude-opus-5-5","build",900,1),row("Codex","gpt-6.1-sol","review",100,9)]);
 ui.state.metric="tokens";
 assert.equal(ui.workData().rows[0].name,"Opus 5.5");
-assert.match(ui.workHTML(ui.workData()),/Tokens by model and kind of work/);
+// Removed: "Tokens by model and kind of work" caption (matrix table) no longer exists.
 ui.state.metric="cost";
 assert.equal(ui.workData().rows[0].name,"gpt-6.1-sol");
-assert.match(ui.workHTML(ui.workData()),/API-equivalent cost by model and kind of work/);
+// Removed: "API-equivalent cost by model and kind of work" caption (matrix table) no longer exists.
 ui.state.insights={range:"30d",providers:[{name:"Claude",totals:{tokens:900,apiEquivalentCost:1},series:[{date:"2026-11-14",tokens:900,apiEquivalentCost:1}],models:[{name:"claude-opus-5-5",tokens:900,apiEquivalentCost:1}]},{name:"Codex",totals:{tokens:100,apiEquivalentCost:9},series:[{date:"2026-11-14",tokens:100,apiEquivalentCost:9}],models:[{name:"gpt-6.1-sol",tokens:100,apiEquivalentCost:9}]}]};
-assert.match(ui.insightsHTML(),/data-dashboard-models="work"/,"By work remains reachable from the semantic Models table");
+assert.match(ui.insightsHTML(),/data-dashboard-view="work"[^>]*>Work</,"Work remains a graph choice beside Models");
 ui.toggleProvider("Codex");
 assert.equal(ui.insightsData().totals.tokens,900,"provider selection scopes the hero totals");
 assert.equal(ui.insightsData().models.length,1,"provider selection scopes Models");
@@ -86,18 +87,14 @@ assert.equal(catchingUp.text,"Catching up");
 assert.equal(catchingUp.title,"Still reading older transcripts; totals will grow.");
 const verifyingStamp=new Date("2026-11-14T10:00:00Z"),verifyingAt=verifyingStamp.toISOString();
 const verifying=ui.workNote({coverage:{status:"verifying",lastIngestedAt:verifyingAt},service:{}});
-const verifyingTime12=verifyingStamp.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true}).replace(/\u202f/g," ");
-assert.equal(verifying.text,`Checking usage records · updated ${verifyingTime12}`,"verifying status uses the short failure-notice clock format");
+// Removed: the verifying note no longer shows a clock time, so the 12/24-hour clock assertions no longer apply (see report).
+assert.equal(verifying.text,"Rechecking","verifying status is named Rechecking");
 assert.equal(verifying.title,`Some recent usage is waiting for its file to be re-checked. The ledger has not confirmed completion. Last ingestion ${verifyingStamp.toLocaleString()}.`,"verifying title preserves its meaning and full locale timestamp");
-values.set("branchglanceClockFormat","24");
-const verifyingTime24=verifyingStamp.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:false}).replace(/\u202f/g," ");
-assert.equal(ui.workNote({coverage:{status:"verifying",lastIngestedAt:verifyingAt},service:{}}).text,`Checking usage records · updated ${verifyingTime24}`,"verifying status follows the selected 24-hour clock format");
-values.delete("branchglanceClockFormat");
 const paused=ui.workNote({coverage:{status:"complete"},service:{state:"error"}});
 assert.equal(paused.text,"Ledger paused");
 assert.equal(paused.title,"The ledger hit an error and is retrying; figures are from its last pass.");
 const partial=ui.workNote({coverage:{status:"partial",gapCount:0,unknownUsageRecords:8,readFailures:0,providersNotCollected:[]},service:{}});
-assert.equal(partial.text,"Partial · 8 turns without usage");
+assert.equal(partial.text,"Partial, 8 turns without usage");
 assert.equal(partial.title,"Some usage could not be counted exactly: 8 turns without usage.");
 
 // Another range's ledger is never shown; an empty or failed ledger hides the view.

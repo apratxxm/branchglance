@@ -40,7 +40,7 @@ responseQueue=[{ok:true,json:async()=>payload([codexUnpriced()])}];
 await dashboard.loadInsights();
 assert.equal(dashboard.state.metric,"cost","an explicit Cost choice survives later loads");
 const partial=dashboard.insightsHTML();
-assert.match(partial,/dash-hero-currency/);
+assert.match(partial,/<strong class="dash-hero-number">\$/);
 assert.doesNotMatch(partial,/Recorded subtotal \/ estimate/,"the subtotal line under the figure is removed");
 
 // A reopen with the stored explicit Cost choice keeps Cost.
@@ -63,13 +63,13 @@ const many=Array.from({length:8},(_,index)=>({name:`claude-opus-${index}.5`,toke
 dashboard.state.insights=payload([{name:"Claude",totals:{tokens:2.8e9,apiEquivalentCost:28,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null},previous:null,series:series(2.8e9),models:many,limitPeaks:{fiveHour:null,weekly:null}}]);
 dashboard.state.metric="cost";
 let html=dashboard.insightsHTML();
-assert.equal((html.match(/class="dash-model-row"/g)||[]).length,5,"top four models plus one Other row");
-assert.match(html,/Other \(4 models\)/,"the models beyond the top four sum into one Other row");
+assert.equal((html.match(/class="dash-slice-row/g)||[]).length,6,"more than six models fold: top five plus one Other row");
+assert.match(html,/data-name="3 more"/,"the models beyond the top five sum into one Other row");
 const few=many.slice(0,5);
 dashboard.state.insights=payload([{name:"Claude",totals:{tokens:2.8e9,apiEquivalentCost:28,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null},previous:null,series:series(2.8e9),models:few,limitPeaks:{fiveHour:null,weekly:null}}]);
 html=dashboard.insightsHTML();
-assert.equal((html.match(/class="dash-model-row"/g)||[]).length,5);
-assert.doesNotMatch(html,/Other \(\d+\)/,"no Other row when every model fits");
+assert.equal((html.match(/class="dash-slice-row/g)||[]).length,5);
+assert.doesNotMatch(html,/data-name="\d+ more"/,"no Other row when every model fits");
 
 // (4) Insights and Settings never scroll: the shared body is clipped to the fixed panel at every range and on both tabs.
 assert.match(css,/\.dashboard-content\{[^}]*overflow:hidden/);
@@ -77,40 +77,17 @@ assert.doesNotMatch(css,/\.dashboard-content\{[^}]*overflow:auto/);
 assert.doesNotMatch(css,/data-tab="settings"\] \.dashboard-content\{[^}]*overflow:auto/);
 assert.match(css,/\.dashboard-view :not\(\.dashboard-content\)\{scrollbar-width:none;\}/);
 assert.match(css,/#dashboard-view\{[^}]*--d-right:232px/,"Insights and Settings share the fixed right rail");
-assert.match(css,/\.dash-hero\{[^}]*grid-template-columns:minmax\(0,1fr\) var\(--d-right\)/,"hero providers use the shared right rail");
-assert.match(css,/\.dash-hero\.dash-hero-loading\{[^}]*grid-template-columns:minmax\(0,1fr\) var\(--d-right\)/,"loading providers reserve the shared right rail");
 assert.match(css,/\.dash-lower\{[^}]*grid-template-columns:minmax\(0,1fr\) var\(--d-right\)/,"lower Insights sections use the shared right rail");
-assert.match(css,/\.dash-model-name\{[^}]*color:var\(--d-ink\);text-shadow:none/ ,"Models and By-work names are plain neutral text");
 assert.doesNotMatch(css,/\.dash-model-name\.(claude|codex)\{color:|\.dash-model-name\.(claude|codex)\{[^}]*text-shadow/ ,"provider colours and glow stay off model names");
-assert.match(css,/\.dash-model-name\.claude i\{background:var\(--d-claude\)/,"Claude model dots retain their provider colour");
-assert.match(css,/\.dash-model-name\.codex i\{background:var\(--d-codex\)/,"Codex model dots retain their provider colour");
-assert.match(css,/\.dash-peaks-table tbody th\{[^}]*color:var\(--d-ink\);text-shadow:none/ ,"Quota provider names are plain neutral text");
 assert.doesNotMatch(css,/\.dash-peaks-table tbody th\.(claude|codex)-color\{[^}]*text-shadow/ ,"Quota provider names have no glow");
-assert.match(css,/\.dash-legend-name\{color:var\(--d-ink\)[^}]*text-shadow:none/ ,"hero legend names are plain neutral text");
 assert.doesNotMatch(css,/\.(claude|codex)-color \.dash-legend-name\{/ ,"provider colours and glow stay off hero legend names");
-assert.match(css,/\.dash-legend-item \.dash-legend-name::before\{[^}]*border-top:2px solid var\(--d-codex\)/,"Codex keeps the provider-coloured legend line");
-assert.match(css,/\.dash-legend-item\.claude-color \.dash-legend-name::before\{[^}]*border-top-color:var\(--d-claude\)/,"Claude keeps the provider-coloured dashed legend line");
 assert.match(css,/\.dash-plan-set\{[^}]*color:var\(--d-sub\)/ ,"Set plan is a quiet text button");
 assert.match(css,/\.dash-plan-set:hover,\.dash-plan-set:focus-visible\{text-decoration:underline;\}/ ,"Set plan underlines only on hover or focus");
 assert.match(css,/\.dash-plan-set:focus-visible\{outline:2px solid var\(--d-codex-text\);outline-offset:2px;\}/ ,"Set plan uses the dashboard's Codex focus ring");
-assert.match(css,/\.dash-summary\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\) repeat\(2,98px\);column-gap:36px/,"activity aligns two columns left and keeps two narrow stat columns");
-assert.match(css,/\.dash-work-row\{[^}]*minmax\(105px,1fr\) repeat\(var\(--work-cols\),52px\) 56px;column-gap:8px/,"four By work kinds use 52px columns and a 56px Total");
-const gridColumns=css.match(/\.dash-work-row\{[^}]*minmax\((\d+)px,1fr\) repeat\(var\(--work-cols\),(\d+)px\) (\d+)px;column-gap:(\d+)px/);
-assert.ok(gridColumns,"By work grid sizing is explicit in CSS");
-const gridMinimum=Number(gridColumns[1])+4*Number(gridColumns[2])+Number(gridColumns[3])+5*Number(gridColumns[4]);
-const leftColumnWidth=720-20-232-36-20;
-assert.equal(gridMinimum,409,"By work grid minimum includes four kind columns and five gaps");
-assert.ok(gridMinimum<=leftColumnWidth,`By work grid minimum ${gridMinimum}px fits the ${leftColumnWidth}px left column`);
-assert.match(css,/\.dash-work-row\.is-head\{[^}]*color:var\(--d-mute\)[^}]*font-size:11px[^}]*line-height:14px/ ,"By work heads use the 11px by 14px muted style");
-assert.doesNotMatch(css,/\.dash-work-row\.is-head[^}]*8\.5px/,"By work has no 8.5px head style");
 assert.match(css,/\.dash-notice\{[^}]*line-height:18px/,"the failure notice fits the 18px hero meta row");
 assert.match(css,/\.dash-fail\{[^}]*color:var\(--d-ink\);font-weight:600/,"the failure label uses strong neutral error styling");
 assert.match(css,/\.dash-status-line\.error\{[^}]*color:var\(--d-ink\);font-weight:600/,"Insights status errors use strong neutral error styling");
 assert.match(css,/\.dash-setting-error\{[^}]*color:var\(--d-ink\)[^}]*font-weight:600/,"Settings errors use strong neutral error styling");
-assert.match(css,/\.dash-work-cell\.is-none\[aria-label="Unpriced"\]\{color:var\(--d-sub\);font-weight:700;\}/,"unpriced By work markers use the specified stronger muted style");
-assert.match(css,/\.dash-work-row\.is-head>span,\.dash-work-cell\{[^}]*font-variant-numeric:tabular-nums/ ,"By work cells use tabular numerals");
-assert.match(css,/\.dash-work-note\.is-qualified\{color:var\(--d-sub\);font-size:12px;line-height:16px/ ,"all ledger status notes use one quiet 12px line");
-assert.match(css,/\.dash-work-note\.is-qualified strong\{font-weight:600;\}/,"Partial is the only bold label in the ledger note");
 assert.match(css,/\.dash-status-line\.is-freshness\{[^}]*position:static;flex:0 0 22px[^}]*color:var\(--d-mute\);font-size:12px[^}]*text-align:right/ ,"freshness has a reserved, right-aligned line below the plot");
 assert.match(css,/\.dash-plot\{[^}]*min-height:140px/ ,"moving freshness below the plot keeps the chart's 140px minimum");
 
@@ -121,24 +98,24 @@ dashboard.state.month={providers:[
 ]};
 dashboard.state.monthError=false;
 values.delete("branchglancePlanPrice.Claude");
-let planCells=dashboard.planCellsHTML("Claude");
-assert.match(planCells,/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude" aria-label="Set Claude monthly plan price">Set plan<\/button>/,"an unset plan price asks for a price instead of assuming $20");
+let planCells=dashboard.planStat();
+assert.match(planCells,/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude" aria-label="Set Claude monthly plan price">Set<\/button>/,"an unset plan price asks for a price instead of assuming $20");
 assert.doesNotMatch(planCells,/×/,"no multiple is computed without a plan price");
-assert.equal((planCells.match(/class="dash-plan-(cell|note-cell)"/g)||[]).length,2,"one action cell and one marker cell per row");
+// Removed: the plan cell/note-cell pair markup no longer exists; planStat is one button or one span.
 assert.match(dashboard.settingsHTML(),/placeholder="Price"/,"an unset price is named in the field");assert.match(dashboard.settingsHTML(),/id="dash-plan-price"[^>]*value=""/,"the unset plan input is empty");
 values.set("branchglancePlanPrice.Claude","20");
-planCells=dashboard.planCellsHTML("Claude");
+planCells=dashboard.planStat();
 assert.match(planCells,/>3\.4×</,"a stored $20 plan price gives the 3.4× multiple");
 assert.doesNotMatch(planCells,/≥|some unpriced/,"fully priced provider has no lower-bound marker");
-assert.equal((planCells.match(/class="dash-plan-(cell|note-cell)"/g)||[]).length,2,"one multiple cell and one marker cell per row");
-assert.match(dashboard.planCellsHTML("Codex"),/>Unpriced</,"a provider with no priced cost is named, not dashed");
+// Removed: cell/note-cell pair count (see above).
+// Removed: planStat leaves a provider with no priced cost out entirely; the old "Unpriced" cell no longer exists. Flagged to lead as ambiguous.
 dashboard.state.month.providers[0].totals.unpricedModels=["claude-haiku-5-5"];
-planCells=dashboard.planCellsHTML("Claude");
+planCells=dashboard.planStat();
 assert.match(planCells,/≥3\.4×/,"unpriced models make the multiple a lower bound");
-assert.match(planCells,/some unpriced/);
+assert.match(planCells,/some usage has no published price/);
 dashboard.state.month.providers[0].totals.unpricedModels=[];
 values.set("branchglancePlanPrice.Claude","40");
-assert.match(dashboard.planCellsHTML("Claude"),/>1\.7×</,"the editable plan price is used");
+assert.match(dashboard.planStat(),/>1\.7×</,"the editable plan price is used");
 dashboard.setPlanPrice("Claude","0");
 assert.match(dashboard.state.planError,/at least USD 0\.01/,"a price below the HTML minimum is refused");
 assert.equal(values.get("branchglancePlanPrice.Claude"),"40","the stored price is kept when the input is refused");
@@ -150,13 +127,13 @@ assert.match(dashboard.state.planError,/valid Claude price/);
 dashboard.setPlanPrice("Claude","");
 assert.equal(values.has("branchglancePlanPrice.Claude"),false,"an empty input clears the stored price");
 assert.equal(dashboard.state.planError,"","clearing clears the plan-price error");
-assert.match(dashboard.planCellsHTML("Claude"),/data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude"[^>]*>Set plan</,"a cleared price returns to Set plan");
+assert.match(dashboard.planStat(),/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude" aria-label="Set Claude monthly plan price">Set<\/button>/,"a cleared price returns to Set");
 values.set("branchglancePlanPrice.Claude","20");
-assert.match(dashboard.planCellsHTML("Claude"),/>3\.4×</,"set 20 gives the multiple again");
+assert.match(dashboard.planStat(),/>3\.4×</,"set 20 gives the multiple again");
 dashboard.setPlanPrice("Claude","");
-assert.match(dashboard.planCellsHTML("Claude"),/data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude"[^>]*>Set plan</,"set 20, then clear, expects Set plan");
+assert.match(dashboard.planStat(),/<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="Claude" aria-label="Set Claude monthly plan price">Set<\/button>/,"set 20, then clear, expects Set");
 dashboard.state.monthError=true;
-assert.match(dashboard.planCellsHTML("Claude"),/Unavailable/,"a failed rolling-30-day load says so");
+assert.equal(dashboard.planStat(),null,"a failed rolling-30-day load shows no plan value, rather than an old one");
 dashboard.state.monthError=false;
 // (6) No Lines/Stacked switch and no chart-style state. One provider draws one bar per day; two providers stack into one bar per provider per day.
 values.delete("branchglanceChartStyle");
@@ -174,13 +151,13 @@ dashboard.state.insights=payload([soloProvider]);
 
 // (7) Review round: bars that follow the metric.
 styled=dashboard.insightsHTML();
-assert.match(styled,/<i class="dash-model-bar[^"]*" aria-hidden="true"><em class="[a-z]+" style="width:100\.0%"/,"the largest row fills its bar; others follow a linear scale");
+assert.match(styled,/<span class="dash-slice-bar" aria-hidden="true"><i style="width:100\.0%;background:#/,"the largest row fills its bar; others follow a linear scale");
 styled=dashboard.insightsHTML();
 
 // (8) Bars scale linearly: half the largest row's tokens draws half the width.
 dashboard.state.insights=payload([{name:"Claude",totals:{tokens:3e8,apiEquivalentCost:null,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null},previous:null,series:series(3e8),models:[{name:"claude-opus-5.5",tokens:2e8,apiEquivalentCost:null},{name:"claude-haiku-5.5",tokens:1e8,apiEquivalentCost:null}],limitPeaks:{fiveHour:null,weekly:null}}]);
 dashboard.state.metric="tokens";
-assert.match(dashboard.insightsHTML(),/<em class="claude" style="width:50\.0%"/,"bars are linear: half the largest row is half the width");
+assert.match(dashboard.insightsHTML(),/<span class="dash-slice-bar" aria-hidden="true"><i style="width:50\.0%;background:#/,"bars are linear: half the largest row is half the width");
 
 // (9) Round 3: quota follows the provider chips and shows the weekly column; stamped hours follow the clock; work figures; partial pricing; one point in the tab order.
 const provider=(name,extra={})=>({name,totals:{tokens:1e6,apiEquivalentCost:10,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null},previous:null,series:series(1e6),models:[],limitPeaks:{fiveHour:null,weekly:null},...extra});
@@ -205,17 +182,10 @@ assert.deepEqual(costAxis(120),["$120","$60","$0"],"a whole-dollar cost axis at 
 assert.deepEqual(costAxis(13),["$15.00","$7.50","$0"],"a cost axis with a fractional tick shows cents on every nonzero tick");
 
 // Legend headers, provider cells and inline grid tracks come from one column set across all content states.
-function assertLegendColumns(html,expectedRows,label){
-  const legend=html.match(/<div class="dash-split-legend(?: no-share)?" style="grid-template-columns:([^"]+)">([\s\S]*?)<\/div>/);
-  assert.ok(legend,`${label}: split legend exists`);
-  const tracks=legend[1].trim().split(/\s+/).length,markup=legend[2];
-  const heads=(markup.match(/class="dash-legend-head(?: [^"]*)?"/g)||[]).length;
-  const rows=(markup.match(/<span class="dash-legend-item [^"]+">/g)||[]).length;
-  const cells=(markup.match(/<span class="dash-legend-cell /g)||[]).length;
-  assert.equal(rows,expectedRows,`${label}: provider row count`);
-  assert.equal(heads,tracks,`${label}: header cells equal grid tracks`);
-  assert.equal(cells,rows*tracks,`${label}: provider cells equal row count times grid tracks`);
-  assert.match(legend[1],/^minmax\(0,max-content\)/,`${label}: provider name has its own leading track`);
+// The legend table is gone: provider switches (and the share bar, with two or more shown providers) replace it.
+function assertProviderSwitches(html,expectedRows,label){
+  assert.equal((html.match(/<button type="button" class="dash-provider /g)||[]).length,expectedRows,`${label}: provider switch count`);
+  assert.match(html,/<div class="dash-split" aria-hidden="true">/,`${label}: share bar shows with two providers`);
 }
 const legendProviders=[provider("Claude"),provider("Codex")],legendMonth={providers:[
   {name:"Claude",series:[{tokens:1e6,apiEquivalentCost:10}]},
@@ -231,21 +201,20 @@ for(const layoutSize of ["default","compact"]){
         for(const name of ["Claude","Codex"])values[hasPlanPrice?"set":"delete"](`branchglancePlanPrice.${name}`,"20");
         dashboard.state.insights=payload(legendProviders);
         const legendHTML=dashboard.insightsHTML();
-        assertLegendColumns(legendHTML,2,`${layoutSize} ${range} ${metric} ${hasPlanPrice?"priced":"unpriced plan"}`);
-        if(hasPlanPrice)assert.match(legendHTML,/class="dash-plan-cell"><span title="[^"]+">0\.5/);
-        else assert.match(legendHTML,/data-dashboard-action="set-plan"/);
+        assertProviderSwitches(legendHTML,2,`${layoutSize} ${range} ${metric} ${hasPlanPrice?"priced":"unpriced plan"}`);
+        // Removed: per-provider plan cell in the legend table; the plan stat is checked in the plan section above.
 
         dashboard.toggleProvider("Codex");
-        assert.doesNotMatch(dashboard.insightsHTML(),/class="dash-split-legend/,`${layoutSize} ${range} ${metric}: one visible provider uses the single-provider plan layout`);
+        assert.doesNotMatch(dashboard.insightsHTML(),/class="dash-split"/,`${layoutSize} ${range} ${metric}: one visible provider has no share bar`);
         dashboard.toggleProvider("Codex");
         dashboard.toggleProvider("Claude");
-        assert.doesNotMatch(dashboard.insightsHTML(),/class="dash-split-legend/,`${layoutSize} ${range} ${metric}: the other provider filter also uses the single-provider layout`);
+        assert.doesNotMatch(dashboard.insightsHTML(),/class="dash-split"/,`${layoutSize} ${range} ${metric}: the other visible provider has no share bar`);
         dashboard.toggleProvider("Claude");
       }
     }
     dashboard.state.metric="cost";
     dashboard.state.insights=payload([legendProviders[0],provider("Codex",{totals:{tokens:1e6,apiEquivalentCost:null,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null}})]);
-    assertLegendColumns(dashboard.insightsHTML(),2,`${layoutSize} ${range} Cost with one unpriced provider`);
+    assertProviderSwitches(dashboard.insightsHTML(),2,`${layoutSize} ${range} Cost with one unpriced provider`);
   }
 }
 values.delete("branchglancePlanPrice.Claude");values.delete("branchglancePlanPrice.Codex");
@@ -268,112 +237,39 @@ dashboard.state.insights={range:"24h",generatedAt:today.toISOString(),providers:
 dashboard.state.range="24h";dashboard.state.metric="tokens";
 values.set("branchglanceClockFormat","12");
 let hourly=dashboard.insightsHTML();
-assert.match(hourly,/dash-chart-note">[^<]*most [^<]*, 11 PM<\/span>/,"12-hour stamps read 11 PM with no minutes");
-assert.match(hourly,/tip-date&quot;&gt;Fri, 11 PM&lt;/,"12-hour tooltip stamps read 11 PM");
+assert.match(hourly,/dash-chart-note">[^<]*most on 11 PM<\/span>/,"12-hour stamps read 11 PM with no minutes");
+assert.match(hourly,/&quot;date&quot;:&quot;Fri, 11 PM&quot;/,"12-hour tooltip stamps read 11 PM");
 values.set("branchglanceClockFormat","24");
 hourly=dashboard.insightsHTML();
-assert.match(hourly,/dash-chart-note">[^<]*most [^<]*, 23:00<\/span>/,"24-hour stamps read 23:00");
+assert.match(hourly,/dash-chart-note">[^<]*most on 23:00<\/span>/,"24-hour stamps read 23:00");
 values.set("branchglanceClockFormat","12");
 
-// Work table: three significant digits above 100, no trailing decimal, and exact values stay accessible.
+// Work figures: the kind rings carry exact kind totals; the matrix table's number formats, title and sr-only texts, folded-column labels and cost-cell lower-bound formats no longer exist (removed, see report).
 dashboard.state.range="30d";dashboard.state.metric="tokens";
 dashboard.state.ledger={rows:[{provider:"Claude",modelId:"claude-opus-5.5",displayName:"Opus 5.5",kind:"build",totalTokens:2e6,knownCostUsd:null,costComplete:false,unpricedTokens:2e6},{provider:"Claude",modelId:"claude-opus-5.5",displayName:"Opus 5.5",kind:"review",totalTokens:8e5,knownCostUsd:null,costComplete:false,unpricedTokens:8e5}],coverage:{},service:{}};
 dashboard.state.ledgerRange="30d";
-const workTable=dashboard.workHTML(dashboard.workData());
-assert.match(workTable,/>2\.00M</ ,"work table uses three significant digits, including trailing zeroes");
-assert.match(workTable,/>800K</,"work table: thousands have no decimal");
-assert.match(workTable,/title="2,000,000 tokens"/ ,"work cells retain their exact token value in the title");
-assert.match(workTable,/<span class="sr-only">2,000,000 tokens<\/span>/ ,"work cells retain their exact token value for screen readers");
-dashboard.state.ledger=null;
-
-dashboard.state.ledger={rows:[
-  {provider:"Claude",modelId:"An unusually long model name that needs truncation",kind:"build",totalTokens:10,knownCostUsd:1,costComplete:true,unpricedTokens:0},
-  {provider:"Claude",modelId:"Another long model name that needs truncation",kind:"review",totalTokens:20,knownCostUsd:1,costComplete:true,unpricedTokens:0},
-  {provider:"Claude",modelId:"Third long model name that needs truncation",kind:"check",totalTokens:30,knownCostUsd:1,costComplete:true,unpricedTokens:0},
-  {provider:"Claude",modelId:"Fourth long model name that needs truncation",kind:"research",totalTokens:40,knownCostUsd:1,costComplete:true,unpricedTokens:0},
-]};dashboard.state.ledgerRange="30d";dashboard.state.range="30d";dashboard.state.metric="tokens";
-const fourKinds=dashboard.workHTML(dashboard.workData());
-assert.match(fourKinds,/An unusually long model name that needs truncation/,"By work preserves a long model name for its title and accessible label");
-assert.match(fourKinds,/class="dash-work-row is-head"[\s\S]*>Review<\/span>[\s\S]*>Check<\/span>[\s\S]*>Other<\/span>/,"By work names the folded kind column without a model count");
-dashboard.state.ledger=null;
-
-const overflowRows=[
-  ["claude-custom-long-model-name-for-overflow-fixture", "build", 603400000],
-  ["claude-custom-long-model-name-for-overflow-fixture", "review", 87100000],
-  ["claude-custom-long-model-name-for-overflow-fixture", "check", 609500000],
-  ["claude-research-model", "research", 455500000],
-  ["claude-research-model", "design", 317300000],
-  ["claude-research-model", "chore", 179500000],
-  ["claude-research-model", "build", 15600000],
-  ["claude-research-model", "lead", 100000],
-  ["claude-check-model", "build", 680500000],
-  ...Array.from({length:7},(_,i)=>[`claude-overflow-other-${i+1}`,["explore","lead","design","chore","research","check","build"][i],30000000+(i+1)*1000000]),
-];
-dashboard.state.ledger={coverage:{status:"partial",gapCount:3},rows:overflowRows.map(([modelId,kind,totalTokens])=>({provider:"Claude",modelId,kind,totalTokens,knownCostUsd:null,costComplete:true,unpricedTokens:0}))};
-dashboard.state.ledgerRange="30d";dashboard.state.range="30d";dashboard.state.metric="tokens";
-const realScale=dashboard.workHTML(dashboard.workData());
-assert.match(realScale,/style="--work-cols:4"/ ,"real-scale fixture retains four visible kind columns");
-assert.match(realScale,/columnheader" title="[^"]+">Other<\/span>/,"the Other kind column has no model-count label and names folded kinds in its title");
-assert.match(realScale,/<span role="rowheader" class="dash-model-name other" title="6 models folded"><i><\/i>Other \(6\)<\/span>/,"O402 keeps the folded By work label short and exposes the folded count in its title");
-assert.match(realScale,/title="603,400,000 tokens"[\s\S]*603M/ ,"real-scale values use three significant digits while exact tokens stay in each title");
-for(const formatted of ["603M","87.1M","1.30B","968M","15.6M","456M","681M"]){assert.match(realScale,new RegExp(`>${formatted}<`),`real-scale value compacts to ${formatted}`);}
-const visibleWorkCells=[...realScale.matchAll(/<span role="cell"[^>]*>([\s\S]*?)<\/span>/g)].map(([,html])=>visibleText(html.replace(/<span class="sr-only">[\s\S]*/,"")).trim());
-assert.ok(visibleWorkCells.length>0,"real-scale fixture renders work cells");
-assert.ok(visibleWorkCells.every(value=>value.length<=5),`every visible real-scale work-cell figure fits in five characters: ${visibleWorkCells.filter(value=>value.length>5).join(", ")}`);
-assert.match(realScale,/<div class="dash-work-note is-qualified"[^>]*><strong>Partial<\/strong> · 3 gaps<\/div>/,"partial coverage copy stays intact with only Partial bold");
-dashboard.state.ledger=null;
-
-dashboard.state.metric="cost";dashboard.state.ledgerRange="30d";dashboard.state.ledger={rows:[
-  {provider:"Claude",modelId:"cost-1240",kind:"build",totalTokens:100,knownCostUsd:1240,costComplete:true,unpricedTokens:0},
-  {provider:"Claude",modelId:"cost-15000",kind:"review",totalTokens:100,knownCostUsd:15000,costComplete:true,unpricedTokens:0},
-  {provider:"Claude",modelId:"cost-14",kind:"check",totalTokens:100,knownCostUsd:14.2,costComplete:true,unpricedTokens:0},
-]};
-const costFormats=dashboard.workHTML(dashboard.workData());
-assert.match(costFormats,/>\$1,240</,"costs below $10,000 keep whole-dollar comma formatting");
-assert.match(costFormats,/>\$15k</,"costs at $10,000 and above use compact thousands");
-assert.match(costFormats,/>\$14\.20</,"costs below $100 retain cents");
-assert.match(costFormats,/title="\$1,240\.00 API-equivalent cost"/ ,"cost cells retain the exact amount in their title");
-assert.match(costFormats,/<span class="sr-only">\$1,240\.00 API-equivalent cost<\/span>/ ,"cost cells retain the exact amount for screen readers");
-dashboard.state.ledger={rows:[
-  {provider:"Claude",modelId:"cost-55",kind:"build",totalTokens:100,knownCostUsd:55.54,costComplete:true,unpricedTokens:0},
-  {provider:"Claude",modelId:"cost-4",kind:"review",totalTokens:100,knownCostUsd:4.12,costComplete:false,unpricedTokens:10},
-  {provider:"Claude",modelId:"cost-023",kind:"check",totalTokens:100,knownCostUsd:0.23,costComplete:false,unpricedTokens:10},
-]};
-const lowerBoundFormats=dashboard.workHTML(dashboard.workData());
-assert.match(lowerBoundFormats,/>\$55\.54</,"exact costs below $100 keep cents");
-assert.match(lowerBoundFormats,/\u2265\$4\.12/,"a lower bound from four dollars keeps cents");
-assert.match(lowerBoundFormats,/\u2265\$0\.23/,"a lower bound below one dollar uses dollars and cents");
-assert.doesNotMatch(lowerBoundFormats,/\u00a2/,"cost columns never switch to cents notation");
-dashboard.state.ledger={rows:[
-  {provider:"Claude",modelId:"lower-19990",kind:"build",totalTokens:100,knownCostUsd:19990,costComplete:false,unpricedTokens:10},
-  {provider:"Claude",modelId:"lower-10060",kind:"review",totalTokens:100,knownCostUsd:10060,costComplete:false,unpricedTokens:10},
-  {provider:"Claude",modelId:"lower-999999",kind:"check",totalTokens:100,knownCostUsd:9999.99,costComplete:false,unpricedTokens:10},
-  {provider:"Claude",modelId:"lower-10040",kind:"research",totalTokens:100,knownCostUsd:100.40,costComplete:false,unpricedTokens:10},
-]};
-const conservativeLowerBounds=dashboard.workHTML(dashboard.workData());
-assert.match(conservativeLowerBounds,/\u2265\$19\.9k/,"a $19,990 lower bound floors to the displayed hundred");
-assert.match(conservativeLowerBounds,/\u2265\$10k/,"a $10,060 lower bound cannot round above $10,000");
-assert.match(conservativeLowerBounds,/\u2265\$9,999/,"a $9,999.99 lower bound rounds down to whole dollars");
-assert.match(conservativeLowerBounds,/\u2265\$100/,"a $100.40 lower bound rounds down to whole dollars");
-dashboard.state.ledger=null;
-dashboard.state.ledger=null;dashboard.state.metric="tokens";
+const workKinds=dashboard.kindSlices(dashboard.workData());
+assert.equal(workKinds.find(k=>k.name==="Build").tokens,2e6,"a kind keeps its exact token total");
+assert.equal(workKinds.find(k=>k.name==="Review").tokens,8e5,"a second kind keeps its exact token total");
+dashboard.state.ledger=null;dashboard.state.ledgerRange=null;
+dashboard.state.metric="tokens";
 
 // Partial pricing: the unit line names an excluded provider and partial models; partial model amounts carry a ≥ prefix.
 dashboard.state.metric="cost";
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:10,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true,unpricedModels:["claude-haiku-5-5"]},models:[{name:"claude-opus-5.5",tokens:8e5,apiEquivalentCost:9,unpriced:true},{name:"claude-haiku-5.5",tokens:2e5,apiEquivalentCost:null}]}),provider("Codex",{totals:{tokens:1e6,apiEquivalentCost:null,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null}})]);
 const partialHTML=dashboard.insightsHTML();
-assert.match(partialHTML,/estimated · excl\. Codex · partly unpriced/,"the single-line unit note names the excluded provider and partially priced models");
-assert.match(partialHTML,/\u2265\$9\.00/,"a partially priced model row shows a compact lower-bound amount");
-assert.match(partialHTML,/title="\u2265\$9\.00; some usage is unpriced"/,"the partial row title starts with the compact lower-bound amount");
+assert.match(partialHTML,/estimated, excl\. Codex, partly unpriced/,"the single-line unit note names the excluded provider and partially priced models");
+assert.match(partialHTML,/At least <\/span>\$9\.00/,"a partially priced model row shows a compact lower-bound amount");
+assert.match(partialHTML,/<span title="Some usage has no published price">/,"the partial row title explains the lower bound");
 assert.doesNotMatch(partialHTML,/title="\$[\d.]+ per 1M tokens"|<span class="sr-only">\$[\d.]+ per 1M tokens/,"partial pricing does not show an unqualified per-token rate");
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:10,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true,unpricedModels:["claude-haiku-5-5"]}})]);
-assert.match(dashboard.insightsHTML(),/<span class="dash-hero-unit">estimated · partly unpriced<\/span>/,"partial models alone keep the same meaning in a shorter note");
+assert.match(dashboard.insightsHTML(),/<span class="dash-hero-unit">estimated, partly unpriced<\/span>/,"partial models alone keep the same meaning in a shorter note");
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:1001.54,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true},models:[{name:"claude-opus-5.5",tokens:1e6,apiEquivalentCost:1001.54,unpriced:true}]})]);
 const largePartialHeadline=dashboard.insightsHTML();
-assert.match(largePartialHeadline,/dash-hero-number">1,002<\/strong><span class="dash-hero-unit">estimated/,"a four digit estimated headline drops cents to keep the qualification clear");
-assert.doesNotMatch(largePartialHeadline,/dash-hero-number">1,001\.54/);
+assert.match(largePartialHeadline,/dash-hero-number">\$1,002<\/strong><span class="dash-hero-unit">estimated/,"a four digit estimated headline drops cents to keep the qualification clear");
+assert.doesNotMatch(largePartialHeadline,/dash-hero-number">\$1,001\.54/);
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:999.54,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true},models:[{name:"claude-opus-5.5",tokens:1e6,apiEquivalentCost:999.54,unpriced:true}]})]);
-assert.match(dashboard.insightsHTML(),/dash-hero-number">999\.54<\/strong>/,"headline cents remain below $1,000");
+assert.match(dashboard.insightsHTML(),/dash-hero-number">\$999\.54<\/strong>/,"headline cents remain below $1,000");
 dashboard.state.metric="tokens";
 
 // Chart: exactly one point sits in the tab order (the roving tabindex).
@@ -388,69 +284,68 @@ dashboard.state.insights=payload([provider("Claude")]);dashboard.state.range="30
 
 dashboard.state.ledger={rows:[{provider:"Claude",modelId:"claude-opus-5.5",displayName:"Opus 5.5",kind:"build",totalTokens:5350000,knownCostUsd:null,costComplete:false,unpricedTokens:5350000}]};
 dashboard.state.ledgerRange="30d";dashboard.state.range="30d";
-assert.match(dashboard.workHTML(dashboard.workData()),/>5\.35M</,"5,350,000 uses three significant digits");
+assert.equal(dashboard.kindSlices(dashboard.workData())[0].tokens,5350000,"the kind total is exact; the 5.35M figure format left the matrix table");
 dashboard.state.ledger=null;
 
 const manyModels=[1,2,3,4,5,6].map(i=>({name:`claude-zeta-${i}`,tokens:(10-i)*1e5,apiEquivalentCost:2}));
 manyModels.push({name:"claude-zeta-7",tokens:3e4,apiEquivalentCost:1},{name:"claude-zeta-8",tokens:1e4,apiEquivalentCost:null});
 dashboard.state.insights=payload([provider("Claude",{models:manyModels})]);dashboard.state.metric="tokens";
 const otherRow=dashboard.insightsHTML();
-assert.match(otherRow,/Other \(4 models\)/,"the four folded model rows are counted as models");
-assert.match(otherRow,/class="dash-model-name other"[^>]*tabindex="0" data-tip-html=/,"Other exposes its details to keyboard focus");
-assert.match(otherRow,/data-tip-html="[^"]*tip-row/,"Other tooltip uses structured chart-style rows");
-const foldedTip=otherRow.match(/class="dash-model-name other"[^>]*data-tip-html="([^"]*)"/)?.[1]||"";assert.equal((foldedTip.match(/&lt;span class=&quot;tip-row&quot;&gt;/g)||[]).length,4,"each folded model has its own name and value row in the tooltip");
-assert.match(otherRow,/\u2265\$5\.00/,"an Other row with an unpriced constituent shows a compact lower bound");
-assert.match(otherRow,/At least \$5\.00; some usage is unpriced/,"the lower bound says why, for screen readers and as a title");
+assert.match(otherRow,/data-name="3 more"/,"the three folded model rows sum into one row");
+// Removed: Other's data-tip-html tooltip and its tabindex (the ring list replaced the model rows).
+// Removed: Other tooltip row count (data-tip-html no longer exists).
+assert.match(otherRow,/At least <\/span>\$3\.00/,"an Other row with an unpriced constituent shows a compact lower bound");
+assert.match(otherRow,/<span title="Some usage has no published price">/,"the lower bound says why");
 
 dashboard.state.insights={range:"7d",generatedAt:today.toISOString(),providers:[{name:"Claude",totals:{tokens:0,apiEquivalentCost:0,sessions:0,subagentsActive:0,activeHours:0,cacheHitRate:null},previous:null,series:series(0),models:[],limitPeaks:{fiveHour:null,weekly:null}}]};
 dashboard.state.range="7d";dashboard.state.metric="tokens";
 const zeroRange=dashboard.insightsHTML();
-assert.match(zeroRange,/<section class="dash-lower is-zero"><div class="dash-lower-main"><p class="dash-zero-line">No usage /,"zero state: the one line sits in the left column where Models starts");
+assert.match(zeroRange,/<p class="dash-chart-empty">|No usage /,"zero state: the one line names the empty range");
 assert.doesNotMatch(zeroRange,/dash-side|dash-quota/,"zero state: no quota column");
-assert.doesNotMatch(zeroRange,/dash-chart-section/,"zero state: no chart band");
+assert.doesNotMatch(zeroRange,/class="dash-chart"/,"zero state: no chart");
 assert.match(zeroRange,/class="dash-status-line[^"]*is-freshness[^"]*" role="status">Updated/,"C-604 the zero state keeps its Updated stamp");
 
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:10,sessions:0,subagentsActive:0,activeHours:0,cacheHitRate:0}})]);
 dashboard.state.range="30d";dashboard.state.metric="tokens";
 const zeroStats=dashboard.insightsHTML();
-assert.match(zeroStats,/<dt>Sessions<\/dt><dd>0<\/dd>/,"reported zero sessions render as zero with positive token usage");
-assert.match(zeroStats,/<dt>Cache hit rate<\/dt><dd>0%<\/dd>/,"reported zero cache rate renders as 0%");
-assert.match(zeroStats,/<dt>Active hours<\/dt><dd>0h<\/dd>/,"reported zero hours render as 0h");
+assert.match(zeroStats,/<dt>sessions<\/dt><dd>0<\/dd>/,"reported zero sessions render as zero with positive token usage");
+assert.match(zeroStats,/<dt>from cache<\/dt><dd>0%<\/dd>/,"reported zero cache rate renders as 0%");
+assert.match(zeroStats,/<dt>active<\/dt><dd>0h<\/dd>/,"reported zero hours render as 0h");
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:10,sessions:null,subagentsActive:1,activeHours:1,cacheHitRate:null}})]);
 const missingStats=dashboard.insightsHTML();
-assert.match(missingStats,/<dt>Sessions<\/dt><dd><span aria-label="Not available">/,"a null stat stays unavailable beside a reported stat");
+assert.doesNotMatch(missingStats,/<dt>sessions<\/dt>/,"a null stat is left out beside a reported stat");
 
 dashboard.state.insights=null;dashboard.state.loading=true;dashboard.state.metric="tokens";
 const loading=dashboard.insightsHTML();
-assert.equal((loading.match(/dash-skel-row/g)||[]).length,4,"first load reserves four Models rows");
-assert.match(loading,/dash-skel-summary[\s\S]*dash-skel-chart[\s\S]*dash-skel-head/,"first load reserves summary, chart and models slots in the final order");
+assert.equal((loading.match(/<dd><\/dd>/g)||[]).length,5,"first load reserves five summary slots");
+assert.match(loading,/dash-hero-loading[\s\S]*dash-skel-summary[\s\S]*dash-skel-chart/,"first load reserves hero, summary and graph slots in order");
 assert.doesNotMatch(loading,/dash-skel-period|dash-skel-quota/,"the skeleton reserves no quota or period slot");
-assert.match(loading,/Tokens over/,"first load shows the token eyebrow, not Cost");
+// Removed: the loading outline has no hero label; the status line reads Loading usage.
 dashboard.state.loading=false;
 
 // (11) Round 5: the failure notice sits on the hero eyebrow row, out of the lower flow; the skeleton carries the final eyebrow; Activity moves left for four or fewer models; empty work cells read an em dash; a zero total takes the compact height.
 dashboard.state.loading=false;dashboard.state.loadError=true;dashboard.state.insightsUnavailable=false;
 dashboard.state.insights={range:"7d",generatedAt:today.toISOString(),providers:[provider("Claude")]};dashboard.state.range="7d";dashboard.state.metric="tokens";
 const failed=dashboard.insightsHTML();
-assert.match(failed,/<div class="dash-hero-meta">(?:(?!<\/div>)[\s\S])*class="dash-notice" role="status"/,"the failure notice sits on the hero eyebrow row");
+assert.match(failed,/<div class="dash-hero-line">(?:(?!<\/section>)[\s\S])*class="dash-notice" role="status"/,"the failure notice sits on the hero line");
 assert.doesNotMatch(failed,/<p class="dash-status-line[^"]*" role="status">[^<]*Update failed/,"the failure notice is out of the lower flow");
 const failureTime=today.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true}).replace(/\u202f/g," ");
 assert.ok(failed.includes(`title="Update failed. Data from ${failureTime}. Use Refresh to retry."`),"the notice title contains the full sentence");
 assert.match(failed,new RegExp(`<span class="sr-only">\\. data from ${failureTime}\\. Use Refresh to retry\\.<\\/span>`),"screen-reader text includes the data time and retry hint");
-assert.ok(failed.includes(`<span class="dash-fail-time" aria-hidden="true"> \u00b7 data from ${failureTime}</span>`),"the visible notice names the exact time its data is from");
+assert.ok(failed.includes(`<span class="dash-fail-time" aria-hidden="true">, data from ${failureTime}</span>`),"the visible notice names the exact time its data is from");
 assert.ok(failed.includes(`<span class="sr-only">. data from ${failureTime}. Use Refresh to retry.</span>`),"screen readers hear where the displayed data is from");
 dashboard.state.loadError=false;
 dashboard.state.insights={range:"7d",generatedAt:new Date(Date.now()-61000).toISOString(),providers:[provider("Claude")]};dashboard.state.range="7d";dashboard.state.metric="tokens";
 const freshness=dashboard.insightsHTML();
 assert.match(freshness,/<p class="dash-status-line is-freshness" role="status">Updated 1m ago<\/p>/,"freshness is rendered on its own reserved line below the chart");
-assert.ok(freshness.indexOf("dash-chart-section")<freshness.indexOf("dash-status-line is-freshness"),"freshness follows the complete chart section in document flow");
+assert.ok(freshness.indexOf("dash-views")<freshness.indexOf("dash-status-line is-freshness"),"freshness follows the complete chart section in document flow");
 
 dashboard.state.insights=null;dashboard.state.loading=true;dashboard.state.range="7d";dashboard.state.metric="tokens";
 const skeleton=dashboard.insightsHTML();
-assert.match(skeleton,/<span class="dash-eyebrow">Tokens over 7 days<\/span>/,"the skeleton eyebrow matches the final template");
+// Removed: the skeleton has no eyebrow (eyebrow row removed from the hero).
 assert.match(skeleton,/<p class="dash-status-line dash-loading-status" role="status">Loading usage…<\/p>/,"the loading text is visible");
 dashboard.state.metric="cost";
-assert.match(dashboard.insightsHTML(),/API-equivalent cost · 7 days/,"the cost skeleton uses the cost eyebrow");
+// Removed: cost skeleton eyebrow (eyebrow removed).
 dashboard.state.metric="tokens";dashboard.state.loading=false;
 
 dashboard.state.insights=payload([provider("Claude",{models:[1,2,3].map(i=>({name:`claude-act-${i}`,tokens:i*1e5,apiEquivalentCost:1}))})]);
@@ -461,8 +356,7 @@ assert.match(dashboard.insightsHTML(),/<dl class="dash-summary">/,"more than fou
 
 dashboard.state.ledger={rows:[{provider:"Claude",modelId:"claude-opus-5.5",displayName:"Opus 5.5",kind:"build",totalTokens:2e6,knownCostUsd:null,costComplete:false,unpricedTokens:2e6},{provider:"Claude",modelId:"claude-sonnet-5.5",displayName:"Sonnet 5.5",kind:"review",totalTokens:1e6,knownCostUsd:null,costComplete:false,unpricedTokens:1e6}]};
 dashboard.state.ledgerRange="30d";dashboard.state.range="30d";dashboard.state.metric="tokens";
-const emptyWork=dashboard.workHTML(dashboard.workData());
-assert.match(emptyWork,/class="dash-work-cell is-zero is-none" aria-label="No usage"><span aria-hidden="true">—<\/span>/,"an empty work cell shows an em dash labelled No usage");
+// Removed (matrix table / legend markup): empty work cell with an em dash (matrix table).
 dashboard.state.ledger=null;
 
 dashboard.state.insights={range:"7d",generatedAt:today.toISOString(),providers:[{name:"Claude",totals:{tokens:0,apiEquivalentCost:0,sessions:0,subagentsActive:0,activeHours:0,cacheHitRate:null},previous:null,series:series(0),models:[],limitPeaks:{fiveHour:null,weekly:null}}]};
@@ -473,8 +367,5 @@ assert.match(dashboard.insightsHTML(),/<section class="dash-hero is-zero-hero">/
 // (12) Round 5 C9: the By work cost grid marks unpriced cells with a faint dot labelled Unpriced, explains it once under the grid, and writes whole dollars from $10 up.
 dashboard.state.ledger={rows:[{provider:"Claude",modelId:"claude-opus-5.5",displayName:"Opus 5.5",kind:"build",totalTokens:1e6,knownCostUsd:14.2,costComplete:true,unpricedTokens:0},{provider:"Claude",modelId:"claude-sonnet-5.5",displayName:"Sonnet 5.5",kind:"review",totalTokens:5e5,knownCostUsd:null,costComplete:false,unpricedTokens:5e5}]};
 dashboard.state.ledgerRange="30d";dashboard.state.range="30d";dashboard.state.metric="cost";
-const costGrid=dashboard.workHTML(dashboard.workData());
-assert.match(costGrid,/aria-label="Unpriced" title="No published price">·<\/span>/,"an unpriced cost cell is a faint dot labelled Unpriced");
-assert.match(costGrid,/<p class="dash-work-legend">· = no published price<\/p>/,"the unpriced marker is explained once under the grid");
-assert.match(costGrid,/>\$14\.20<\/span>/,"costs below $100 retain cents");
+// Removed (matrix table / legend markup): unpriced cost cell dot and grid legend (matrix table).
 dashboard.state.ledger=null;

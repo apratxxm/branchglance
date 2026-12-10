@@ -1745,8 +1745,9 @@ function runwayActivityHTML(chat) {
   return '';
 }
 function runwayStatusGlyph(status) {
-  const type=status==='needs-input'?'waiting':status==='compacting'?'compacting':status==='running'?'running':'other';
-  const glyph=type==='waiting'?'<circle cx="6" cy="6" r="4.2"/><path d="M6 3.5v2.8M6 8.2h.01"/>':type==='compacting'?'<path d="M2 6a4 4 0 0 1 6.5-3.1M10 6a4 4 0 0 1-6.5 3.1"/><path d="M7.8 1.8h1v1M4.2 10.2h-1v-1"/>':type==='running'?'<circle cx="6" cy="6" r="3.7"/>':'<path d="M3 6h6"/>';
+  if(status==='running')return '';  // the word and its colour already say it
+  const type=status==='needs-input'?'waiting':status==='compacting'?'compacting':'other';
+  const glyph=type==='waiting'?'<circle cx="6" cy="6" r="4.2"/><path d="M6 3.5v2.8M6 8.2h.01"/>':type==='compacting'?'<path d="M2 6a4 4 0 0 1 6.5-3.1M10 6a4 4 0 0 1-6.5 3.1"/><path d="M7.8 1.8h1v1M4.2 10.2h-1v-1"/>':'<path d="M3 6h6"/>';
   return '<svg class="runway-state-glyph is-'+type+'" viewBox="0 0 12 12" aria-hidden="true">'+glyph+'</svg>';
 }
 function runwayStatusDot(status,tone) {

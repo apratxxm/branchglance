@@ -51,7 +51,7 @@ assert.match(html,/<rect class="dash-bar claude"/);assert.match(html,/<rect clas
   const totals=Array.from({length:30},(_,i)=>3.57e9/30+2*i);
   heights.forEach((height,i)=>assert.ok(Math.abs(height/heights[0]-totals[i]/totals[0])<0.01,"stack height is proportional to the day total"));
 }
-assert.match(html,/<span class="dash-chart-note">[^<]* a day on average · most [^<]*<\/span>/,"the chart note gives the daily average and the peak day");
+assert.match(html,/<span data-pane="usage" class="dash-chart-note">[^<]*a day on average, most on [^<]*<\/span>/,"the chart note gives the daily average and the peak day");
 assert.equal((html.match(/class="dash-point"/g)||[]).length,30,"one hover point per series day");
 assert.equal((html.match(/class="dash-point" tabindex="0"/g)||[]).length,1,"exactly one chart point is in the tab order");
 assert.equal((html.match(/class="dash-point" tabindex="-1"/g)||[]).length,29,"the other points are out of the tab order");
@@ -70,36 +70,36 @@ for(const count of [1,2,0]){
   dashboard.state.insights=payload;checkHits(dashboard.insightsHTML(),count);
 }
 dashboard.state.insights=livePayload();
-assert.match(html,/<span class="dash-section-title">Daily tokens<\/span>/);
+assert.match(html,/role="group" aria-label="Daily tokens by provider"/,"the chart is named by its aria-label");
 
 // (3) Reported zero figures stay visible beside non-zero tokens; missing fields stay unavailable.
-assert.match(html,/<dt>Sessions<\/dt><dd>0<\/dd>.*<dt>Subagents<\/dt><dd>0<\/dd>.*<dt>Active hours<\/dt><dd>0h<\/dd>/,"reported zero activity stays visible beside positive tokens");
-assert.match(html,/<dt>Cache hit rate<\/dt><dd><span aria-label="Not available">/,"a missing cache rate remains unavailable");
+assert.match(html,/<dt>sessions<\/dt><dd>0<\/dd>.*<dt>subagents<\/dt><dd>0<\/dd>.*<dt>active<\/dt><dd>0h<\/dd>/,"reported zero activity stays visible beside positive tokens");
+assert.doesNotMatch(html,/<dt>from cache<\/dt>/,"a missing cache rate is left out, not shown as unavailable");
 dashboard.state.insights=livePayload({providers:[{...livePayload().providers[0],totals:{...livePayload().providers[0].totals,tokens:3.2e9,sessions:null,subagentsActive:null,activeHours:null}}]});
 const missingActivity=dashboard.insightsHTML();
-for(const label of ["Sessions","Subagents","Active hours"])assert.match(missingActivity,new RegExp(`<dt>${label}<\\/dt><dd><span aria-label="Not available">`),`${label} stays unavailable when the builder has no source inputs`);
+for(const label of ["sessions","subagents","active"])assert.doesNotMatch(missingActivity,new RegExp(`<dt>${label}<\/dt>`),`${label} is left out when the builder has no source inputs`);
 dashboard.state.insights=livePayload();
 
 // (4) Model table shows when rows exist; limit panel hidden when peaks are null.
-assert.match(html,/>Models</);assert.match(html,/Opus 5\.5/);assert.match(html,/GPT-6 Luna/);
-assert.match(html,/<th scope="col">Tokens<\/th><th scope="col">Est\. cost<\/th>/,"Models is a semantic table with visible unit headers");
-assert.equal((html.match(/class="dash-none" role="img" aria-label="No published price">&mdash;/g)||[]).length,2,"each unpriced model has a cost placeholder");
+assert.match(html,/data-dashboard-view="models"[^>]*>Models</);assert.match(html,/Opus 5\.5/);assert.match(html,/GPT-6 Luna/);
+assert.match(html,/<span>Tokens<\/span><span>Cost<\/span>/,"the model list has visible Tokens and Cost headers");
+assert.equal((html.match(/class="dash-none" role="img" aria-label="No published price">\u2014/g)||[]).length,2,"each unpriced model has a cost placeholder");
 assert.doesNotMatch(html,/dash-share/);
 assert.equal((html.match(/class="dash-axis-value"/g)||[]).length,3);
 assert.doesNotMatch(html,/<text class="dash-(axis-value|date)"/,"chart labels remain undistorted HTML");
-assert.match(html,/dash-legend-cell dash-legend-value"><b>3\.20B<\/b>/);
-assert.match(html,/dash-legend-cell dash-legend-value"><b>370M<\/b>/);
+assert.match(html,/data-dashboard-provider="Claude"[^>]*><span class="dash-provider-name">Claude<\/span><b>3\.20B<\/b>/);
+assert.match(html,/data-dashboard-provider="Codex"[^>]*><span class="dash-provider-name">Codex<\/span><b>370M<\/b>/);
 // Provider filtering lives in explicit chips beside the chart heading, not in the split table.
-assert.match(html,/<button type="button" data-dashboard-provider="Claude" aria-pressed="true" title="Hide Claude across Insights">Claude<\/button>/,"the legend names are the provider switches");assert.doesNotMatch(html,/dash-legend-toggle|dash-chip/);
-assert.match(html,/30d vs plan <span class="sr-only">30-day API-equivalent estimate divided by the monthly plan price/);assert.doesNotMatch(html,/API use/,"the multiplier column is named for what it is");
-assert.ok(html.indexOf('dash-hero')<html.indexOf('dash-summary')&&html.indexOf('dash-summary')<html.indexOf('dash-chart-section')&&html.indexOf('dash-chart-section')<html.indexOf('dash-lower'),"section order: hero, summary, chart, models");
+assert.match(html,/<button type="button" class="dash-provider claude" data-dashboard-provider="Claude" aria-pressed="true" title="Hide Claude">/,"the provider switch names the provider");assert.doesNotMatch(html,/dash-legend-toggle|dash-chip/);
+// Removed: the "30d vs plan" column (and its sr-only definition) was replaced by the single planStat "plan value" summary item, covered in dashboard tests.
+assert.ok(html.indexOf('dash-hero')<html.indexOf('dash-summary')&&html.indexOf('dash-summary')<html.indexOf('dash-views')&&html.indexOf('dash-views')<html.indexOf('data-pane="models"'),"section order: hero, summary, graphs");
 assert.doesNotMatch(html,/Peak quota used|Quota used|dash-quota|data-quota-part|Peak \d+% in this range/,"no quota block in Insights");
 
 // Models absent: the model table and empty panels are not rendered at all.
 responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map(p=>({...p,models:[]}))})}];
 await dashboard.loadInsights();
 html=dashboard.insightsHTML();
-assert.doesNotMatch(html,/>Models</);
+assert.match(html,/data-pane="models"[\s\S]*?Nothing recorded for this range\./,"with no model rows the Models graph says nothing was recorded");
 assert.match(html,/class="dash-summary"/,"the summary stays when model rows are absent");
 assert.match(html,/class="dash-chart"/);
 
@@ -107,7 +107,7 @@ assert.match(html,/class="dash-chart"/);
 responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map((p,i)=>i===0?{...p,totals:{...p.totals,sessions:46,subagentsActive:18,activeHours:62}}:p)})}];
 await dashboard.loadInsights();
 html=dashboard.insightsHTML();
-assert.match(html,/<dt>Sessions<\/dt><dd>46<\/dd>.*<dt>Subagents<\/dt><dd>18<\/dd>.*<dt>Active hours<\/dt><dd>62h<\/dd>/);
+assert.match(html,/<dt>sessions<\/dt><dd>46<\/dd>.*<dt>subagents<\/dt><dd>18<\/dd>.*<dt>active<\/dt><dd>62h<\/dd>/);
 
 // Priced payload keeps cost as the hero and chart metric; the toggle is not forced to Tokens.
 responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map(p=>({...p,totals:{...p.totals,apiEquivalentCost:12.5},series:p.series.map(r=>({...r,apiEquivalentCost:1}))}))})}];
@@ -115,25 +115,25 @@ dashboard.state.metric="cost";dashboard.state.metricExplicit=true;dashboard.stat
 await dashboard.loadInsights();
 assert.equal(dashboard.state.metric,"cost");
 html=dashboard.insightsHTML();
-assert.match(html,/dash-hero-currency/);assert.match(html,/<span class="dash-section-title">Daily cost<\/span>/);
+assert.match(html,/<strong class="dash-hero-number">\$/);assert.match(html,/role="group" aria-label="Daily API-equivalent cost by provider"/);
 
 // Stats-only fallback with a cost-free window still shows tokens and no fake cost.
 responseQueue=[{ok:false,status:404,json:async()=>({})},{ok:true,json:async()=>({generatedAt:today.toISOString(),providers:[{name:"Claude",tracked31Days:1200,cache:{percent:null},activity:[{date:dateOffset(0),value:1200}],modelUsage:[]}]})}];
 dashboard.state.metric="cost";dashboard.state.range="24h";dashboard.state.insights=null;
 await dashboard.loadInsights();
 html=dashboard.insightsHTML();
-assert.doesNotMatch(html,/dash-hero-currency/);
+assert.doesNotMatch(html,/<strong class="dash-hero-number">\$/,"no cost hero without a cost");
 assert.match(html,/dash-hero-number">1\.20<span class="dash-hero-mag">K<\/span><\/strong><span class="sr-only"> tokens/);
 assert.match(html,/latest recorded date/,"fallback describes daily coverage rather than rolling 24 hours");
-assert.match(html,/Insights unavailable · Daily fallback/,"stats fallback reports Insights unavailable, not a failed refresh");
+assert.match(dashboard.statusText(),/Insights unavailable, daily fallback/,"stats fallback reports Insights unavailable, not a failed refresh");
 assert.doesNotMatch(html,/Update failed/);
-assert.match(html,/dash-chart-section/,"one recorded day remains inspectable");
+assert.match(html,/class="dash-views"/,"one recorded day remains inspectable");
 // Snapshot-only fallback (both endpoints fail) reports the same way; with no snapshot the real failure remains.
 responseQueue=[{ok:false,status:404,json:async()=>({})},{ok:false,status:404,json:async()=>({})}];
 dashboard.state.insights=null;dashboard.state.snapshot={generatedAt:today.toISOString(),providers:[{name:"Claude",tracked31Days:900,cache:{percent:null},activity:[{date:dateOffset(0),value:900}],modelUsage:[]}]};
 await dashboard.loadInsights();
 html=dashboard.insightsHTML();
-assert.match(html,/Insights unavailable · Daily fallback/,"snapshot fallback reports Insights unavailable");
+assert.match(dashboard.statusText(),/Insights unavailable, daily fallback/,"snapshot fallback reports Insights unavailable");
 assert.doesNotMatch(html,/Update failed/);
 responseQueue=[{ok:false,status:404,json:async()=>({})},{ok:false,status:404,json:async()=>({})}];
 dashboard.state.insights=null;dashboard.state.snapshot=null;
@@ -146,16 +146,16 @@ responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().provi
 dashboard.state.metric="cost";dashboard.state.metricExplicit=true;dashboard.state.range="30d";
 await dashboard.loadInsights();
 html=dashboard.insightsHTML();
-assert.match(html,/dash-hero-currency/);
+assert.match(html,/<strong class="dash-hero-number">\$/);
 assert.doesNotMatch(html,/Recorded subtotal \/ estimate/,"the line under the hero figure is removed");
-assert.match(html,/estimated · excl\. Codex/,"the unit line names the provider that is excluded from the cost total");
+assert.match(html,/estimated, excl\. Codex/,"the unit line names the provider that is excluded from the cost total");
 // Complete pricing: no note.
 responseQueue=[{ok:true,json:async()=>livePayload({providers:livePayload().providers.map(p=>({...p,totals:{...p.totals,apiEquivalentCost:4,costPartial:false,unpricedModels:[]},series:p.series.map(r=>({...r,apiEquivalentCost:0.1}))}))})}];
 await dashboard.loadInsights();
 assert.doesNotMatch(dashboard.insightsHTML(),/dash-cost-note/);
 
 // Layout: no fixed section heights, so sections flow up instead of leaving blank bands.
-for(const selector of ["dash-hero","dash-chart-section","dash-summary","dash-lower"]){
+for(const selector of ["dash-hero","dash-views","dash-summary","dash-lower"]){
   const rule=css.match(new RegExp(`\\.${selector}\\{[^}]*\\}`))?.[0]||"";
   assert.doesNotMatch(rule,/(^|[;{])height:\d+px/,`.${selector} has no fixed height`);
 }
@@ -171,7 +171,7 @@ assert.ok(page.indexOf('href="runway_refined.css"')<page.indexOf('href="dashboar
   dashboard.state.insights=livePayload({range:"24h",providers:livePayload().providers.map(p=>({...p,series:hours}))});
   values.set("branchglanceClockFormat","24");
   const day=dashboard.insightsHTML();
-  assert.match(day,/class="dash-chart-section"/);assert.match(day,/<span class="dash-section-title">Hourly tokens<\/span>/);
+  assert.match(day,/class="dash-views"/);assert.match(day,/role="group" aria-label="Hourly tokens by provider"/);
   assert.equal((day.match(/class="dash-hit"/g)||[]).length,24);
   for(const label of ["00:00","06:00","12:00","now"])assert.match(day,new RegExp(">"+label+"<"),"24-hour tick "+label);
   assert.match(day,/data-dashboard-provider="Claude" aria-pressed="true"/,"provider switches are available at 24h");

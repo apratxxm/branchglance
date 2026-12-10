@@ -19,7 +19,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the data flow and link verification.
 
 ## Claude Code hooks
 
-Collection is off until the user enables it in Branchglance (Settings → Notifications → Claude tracking). Enabling it backs up Claude Code's `settings.json` and adds Branchglance-owned hook entries that run `Branchglance.exe --claude-hook`.
+Collection is off until the user enables it in Branchglance (Settings › Resets, Claude and history › Track Claude chats). Enabling it backs up Claude Code's `settings.json` and adds Branchglance-owned hook entries that run `Branchglance.exe --claude-hook`.
 
 - **Config folder:** Branchglance uses `CLAUDE_CONFIG_DIR` if set, otherwise `~/.claude` (`product.claude_config_dir`). Transcripts are read from `<config dir>/projects`. If you switch config folders after enabling collection, enable it again so the hooks are in the folder Claude Code actually uses.
 - **Events:** `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact` (`claude_hook._EVENTS`).

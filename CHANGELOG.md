@@ -11,12 +11,14 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Changed
 
-- Insights is simpler: the total and the split between providers, four facts, one bar per day, and the models. The quota table, provider chips and Lines/Stacked switch are gone; click a provider name to hide it.
+- Insights is simpler: the total and the split between providers, a line of facts, and three graphs (usage, models and work) you slide between with the arrows or the Left and Right keys. The quota table, provider chips and Lines/Stacked switch are gone; click a provider name to hide it.
+- The chart's readout is one dark line that slides along above the bars.
+- Insights and Settings use three text sizes, and colour marks the provider instead of dots. The rules are in docs/DESIGN.md.
 - Settings is shorter and opens only as tall as what is in it.
 - A locked widget can no longer be dragged. Unlock it to move it.
 - On Windows, opening, closing and changing pages is faster, and text stays in place while the window fades and resizes.
 - On Windows, the chat list grows to the height of the monitor before it scrolls, instead of stopping at 420 px.
-- Settings has one link to the protected window, under Automation and data, instead of two.
+- On Windows, Resets, Claude and history opens as a page inside Settings, in the same style, instead of a separate window.
 - Clicking the waiting count again goes to the next waiting chat.
 - An old Claude limit reading says when it will refresh.
 - A Claude chat that goes quiet while it may still be working folds into one grey "quiet" line under the list. Click it to see the chats, or the × to hide them until they do something new.

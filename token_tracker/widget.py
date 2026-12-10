@@ -335,7 +335,7 @@ _MAIN_BRIDGE_OPERATIONS = frozenset({
     "set_inspection_hotkey", "set_keep_open", "set_monitor_name", "set_notch",
     "set_widget_lock", "toggle_maximize",
 })
-_SETTINGS_BRIDGE_OPERATIONS = frozenset({"save_ledger_csv"})
+_SETTINGS_BRIDGE_OPERATIONS = frozenset({"close_settings", "save_ledger_csv"})
 _RECEIPTED_OPERATIONS = frozenset({"open_reset_actions", "open_thread", "queue_message", "save_ledger_csv"})
 
 
@@ -1116,10 +1116,15 @@ def _advance_notch_deadline(deadline, now, interval=NOTCH_FRAME_INTERVAL):
 
 
 class SettingsWindowApi:
-    """The Settings window's only bridge: saving the history CSV through the native file dialog."""
+    """The Settings window's only bridge: saving the history CSV, and closing itself."""
 
-    def __init__(self, on_save_ledger_csv) -> None:
+    def __init__(self, on_save_ledger_csv, on_close=None) -> None:
         self._save_ledger_csv = on_save_ledger_csv
+        self._close = on_close
+
+    def close_settings(self):
+        if self._close:
+            self._close()
 
     def save_ledger_csv(self):
         return {"ok": False, "error": "Settings window is no longer trusted."}
@@ -1296,6 +1301,14 @@ class _ExclusiveHTTPServer(ThreadingHTTPServer):
     """The widget's server; the shared class already claims its address."""
 
 
+SETTINGS_DOCK_MODES = frozenset({"dashboard", "settings"})
+SETTINGS_DOCK_HEIGHT = 600
+SETTINGS_LOAD_SECONDS = 8.0
+SETTINGS_WINDOW_SIZE = (440, 540)
+SETTINGS_BACKGROUND = "#07090e"
+GWL_EXSTYLE = -20
+WS_EX_APPWINDOW = 0x40000
+SWP_NOZORDER, SWP_NOACTIVATE, SWP_NOOWNERZORDER = 0x4, 0x10, 0x200
 RESET_ACTIONS_URL = f"http://{HTTP_HOST}:{HTTP_PORT}/reset_actions.html"
 
 
@@ -2452,6 +2465,7 @@ class WidgetApp:
             self.window.evaluate_js("window.tokenTrackerRefresh && window.tokenTrackerRefresh(true)")
 
     def minimize(self, *_args) -> None:
+        self._close_docked_settings()
         if self.window:
             with self._notch_lock:
                 self.visible = False
@@ -2460,6 +2474,7 @@ class WidgetApp:
             self.window.minimize()
 
     def hide(self, *_args) -> None:
+        self._close_docked_settings()
         if self.window:
             with self._notch_lock:
                 self._cancel_active_compact_drag()
@@ -2893,6 +2908,8 @@ class WidgetApp:
             return
         if not self.window or not self.notch_mode or self.quitting:
             return
+        if mode not in SETTINGS_DOCK_MODES:
+            self._close_docked_settings()
         notice = None
         with self._notch_lock:
             self.sync_window_state()
@@ -3333,7 +3350,8 @@ class WidgetApp:
                         return True
 
                 settings_api = SettingsWindowApi(lambda native_receipt, source_child:
-                                                 self.save_ledger_csv(source_child, native_receipt))
+                                                 self.save_ledger_csv(source_child, native_receipt),
+                                                 self._close_settings_child)
                 plan = (settings_api, authority, revoke_on_closing, clear_on_closed,
                         register_child, reservation)
 
@@ -3531,11 +3549,18 @@ class WidgetApp:
                 # event can interleave between the receipt commit above and the
                 # ShowDialog call, while the lock remains free for close revocation
                 # during the modal dialog loop.
-                selected = window.create_file_dialog(
-                    webview.FileDialog.SAVE,
-                    save_filename="branchglance-ledger-all.csv",
-                    file_types=("CSV files (*.csv)",),
-                )
+                self._settings_dialog_open = True
+                try:
+                    selected = window.create_file_dialog(
+                        webview.FileDialog.SAVE,
+                        save_filename="branchglance-ledger-all.csv",
+                        file_types=("CSV files (*.csv)",),
+                    )
+                finally:
+                    self._settings_dialog_open = False
+                    pending, self._settings_close_pending = getattr(self, "_settings_close_pending", None), None
+                    if pending is not None:
+                        self._destroy_settings_child(pending)
                 with authority._lock:
                     if (cancelled.is_set() or self._shutdown_pending()
                             or window is not self.reset_actions_window
@@ -3568,6 +3593,103 @@ class WidgetApp:
             if self.reset_actions_window is child:
                 self.reset_actions_window = None
 
+    # Opened from the widget's Settings page on Windows, the protected window has no frame of its
+    # own: it sits exactly over the widget and follows it, so it reads as a page of Settings.
+    def _settings_can_dock(self) -> bool:
+        return (os.name == "nt" and bool(getattr(self, "notch_mode", False))
+                and getattr(self, "_compact_notch_mode", None) in SETTINGS_DOCK_MODES
+                and bool(getattr(self, "visible", False)) and not getattr(self, "minimized", False)
+                and self._native_rect() is not None)
+
+    def _dock_settings_child(self, child) -> None:
+        """Runs on the GUI thread before the child is first shown."""
+        try:
+            native, owner = child.native, self.window.native
+            native.Owner = owner
+            native.TopMost = owner.TopMost
+            hwnd = ctypes.c_void_p(native.Handle.ToInt64())
+            user32 = ctypes.windll.user32
+            user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+            # Through ShowInTaskbar the form would recreate its handle under WebView2.
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & ~WS_EX_APPWINDOW)
+            dwmapi = getattr(ctypes.windll, "dwmapi", None)
+            _set_dwm_attribute(dwmapi, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)
+            _set_dwm_attribute(dwmapi, hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)
+
+            def follow(*_args):
+                self._place_settings_child(native)
+
+            def release(*_args):
+                with suppress(Exception):
+                    owner.LocationChanged -= follow
+                    owner.SizeChanged -= follow
+                self._forget_docked_settings(child)
+
+            owner.LocationChanged += follow
+            owner.SizeChanged += follow
+            child.events.closed += release
+            self._place_settings_child(native)
+        except Exception:
+            logging.getLogger(__name__).warning("Could not dock the settings page", exc_info=True)
+
+    def _forget_docked_settings(self, child) -> None:
+        if getattr(self, "_docked_settings_child", None) is child:
+            self._docked_settings_child = None
+
+    @_physical_coordinates()
+    def _place_settings_child(self, native) -> None:
+        with suppress(Exception):
+            rect = self._native_rect()
+            if rect is None:
+                return
+            left, top, width, height = rect
+            user32 = ctypes.windll.user32
+            dpi = user32.GetDpiForWindow(ctypes.c_void_p(self._native_window_handle())) or 96
+            room = _work_area(self._native_window_handle())[3] - top
+            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * dpi / 96), room))
+            user32.SetWindowPos(ctypes.c_void_p(native.Handle.ToInt64()), None, left, top, width, height,
+                                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)
+
+    def _close_docked_settings(self) -> None:
+        if getattr(self, "_docked_settings_child", None) is not None:
+            self._close_settings_child()
+
+    def _close_settings_child(self) -> None:
+        """Revoke the protected window's access now, then close it without waiting for the GUI.
+
+        A window still being created loses its reservation, so its creation is refused or undone.
+        """
+        child = getattr(self, "_docked_settings_child", None) or getattr(self, "reset_actions_window", None)
+        self._docked_settings_child = None
+        authority = getattr(self, "_settings_bridge_authority", None)
+        if authority is not None:
+            self._revoke_settings_authority(authority)
+        if child is None:
+            return
+        if getattr(self, "_settings_dialog_open", False):
+            # The file dialog is modal and returns into this window; it closes after the dialog.
+            self._settings_close_pending = child
+            return
+        self._destroy_settings_child(child)
+
+    def _destroy_settings_child(self, child) -> None:
+        def close():
+            with suppress(Exception):
+                child.hide()
+            try:
+                child.destroy()
+            except Exception:
+                logging.getLogger(__name__).warning("Could not close the settings page", exc_info=True)
+
+        threading.Thread(target=close, name="widget-settings-close", daemon=True).start()
+
+    def _close_settings_if_blank(self, child, authority) -> None:
+        """A docked page has no frame to close it by, so one that never loads is closed here."""
+        if getattr(self, "_docked_settings_child", None) is child and not authority.document_ready(child):
+            logging.getLogger(__name__).warning("The settings page did not load")
+            self._close_settings_child()
+
     def _create_settings_native_window(self, settings_api, authority, revoke_on_closing,
                                        clear_on_closed, register_child, token):
         """Initialize the pinned pywebview Window model, then bind guards before native creation."""
@@ -3575,8 +3697,8 @@ class WidgetApp:
         if gui is None:
             child = webview.create_window(
                 "Resets, Claude and history", f"{RESET_ACTIONS_URL}#t={token}",
-                width=440, height=540, min_size=(360, 360), resizable=True,
-                background_color="#111316", js_api=settings_api)
+                width=SETTINGS_WINDOW_SIZE[0], height=SETTINGS_WINDOW_SIZE[1], min_size=(360, 360),
+                resizable=True, background_color=SETTINGS_BACKGROUND, js_api=settings_api)
             if not register_child(child):
                 with suppress(Exception):
                     child.destroy()
@@ -3593,19 +3715,28 @@ class WidgetApp:
         # the synchronous before_show/closing hooks exist before guilib creates
         # BrowserForm, EdgeChrome and the first CoreWebView2 navigation.
         uid = "child_" + secrets.token_hex(4)
+        docked = self._settings_can_dock()
+        frame = ({"frameless": True, "easy_drag": False, "shadow": False, "x": 0, "y": 0}
+                 if docked else {})
         child = webview.Window(
-            uid, "Resets, Claude and history", f"{RESET_ACTIONS_URL}#t={token}",
-            width=440, height=540, min_size=(360, 360), resizable=True,
-            background_color="#111316", js_api=settings_api)
+            uid, "Resets, Claude and history",
+            f"{RESET_ACTIONS_URL}#t={token}" + ("&docked=1" if docked else ""),
+            width=SETTINGS_WINDOW_SIZE[0], height=SETTINGS_WINDOW_SIZE[1], min_size=(360, 360),
+            resizable=True, background_color=SETTINGS_BACKGROUND, js_api=settings_api, **frame)
         webview.windows.append(child)
         if not child._initialize(gui=gui, server=None):
             webview.windows.remove(child)
             return None
         child.events.before_show += lambda *_: self._install_native_authority(
             child, authority, settings=True)
+        if docked:
+            # Known before it exists, so hiding the widget while it loads closes it too.
+            self._docked_settings_child = child
+            child.events.before_show += lambda *_: self._dock_settings_child(child)
         child.events.closing += revoke_on_closing
         child.events.closed += lambda *_: clear_on_closed(child)
         if not register_child(child):
+            self._forget_docked_settings(child)
             with suppress(ValueError):
                 webview.windows.remove(child)
             return None
@@ -3642,13 +3773,22 @@ class WidgetApp:
             if created.get("error") is not None:
                 raise created["error"]
             if not created["ok"]:
+                self._forget_docked_settings(child)
                 with suppress(ValueError):
                     webview.windows.remove(child)
                 return None
         except Exception:
+            self._forget_docked_settings(child)
             with suppress(ValueError):
                 webview.windows.remove(child)
             raise
+        if docked:
+            if not self._settings_can_dock():
+                self._close_settings_child()
+            else:
+                timer = threading.Timer(SETTINGS_LOAD_SECONDS, self._close_settings_if_blank, (child, authority))
+                timer.daemon = True
+                timer.start()
         return child
 
     def _install_native_authority(self, window, authority, *, settings=False):

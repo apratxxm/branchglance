@@ -48,6 +48,6 @@ This installs the notch app in `/Applications`. Rollback, uninstall (`./macos/bu
 
 - **Setup won't continue:** check the requirements above and run Setup from File Explorer, not from another app's terminal or as administrator.
 - **Setup refuses an existing folder:** it won't overwrite files it can't identify as its own. Move the folder aside instead of deleting files to force it.
-- **No Claude chats:** turn on Claude tracking in Settings → Notifications. Only sessions that report hook events can appear.
+- **No Claude chats:** turn on **Track Claude chats** in Settings › Resets, Claude and history. Only sessions that report hook events can appear.
 - **A Codex job shows as its own parent:** its link to a Claude chat couldn't be proven. See [why a job shows up as its own parent](INTEGRATION.md#why-a-job-shows-up-as-its-own-parent).
 - **Limits show an age such as "13m ago":** the provider hasn't reported a fresh value yet. Claude limits also refresh from [live usage](CONFIGURATION.md#claude-live-usage) and the optional status line helper.

@@ -44,7 +44,7 @@ Record each item as **Pass**, **Fail** or **Not run**, with a short result and e
 ### Claude limits, consent and tree
 
 - [ ] Before consent, inspect Claude Code settings and local Branchglance state. Confirm Branchglance hooks are absent, no Claude hook events are collected, and Claude rows are not shown.
-- [ ] Enable Claude tracking in **Settings → Notifications**. Confirm the settings backup exists, only Branchglance-owned hook entries are added, the consent record names the settings file, and Claude rows appear in the same tree as Codex with orange accents.
+- [ ] Turn on **Track Claude chats** in **Settings › Resets, Claude and history**. Confirm the settings backup exists, only Branchglance-owned hook entries are added, the consent record names the settings file, and Claude rows appear in the same tree as Codex with orange accents.
 - [ ] Verify Claude's 5-hour and weekly values from live usage and Claude Code's usage cache in turn. With Claude tracking or live usage off, confirm no request is sent to `api.anthropic.com`. Confirm stale or missing data stays unknown rather than becoming a fabricated current value.
 - [ ] Trigger a synthetic hook-reported child agent if available. Record observed coverage; do not infer that all real Claude subagents are captured.
 - [ ] From a synthetic Claude Code session, run `codex exec resume <thread>` and confirm the Codex job nests under that Claude chat while it runs and after it finishes.

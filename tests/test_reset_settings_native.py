@@ -86,7 +86,7 @@ def test_native_settings_window_reuses_and_clears_reference(monkeypatch):
     # The Settings window gets only the CSV-save bridge, never the widget's WindowApi.
     bridge = calls[0][1]["js_api"]
     assert type(bridge) is widget.SettingsWindowApi
-    assert {name for name in dir(bridge) if not name.startswith("_")} == {"save_ledger_csv"}
+    assert {name for name in dir(bridge) if not name.startswith("_")} == {"close_settings", "save_ledger_csv"}
     first_url = calls[0][0][1]
     from urllib.parse import urlsplit, parse_qs
     parsed = urlsplit(first_url)

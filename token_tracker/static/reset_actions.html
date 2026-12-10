@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Resets, Claude and history · Branchglance</title>
+  <title>Resets, Claude and history | Branchglance</title>
   <link rel="stylesheet" href="/fonts/localfonts.css">
   <link rel="stylesheet" href="/reset_actions.css">
 </head>
 <body>
+  <header><button id="back" type="button" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5"/></svg><span id="back-label">Settings</span></button><h1>Resets, Claude and history</h1><button id="refresh" class="quiet" type="button">Refresh</button></header>
   <main class="settings">
-    <header><div><p class="eyebrow">BRANCHGLANCE</p><h1>Resets, Claude and history</h1></div><button id="refresh" class="quiet" type="button">Refresh</button></header>
     <fieldset id="modes" tabindex="-1">
       <legend>After a Codex reset</legend>
       <label class="mode"><input type="radio" name="mode" value="off"><span><b>Off</b><small id="off-help">Nothing is sent.</small></span></label>
@@ -29,31 +29,27 @@
     <section id="last-run" class="last-run" hidden></section>
     <p id="oneshot-note" class="note">Saving applies the selected action at a quota reset.</p>
     <p id="message" class="message" role="status" aria-live="polite"></p>
-    <footer><button id="cancel" class="quiet" type="button">Discard changes</button><button id="save" class="primary" type="button">Save action</button></footer>
-    <section id="claude-collection" class="claude-collection" aria-labelledby="claude-heading">
-      <div><h2 id="claude-heading">Track Claude chats</h2><p id="claude-status" class="message" role="status" aria-live="polite">Checking status…</p></div>
+    <footer><button id="cancel" class="quiet" type="button">Discard changes</button><button id="save" class="primary" type="button">Save</button></footer>
+    <section id="claude-collection" class="group claude-collection" aria-labelledby="claude-heading">
+      <h2>Claude</h2>
+      <div class="row"><div><h3 id="claude-heading">Track Claude chats</h3><p id="claude-status" class="message" role="status" aria-live="polite">Checking status…</p>
       <p id="claude-explanation" class="note" hidden>Enabling adds Branchglance hooks to Claude Code settings (with a backup) and reads Claude session activity locally.</p>
-      <p id="claude-readonly-note" class="note" hidden>Open settings from the Branchglance widget to change this.</p>
-      <button id="claude-toggle" class="quiet" type="button" disabled>Checking…</button>
-      <button id="claude-rearm" class="quiet" type="button" hidden>Re-arm Claude greeting</button>
-    </section>
-    <section id="feature-settings" aria-labelledby="feature-heading">
-      <h2 id="feature-heading">Claude options</h2>
-      <label><input type="checkbox" data-feature="live_usage" disabled> Live usage</label><p class="note" data-feature-status="live_usage"></p>
-      <p class="note">Reads usage from Anthropic with your Claude sign-in. Anthropic's terms restrict third-party use of subscription sign-ins; this undocumented endpoint could break or be disallowed.</p>
-      <label><input type="checkbox" data-feature="claude_send" disabled> Greet after resets</label><p class="note" data-feature-status="claude_send"></p>
-      <details class="advanced"><summary>Status line</summary>
-      <p id="statusline-state" class="note" role="status">Checking status line…</p>
-      <button id="statusline-toggle" class="quiet" type="button" disabled>Connect Claude status line</button>
-      </details>
+      <p id="claude-readonly-note" class="note" hidden>Open settings from the Branchglance widget to change this.</p></div>
+      <div class="actions"><button id="claude-rearm" class="quiet" type="button" hidden>Re-arm Claude greeting</button><button id="claude-toggle" class="quiet" type="button" disabled>Checking…</button></div></div>
+      <div id="feature-settings" role="group" aria-label="Claude options">
+      <label class="row"><span>Greet after resets<span class="note" data-feature-status="claude_send"></span></span><input type="checkbox" data-feature="claude_send" disabled></label>
+      <label class="row"><span>Live usage<span class="note">Reads usage from Anthropic with your Claude sign-in. Anthropic's terms restrict third-party use of subscription sign-ins; this undocumented endpoint could break or be disallowed.</span><span class="note" data-feature-status="live_usage"></span></span><input type="checkbox" data-feature="live_usage" disabled></label>
+      <div class="row"><div>Status line<p id="statusline-state" class="note" role="status">Checking status line…</p></div><button id="statusline-toggle" class="quiet" type="button" disabled>Connect Claude status line</button></div>
       <p id="feature-message" class="message" role="status" aria-live="polite"></p>
+      </div>
     </section>
-    <section id="ledger-history" class="ledger-history" aria-labelledby="ledger-heading">
-      <div><h2 id="ledger-heading">History</h2><p id="ledger-note" class="note">Deleting removes saved totals only. Your chats stay on disk.</p>
-      <label><input type="checkbox" data-feature="ledger" disabled> Track usage by work</label><p class="note" data-feature-status="ledger"></p>
-      <button id="export-history" class="quiet" type="button">Export CSV</button><p class="note" id="export-note"></p><p class="message" id="export-status" role="status" aria-live="polite"></p></div>
-      <div class="ledger-row"><span class="ledger-name">Claude Code</span><button class="quiet" type="button" data-purge="Claude" disabled>Delete saved totals</button><div class="purge-confirm" data-confirm="Claude" hidden><span>Delete saved Claude totals? They may be counted again from your chats on disk.</span><button class="quiet" type="button" data-cancel-purge="Claude">Cancel</button><button class="quiet" type="button" data-confirm-purge="Claude">Delete saved totals</button></div><p class="note" data-reason="Claude" hidden></p><p class="message" data-status="Claude" role="status" aria-live="polite"></p></div>
-      <div class="ledger-row"><span class="ledger-name">Codex</span><button class="quiet" type="button" data-purge="Codex" disabled>Delete saved totals</button><div class="purge-confirm" data-confirm="Codex" hidden><span>Delete saved Codex totals? They may be counted again from your chats on disk.</span><button class="quiet" type="button" data-cancel-purge="Codex">Cancel</button><button class="quiet" type="button" data-confirm-purge="Codex">Delete saved totals</button></div><p class="note" data-reason="Codex" hidden></p><p class="message" data-status="Codex" role="status" aria-live="polite"></p></div>
+    <section id="ledger-history" class="group ledger-history" aria-labelledby="ledger-heading">
+      <h2 id="ledger-heading">History</h2>
+      <label class="row"><span>Track usage by work<span class="note" data-feature-status="ledger"></span></span><input type="checkbox" data-feature="ledger" disabled></label>
+      <div class="row"><div>Export<p class="note" id="export-note"></p><p class="message" id="export-status" role="status" aria-live="polite"></p></div><button id="export-history" class="quiet" type="button">Export CSV</button></div>
+      <div class="row ledger-row"><div><span class="ledger-name">Claude Code history</span><p class="note" data-reason="Claude" hidden></p><p class="message" data-status="Claude" role="status" aria-live="polite"></p></div><button class="quiet" type="button" data-purge="Claude" disabled>Delete saved totals</button><div class="purge-confirm" data-confirm="Claude" hidden><span>Delete saved Claude totals? They may be counted again from your chats on disk.</span><button class="quiet" type="button" data-cancel-purge="Claude">Cancel</button><button class="quiet" type="button" data-confirm-purge="Claude">Delete saved totals</button></div></div>
+      <div class="row ledger-row"><div><span class="ledger-name">Codex history</span><p class="note" data-reason="Codex" hidden></p><p class="message" data-status="Codex" role="status" aria-live="polite"></p></div><button class="quiet" type="button" data-purge="Codex" disabled>Delete saved totals</button><div class="purge-confirm" data-confirm="Codex" hidden><span>Delete saved Codex totals? They may be counted again from your chats on disk.</span><button class="quiet" type="button" data-cancel-purge="Codex">Cancel</button><button class="quiet" type="button" data-confirm-purge="Codex">Delete saved totals</button></div></div>
+      <p id="ledger-note" class="note">Deleting removes saved totals only. Your chats stay on disk.</p>
     </section>
   </main>
   <script src="/reset_actions.js"></script>
