@@ -11,6 +11,10 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Insights is simpler: the total and the split between providers, four facts, one bar per day, and the models. The quota table, provider chips and Lines/Stacked switch are gone; click a provider name to hide it.
+- Settings is shorter and opens only as tall as what is in it.
+- A locked widget can no longer be dragged. Unlock it to move it.
+- On Windows, opening, closing and changing pages is faster, and text stays in place while the window fades and resizes.
 - On Windows, the chat list grows to the height of the monitor before it scrolls, instead of stopping at 420 px.
 - Settings has one link to the protected window, under Automation and data, instead of two.
 - Clicking the waiting count again goes to the next waiting chat.
@@ -20,6 +24,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- On Windows, the widget can be dragged by any free space in its toolbar again.
 - A settings or window file that cannot be read for a moment no longer loses its other saved values on the next save.
 - A failed Claude or Codex greeting shows a red dot beside that provider's 5-hour limit.
 - A successful Claude greeting clears earlier failures.

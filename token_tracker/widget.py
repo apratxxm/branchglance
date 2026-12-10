@@ -622,17 +622,22 @@ BOUNDS_SAVE_DELAY_SECONDS = 0.6
 NOTCH_WIDTH = 680
 NOTCH_COLLAPSED_HEIGHT = 148
 NOTCH_MIN_HEIGHT, NOTCH_DEFAULT_HEIGHT = NOTCH_COLLAPSED_HEIGHT, 560
-COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard"}
+COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard", "settings"}
 COMPACT_NOTCH_SIZES = {"idle": (328, 100), "rest": (328, 100),
                        "controls": (328, 110), "inspect": (560, 114),
-                       "dashboard": (720, 608)}
+                       "dashboard": (806, 676), "settings": (540, 470)}
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
+COMPACT_SETTINGS_HEIGHTS = (240, 676)
+# The page lives in a browser control this wide, whatever the window's size, so
+# opening and closing only uncover it: nothing inside reflows or slides about.
+PAGE_WIDTH = 840
 COMPACT_ONE_LIMIT_SAVING = 34  # one row of limits
 COMPACT_DRAG_LEASE_SECONDS = 60
 COMPACT_DRAG_WATCHDOG_SECONDS = 0.10
-# Keep the open movement proportional to the chat-list fade delay (midpoint).
-COMPACT_NOTCH_TRANSITION_SECONDS = 0.286
-COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS = 0.22
+COMPACT_DRAG_FOLLOW_SECONDS = 1 / 120
+COMPACT_DRAG_THRESHOLD = 3  # physical pixels of travel before a press becomes a drag
+COMPACT_NOTCH_TRANSITION_SECONDS = 0.2
+COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS = 0.16
 NOTCH_TRANSITION_SECONDS = 0.125
 NOTCH_OPEN_TRANSITION_SECONDS = 0.182
 NOTCH_FRAME_INTERVAL = 1 / 120
@@ -1067,8 +1072,11 @@ def _compact_notch_dimensions(mode, height=None):
         # One limit column drops the bottom row.
         return width, round(min(default_height, max(default_height - COMPACT_ONE_LIMIT_SAVING, height)))
     if mode == "dashboard" and height is not None:
-        # The 24h panel is shorter; every other dashboard view keeps the full 608px.
+        # The 24h panel is shorter; every other dashboard view keeps the full height.
         return width, round(min(default_height, max(COMPACT_DASHBOARD_MIN_HEIGHT, height)))
+    if mode == "settings" and height is not None:
+        low, high = COMPACT_SETTINGS_HEIGHTS
+        return width, round(min(high, max(low, height)))
     return width, default_height
 
 
@@ -1083,16 +1091,20 @@ def _notch_animation_enabled():
     return True
 
 
-def _notch_smootherstep(progress):
-    """Seventh-order easing with a soft start and zero endpoint velocity."""
-    progress = min(1.0, max(0.0, float(progress)))
-    squared = progress * progress
-    return squared * squared * (35 + progress * (-84 + progress * (70 - 20 * progress)))
-
-
 def _notch_transition_frame(start, target, progress):
-    eased = _notch_smootherstep(progress)
-    return tuple(round(a + (b - a) * eased) for a, b in zip(start, target))
+    """One (width, height, x, y) frame, easing out (the page's CSS uses the same curve).
+
+    Widths stay even and x follows the centre, so a centred page never wobbles by a pixel.
+    """
+    if progress >= 1:
+        return tuple(target)
+    eased = 1 - (1 - max(0.0, progress)) ** 3
+    if eased <= 0:
+        return tuple(start)
+    width, height, y = (start[i] + (target[i] - start[i]) * eased for i in (0, 1, 3))
+    width = round(width / 2) * 2
+    centre = (start[2] + start[0] / 2) + ((target[2] + target[0] / 2) - (start[2] + start[0] / 2)) * eased
+    return width, round(height), round(centre - width / 2), round(y)
 
 
 def _advance_notch_deadline(deadline, now, interval=NOTCH_FRAME_INTERVAL):
@@ -1388,6 +1400,12 @@ class WidgetApp:
         self._compact_drag_timer = None
         self._compact_drag_watchdog_timer = None
         self._compact_drag_start_rect = None
+        self._compact_drag_target = None
+        self._page_place = None
+        self._page_size = (0, 0)
+        self._page_box = None
+        self._page_box_thread = None
+        self._page_box_lock = threading.Lock()
         self._bounds_lock = threading.Lock()
         self._bounds_timer: threading.Timer | None = None
         if self._recenter_on_start:
@@ -1693,6 +1711,53 @@ class WidgetApp:
         except (AttributeError, OSError, ctypes.ArgumentError):
             return None
 
+    @_physical_coordinates()
+    def _cursor_position(self) -> tuple[int, int] | None:
+        try:
+            point = (ctypes.c_long * 2)()
+            if not ctypes.windll.user32.GetCursorPos(ctypes.byref(point)):
+                return None
+            return point[0], point[1]
+        except (AttributeError, OSError, ctypes.ArgumentError):
+            return None
+
+    @_physical_coordinates()
+    def _move_window(self, x, y) -> bool:
+        """Move without resizing. Posted, so the GUI thread is never waited on under our lock."""
+        hwnd = self._native_window_handle()
+        if hwnd is None:
+            return False
+        try:
+            # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
+            return bool(ctypes.windll.user32.SetWindowPos(
+                ctypes.c_void_p(hwnd), None, int(x), int(y), 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x4000))
+        except (AttributeError, OSError, ctypes.ArgumentError):
+            return False
+
+    def _follow_compact_drag(self, generation, origin, start_rect):
+        """Keep the window under the cursor while this drag owns it.
+
+        The page only says a drag began; the host reads the cursor itself, so no
+        page-supplied coordinates are ever trusted (pywebview's own move message
+        is refused by the bridge).
+        """
+        while True:
+            with self._notch_lock:
+                if generation != self._active_compact_drag_generation or self.quitting:
+                    return
+                if self._primary_button_down() is False:
+                    return  # The release watchdog or the page's mouseup finishes the drag.
+                cursor = self._cursor_position()
+                if cursor is not None:
+                    dx, dy = cursor[0]-origin[0], cursor[1]-origin[1]
+                    target = (start_rect[0]+dx, start_rect[1]+dy)
+                    if ((self._compact_drag_target is not None
+                         or max(abs(dx), abs(dy)) >= COMPACT_DRAG_THRESHOLD)
+                            and target != self._compact_drag_target
+                            and self._move_window(*target)):
+                        self._compact_drag_target = target
+            time.sleep(COMPACT_DRAG_FOLLOW_SECONDS)
+
     def _schedule_compact_drag_watchdog(self, generation):
         if (generation != self._active_compact_drag_generation
                 or self._compact_drag_deadline is None):
@@ -1744,6 +1809,10 @@ class WidgetApp:
             self._compact_drag_timer = timer
             timer.start()
             self._schedule_compact_drag_watchdog(generation)
+            origin = self._cursor_position()
+            if origin is not None and self._compact_drag_start_rect is not None:
+                threading.Thread(target=self._follow_compact_drag, daemon=True, name="widget-drag",
+                                 args=(generation, origin, self._compact_drag_start_rect)).start()
         return True
 
     def _restore_drag_before(self):
@@ -1771,6 +1840,9 @@ class WidgetApp:
                 rect = None
             if moved and not button_up_confirmed and self._primary_button_down() is not False:
                 return True
+            if moved and self._compact_drag_target is not None:
+                # The last move may still be queued on the GUI thread.
+                rect = (*self._compact_drag_target, rect[2], rect[3])
             if moved and rect == self._compact_drag_start_rect:
                 moved = False
             if moved:
@@ -1794,6 +1866,8 @@ class WidgetApp:
             self._active_compact_drag_generation = None
             self._compact_drag_deadline = None
             self._compact_drag_start_rect = None
+            followed = self._compact_drag_target is not None
+            self._compact_drag_target = None
             self._notch_user_dragging = False
             self._notch_drag_before = None
             if timer is not None:
@@ -1802,6 +1876,9 @@ class WidgetApp:
                 watchdog.cancel()
             if (self.window and self.visible and not self.minimized and not self.quitting):
                 self._apply_notch_bounds(animate=False)
+                if followed and self._notch_last_frame is not None:
+                    # Queue the final placement behind any drag move still waiting on the GUI thread.
+                    self._place(*self._notch_last_frame, asynchronous=True)
             return True
 
     def _expire_compact_drag(self, generation):
@@ -1868,7 +1945,8 @@ class WidgetApp:
                     return self._arm_notch_drag()
                 return bool(self._on_notch_drag_begin())
             start_rect = self._native_rect()
-            if (not self.compact_profile or not self._notch_placement_ready or self.maximized
+            if (self.widget_locked or not self.compact_profile
+                    or not self._notch_placement_ready or self.maximized
                     or not self._primary_button_down() or start_rect is None
                     or start_rect[0] <= -30000 or start_rect[1] <= -30000 or start_rect[2] <= 0
                     or not self._normal_bounds_event()):
@@ -2847,7 +2925,7 @@ class WidgetApp:
             if self.maximized:
                 self.window.restore()
                 self.maximized = False
-            duration = (COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS if previous_mode == "dashboard" and mode != "dashboard" else
+            duration = (COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS if previous_mode in ("dashboard", "settings") and mode != previous_mode else
                         COMPACT_NOTCH_TRANSITION_SECONDS if self.compact_profile and expanded else
                         COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS if self.compact_profile else
                         NOTCH_OPEN_TRANSITION_SECONDS if expanded and not was_expanded else NOTCH_TRANSITION_SECONDS)
@@ -2878,6 +2956,8 @@ class WidgetApp:
             if self.widget_locked:
                 self._widget_lock_render_position = (native_target[2], native_target[3])
             rect = self._native_rect() if animate and hwnd and _notch_animation_enabled() else None
+            moving = bool(rect and self.visible and not self.minimized and rect[0] > -30000 and rect[1] > -30000)
+            self._publish_page_box(native_target[0], native_target[1], duration if moving else 0)
             if rect and self.visible and not self.minimized and rect[0] > -30000 and rect[1] > -30000:
                 start = (rect[2], rect[3], rect[0], rect[1])
                 # Identical content measurements must not restart the animation.
@@ -2917,6 +2997,76 @@ class WidgetApp:
                 finally:
                     self._notch_placing = False
             return notice
+
+    def _hold_page_size(self, *_args) -> None:
+        """Give the browser control one fixed size, centred; the window then only uncovers it.
+
+        Runs on the GUI thread, before the first page. If anything here is not as
+        expected the control goes back to filling the window, as before.
+        """
+        native = getattr(self.window, "native", None)
+        control = getattr(getattr(native, "browser", None), "webview", None)
+        if control is None or not self.compact_profile or not self.notch_mode or os.name != "nt":
+            return
+        try:
+            from System.Drawing import Size
+            from System.Windows.Forms import DockStyle
+
+            def place(*_event):
+                width, height = native.ClientSize.Width, native.ClientSize.Height
+                if width <= 0 or height <= 0:
+                    return  # Minimized.
+                page_width, page_height = max(self._page_size[0], width), max(self._page_size[1], height)
+                if control.Width != page_width or control.Height != page_height:
+                    control.Size = Size(page_width, page_height)
+                left = (width - page_width) // 2
+                if control.Left != left or control.Top != 0:
+                    control.Left, control.Top = left, 0
+
+            try:
+                self._page_size = self._wanted_page_size()
+                control.Dock = getattr(DockStyle, "None")
+                place()
+                native.Resize += place
+            except Exception:
+                control.Dock = DockStyle.Fill
+                raise
+            self._page_place = place
+        except Exception:
+            logging.getLogger(__name__).debug("fixed page size unavailable", exc_info=True)
+
+    def _wanted_page_size(self):
+        monitor = self._selected_monitor()
+        left, top, right, bottom = monitor["area"]
+        return min(round(PAGE_WIDTH * monitor["scale"]), right - left), bottom - top
+
+    def _publish_page_box(self, width, height, seconds) -> None:
+        """Tell the page which size the window is heading for. Only the host decides it."""
+        if getattr(self, "_page_place", None) is None:
+            return
+        with suppress(Exception):
+            wanted = self._wanted_page_size()
+            if wanted != self._page_size:
+                self._page_size = wanted
+                from System import Action
+                self.window.native.BeginInvoke(Action(self._page_place))
+        with self._page_box_lock:
+            self._page_box = (int(width), int(height), round(seconds * 1000))
+            if self._page_box_thread is not None:
+                return
+            self._page_box_thread = threading.Thread(target=self._send_page_box, name="widget-page-box", daemon=True)
+            self._page_box_thread.start()
+
+    def _send_page_box(self) -> None:
+        # A thread of its own: evaluate_js waits for the GUI thread, which may want our lock.
+        while True:
+            with self._page_box_lock:
+                box, self._page_box = self._page_box, None
+                if box is None or self.quitting:
+                    self._page_box_thread = None
+                    return
+            with suppress(Exception):
+                self.window.evaluate_js("window.tokenTrackerPageBox?.(%d,%d,%d)" % box)
 
     def _animate_notch(self) -> None:
         transition = None
@@ -3424,7 +3574,7 @@ class WidgetApp:
         gui = getattr(webview, "guilib", None)
         if gui is None:
             child = webview.create_window(
-                "Automation and data", f"{RESET_ACTIONS_URL}#t={token}",
+                "Resets, Claude and history", f"{RESET_ACTIONS_URL}#t={token}",
                 width=440, height=540, min_size=(360, 360), resizable=True,
                 background_color="#111316", js_api=settings_api)
             if not register_child(child):
@@ -3444,7 +3594,7 @@ class WidgetApp:
         # BrowserForm, EdgeChrome and the first CoreWebView2 navigation.
         uid = "child_" + secrets.token_hex(4)
         child = webview.Window(
-            uid, "Automation and data", f"{RESET_ACTIONS_URL}#t={token}",
+            uid, "Resets, Claude and history", f"{RESET_ACTIONS_URL}#t={token}",
             width=440, height=540, min_size=(360, 360), resizable=True,
             background_color="#111316", js_api=settings_api)
         webview.windows.append(child)
@@ -3852,6 +4002,7 @@ class WidgetApp:
         self.window.events.before_show += self._set_native_background_fallback
         self.window.events.before_show += lambda *_: self._install_native_authority(
             self.window, self._bridge_authority, settings=False)
+        self.window.events.before_show += self._hold_page_size
         self.window.events.closing += self.on_closing
         # The native Handle does not exist until the GUI backend has loaded.
         self.window.events.loaded += self.apply_native_window_region

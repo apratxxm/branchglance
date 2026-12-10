@@ -155,8 +155,8 @@ def test_compact_profile_sizes_modes_and_validates_before_mutating(native_notch,
     assert widget.WidgetApp.__init__.__kwdefaults__["compact_profile"] is True
     assert app.compact_profile is True
     assert app._compact_notch_mode == "controls", "new compact profiles start with persistent toolbar controls"
-    assert widget.COMPACT_NOTCH_TRANSITION_SECONDS == 0.286
-    assert widget.COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS == 0.22
+    assert widget.COMPACT_NOTCH_TRANSITION_SECONDS == 0.2
+    assert widget.COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS == 0.16
     assert app.initial_bounds() == (328, 110, 796, 0)
     assert rect == [796, 0, 328, 110]
     assert rect[0] + rect[2] / 2 == 960
@@ -335,12 +335,12 @@ def test_compact_typed_anchor_centers_expansion_and_drag_saves_actual_width(nati
 def test_dashboard_mode_uses_fixed_size_and_clamps_to_work_area(native_notch):
     app, monitors, rect, calls = native_notch
     app._compact_notch_mode = "dashboard"
-    app.notch_height = 608
-    assert widget._compact_notch_dimensions("dashboard") == (720, 608)
-    assert app._notch_target() == (720, 608, 600, 0)
-    app.set_notch(False, 608, False, "dashboard")
-    assert rect == [600, 0, 720, 608]
-    assert calls[-2] == (720, 608, 600, 0)
+    app.notch_height = 676
+    assert widget._compact_notch_dimensions("dashboard") == (806, 676)
+    assert app._notch_target() == (806, 676, 557, 0)
+    app.set_notch(False, 676, False, "dashboard")
+    assert rect == [557, 0, 806, 676]
+    assert calls[-2] == (806, 676, 557, 0)
     assert calls[-1] == 'window.tokenTrackerNotchSettled?.("dashboard", false, null)'
     monitors[0]["area"] = (0, 0, 640, 480)
     assert app._notch_target() == (640, 480, 0, 0)
@@ -349,10 +349,39 @@ def test_dashboard_mode_uses_fixed_size_and_clamps_to_work_area(native_notch):
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
 def test_dashboard_requested_height_and_jump_settle(native_notch):
     app, _monitors, rect, calls = native_notch
-    for height in (478, 608):
+    for height in (531, 676):
         app.set_notch(True, height, True, "dashboard")
-        assert rect == [600, 0, 720, height]
+        assert rect == [557, 0, 806, height]
         assert calls[-1] == 'window.tokenTrackerNotchSettled?.("dashboard", true, null)'
+
+
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_settings_mode_is_smaller_and_fits_its_content(native_notch):
+    app, _monitors, rect, calls = native_notch
+    for asked, height in ((430, 430), (100, 240), (2000, 676), (None, 470)):
+        app.set_notch(True, asked, True, "settings", 7)
+        assert rect == [690, 0, 540, height]
+        assert calls[-1] == 'window.tokenTrackerNotchSettled?.("settings", true, 7)'
+
+
+def test_frames_stay_centred_and_end_on_the_target():
+    start, target = (328, 110, 796, 0), (560, 431, 680, 0)
+    frames = [widget._notch_transition_frame(start, target, step / 50) for step in range(51)]
+    assert frames[0] == start and frames[-1] == target
+    assert {x + width / 2 for width, _h, x, _y in frames} == {960.0}
+    assert frames == sorted(frames, key=lambda frame: frame[0])
+
+
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_page_is_told_the_size_the_window_is_heading_for(native_notch):
+    app, _monitors, _rect, calls = native_notch
+    app.set_notch(True, 300, True, "inspect")
+    assert not any("PageBox" in str(call) for call in calls), "a page that fills the window is left alone"
+    app._page_place = lambda: None
+    app._page_size = app._wanted_page_size()
+    assert app._page_size == (840, 1080)
+    app.set_notch(True, 500, True, "inspect")
+    _drag_until(lambda: "window.tokenTrackerPageBox?.(560,500,0)" in calls)
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
@@ -463,7 +492,7 @@ def test_initial_position_lock_capture_records_actual_inspect_width(native_notch
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
-def test_locked_compact_drag_requires_token_and_updates_physical_anchor(native_notch, monkeypatch):
+def test_compact_drag_is_refused_while_locked_and_updates_physical_anchor_once_unlocked(native_notch, monkeypatch):
     app, _monitors, rect, _calls = native_notch
     button_down = False
     monkeypatch.setattr(app, "_primary_button_down", lambda: button_down)
@@ -475,6 +504,12 @@ def test_locked_compact_drag_requires_token_and_updates_physical_anchor(native_n
     assert app.begin_drag() is False
     assert app.begin_drag("compact-v1") == {"accepted": False, "generation": None}
     button_down = True
+    assert app.begin_drag("compact-v1") == {"accepted": False, "generation": None}
+    assert app._active_compact_drag_generation is None
+    app.set_widget_lock(False, False)
+    button_down = False
+    assert app.begin_drag("compact-v1") == {"accepted": False, "generation": None}
+    button_down = True
     accepted = app.begin_drag("compact-v1")
     assert accepted["accepted"] is True
     generation = accepted["generation"]
@@ -482,16 +517,16 @@ def test_locked_compact_drag_requires_token_and_updates_physical_anchor(native_n
     rect[:2] = [-2300, 900]
     app.on_moved(*rect[:2])
     assert app._notch_position == (1800, 1020)
-    assert app.widget_locked is True
     assert app.selected_monitor_id == "display-one"
     button_down = False
     assert app.end_drag(generation, True) is True
     assert app._notch_position == (-2300, 900)
     assert app._notch_reference_width == 328
     assert app.selected_monitor_id == "display-two"
-    assert app.widget_locked is True
+    assert app.widget_locked is False
     assert app.end_drag(generation, True) is False
     assert app.end_drag(generation, False) is False
+    app.set_widget_lock(True, False)
     app.select_monitor("display-one")
     assert app.selected_monitor_id == "display-two"
 
@@ -503,12 +538,11 @@ def test_locked_compact_drag_requires_token_and_updates_physical_anchor(native_n
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
-def test_locked_compact_drag_expiry_rolls_back_and_stale_end_cannot_finish_next(native_notch, monkeypatch):
+def test_compact_drag_expiry_rolls_back_and_stale_end_cannot_finish_next(native_notch, monkeypatch):
     app, _monitors, rect, _calls = native_notch
     monkeypatch.setattr(app, "_primary_button_down", lambda: True)
     app._notch_manual_position = True
     app._notch_position = (1800, 1020)
-    app.set_widget_lock(True, False)
     original = (app._notch_position, app._notch_reference_width, app.selected_monitor_id)
 
     first = app.begin_drag("compact-v1")["generation"]
@@ -541,7 +575,6 @@ def test_compact_cancel_token_rolls_back_typed_anchor_while_button_is_down(nativ
     app._notch_manual_position = True
     app._notch_position = (1700, 400)
     app._notch_reference_width = 560
-    app.set_widget_lock(True, False)
     original = (app._notch_position, app._notch_reference_width, app.selected_monitor_id)
     generation = app.begin_drag("compact-v1")["generation"]
 
@@ -552,7 +585,57 @@ def test_compact_cancel_token_rolls_back_typed_anchor_while_button_is_down(nativ
     assert app.end_drag(generation, False) is True
     assert app._active_compact_drag_generation is None
     assert (app._notch_position, app._notch_reference_width, app.selected_monitor_id) == original
-    assert app.widget_locked is True
+    assert app.widget_locked is False
+
+
+def _drag_until(condition):
+    deadline = widget.time.monotonic() + 3
+    while not condition() and widget.time.monotonic() < deadline:
+        widget.time.sleep(0.01)
+    assert condition()
+
+
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_compact_drag_moves_the_window_with_the_cursor(native_notch, monkeypatch):
+    app, _monitors, rect, _calls = native_notch
+    button, cursor = [True], [(900, 30)]
+    monkeypatch.setattr(app, "_primary_button_down", lambda: button[0])
+    monkeypatch.setattr(app, "_cursor_position", lambda: cursor[0])
+
+    def move(x, y):
+        rect[:2] = [x, y]
+        app.on_moved(x, y)
+        return True
+
+    monkeypatch.setattr(app, "_move_window", move)
+    start = tuple(rect[:2])
+    generation = app.begin_drag("compact-v1")["generation"]
+    cursor[0] = (902, 31)  # a click's jitter is not a drag
+    widget.time.sleep(0.05)
+    assert tuple(rect[:2]) == start
+    cursor[0] = (700, 330)
+    _drag_until(lambda: tuple(rect[:2]) == (start[0] - 200, start[1] + 300))
+    button[0] = False
+    app.end_drag(generation, True)
+    assert app._notch_position == (start[0] - 200, start[1] + 300)
+    cursor[0] = (100, 100)
+    widget.time.sleep(0.05)
+    assert tuple(rect[:2]) == (start[0] - 200, start[1] + 300)
+
+
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_cancelled_compact_drag_returns_the_window(native_notch, monkeypatch):
+    app, _monitors, rect, _calls = native_notch
+    cursor = [(900, 30)]
+    monkeypatch.setattr(app, "_primary_button_down", lambda: True)
+    monkeypatch.setattr(app, "_cursor_position", lambda: cursor[0])
+    monkeypatch.setattr(app, "_move_window", lambda x, y: rect.__setitem__(slice(0, 2), [x, y]) or True)
+    start = list(rect)
+    generation = app.begin_drag("compact-v1")["generation"]
+    cursor[0] = (800, 130)
+    _drag_until(lambda: rect[0] == start[0] - 100)
+    assert app.end_drag(generation, False) is True
+    assert rect == start
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
@@ -560,7 +643,6 @@ def test_compact_release_watchdog_commits_without_bridge_mouseup(native_notch, m
     app, _monitors, rect, _calls = native_notch
     button_state = True
     monkeypatch.setattr(app, "_primary_button_down", lambda: button_state)
-    app.set_widget_lock(True, False)
     original = app._notch_position
     generation = app.begin_drag("compact-v1")["generation"]
     rect[:2] = [1400, 800]
@@ -577,14 +659,13 @@ def test_compact_release_watchdog_commits_without_bridge_mouseup(native_notch, m
     assert app._active_compact_drag_generation is None
     assert app._notch_position == (1400, 800)
     assert app._notch_reference_width == 328
-    assert app.widget_locked is True
+    assert app.widget_locked is False
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
 def test_compact_drag_hide_cancels_and_rolls_back(native_notch, monkeypatch):
     app, _monitors, rect, _calls = native_notch
     monkeypatch.setattr(app, "_primary_button_down", lambda: True)
-    app.set_widget_lock(True, False)
     original = (app._notch_position, app._notch_reference_width, app.selected_monitor_id)
     generation = app.begin_drag("compact-v1")["generation"]
     rect[:2] = [1400, 800]
@@ -601,7 +682,6 @@ def test_native_hidden_state_before_end_rolls_back_even_without_hide_event(nativ
     app._notch_manual_position = True
     app._notch_position = (1700, 400)
     app._notch_reference_width = 560
-    app.set_widget_lock(True, False)
     original = (app._notch_position, app._notch_reference_width, app.selected_monitor_id)
     generation = app.begin_drag("compact-v1")["generation"]
     rect[:2] = [1300, 300]
@@ -613,7 +693,7 @@ def test_native_hidden_state_before_end_rolls_back_even_without_hide_event(nativ
     assert app.end_drag(generation, True) is True
     assert app._active_compact_drag_generation is None
     assert (app._notch_position, app._notch_reference_width, app.selected_monitor_id) == original
-    assert app.widget_locked is True
+    assert app.widget_locked is False
 
 
 def test_compact_drag_bridge_preserves_legacy_bool_and_rejects_unknown_intents():
@@ -800,7 +880,7 @@ def test_animation_reversal_starts_at_current_native_rectangle(native_notch, mon
     assert app._notch_transition[3] == 0.125
 
 
-def test_notch_smootherstep_stays_monotonic_bounded_and_horizontally_fixed():
+def test_notch_frames_stay_monotonic_bounded_and_horizontally_fixed():
     start = (400, 96, 760, 0)
     target = (400, 900, 760, 0)
     frames = [widget._notch_transition_frame(start, target, step / 100)
@@ -811,13 +891,7 @@ def test_notch_smootherstep_stays_monotonic_bounded_and_horizontally_fixed():
     assert all(frame[0] == 400 and frame[2:] == (760, 0) for frame in frames)
     assert [frame[1] for frame in frames] == sorted(frame[1] for frame in frames)
     assert all(96 <= frame[1] <= 900 for frame in frames)
-    previous = lambda progress: progress ** 3 * (progress * (progress * 6 - 15) + 10)
-    assert widget._notch_smootherstep(0.1) == pytest.approx(0.002728)
-    assert widget._notch_smootherstep(0.2) == pytest.approx(0.033344)
-    assert widget._notch_smootherstep(0.1) < previous(0.1)
-    assert widget._notch_smootherstep(0.2) < previous(0.2)
-    assert widget._notch_smootherstep(0) == 0
-    assert widget._notch_smootherstep(1) == 1
+    assert frames[20][1] - 96 > (900 - 96) * 0.2, "the window answers straight away"
 
     reverse = [widget._notch_transition_frame(target, start, step / 100)
                for step in range(101)]
@@ -974,6 +1048,7 @@ def native_notch(tmp_path, monkeypatch, request):
     monkeypatch.setattr(app, "_native_window_handle", lambda: 1)
     monkeypatch.setattr(app, "_native_rect", lambda: tuple(rect))
     monkeypatch.setattr(app, "_native_state", lambda: None)
+    monkeypatch.setattr(app, "_cursor_position", lambda: None)  # never follow the real cursor
 
     def place(width, height, x, y, **kwargs):
         rect[:] = [x, y, width, height]

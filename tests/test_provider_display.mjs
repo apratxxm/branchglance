@@ -107,7 +107,6 @@ const columns = (T, snapshot) => names(T.shownLimits(snapshot, T.limitProvidersF
   assert.deepEqual(Array.from(T.sourceNames(T.state.snapshot)), ["Claude"]);
   assert.deepEqual(columns(T, T.state.snapshot), ["Claude"]);
   assert.deepEqual(Array.from(T.state.forest.rows, (row) => row.provider), ["Claude"]);
-  assert.deepEqual(names(window.tokenTrackerQuotaNow()), ["Codex", "Claude"], "Insights keeps the hidden provider's quota");
   assert.equal(T.state.snapshot.providers.length, 2);
   T.applyWatcherLimits({ providers: { Codex: { lastStatus: { checkedAt: iso(ago(0)), five_hour_percent: 77, reset_at: future(2) } } } }, 3);
   assert.equal(T.state.snapshot.providers[0].fiveHour.percent, 77);

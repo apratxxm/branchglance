@@ -177,7 +177,7 @@
     if(pager){pager.hidden=!embedded||available.length<=PAGE_SIZE;$("#page-info").textContent=available.length?`${state.page*PAGE_SIZE+1}–${state.page*PAGE_SIZE+visible.length} of ${available.length}`:"";$("#page-prev").disabled=state.page<=0;$("#page-next").disabled=state.page>=pages-1;}
     renderSelection();
     renderLastRun(state.action?.lastRun);
-    const saved=$("#saved-action-state");if(saved){saved.hidden=!state.actionReady;saved.textContent=state.action?.mode==="continue"&&state.action.armed?`Scheduled for the next reset · ${state.action.threadIds?.length||0} chats`:"No continuation scheduled";}
+    const saved=$("#saved-action-state");if(saved){const armed=state.action?.mode==="continue"&&state.action.armed;saved.hidden=!state.actionReady||!armed;saved.textContent=armed?`Scheduled for the next reset · ${state.action.threadIds?.length||0} chats`:"No continuation scheduled";}
   }
   // Selection controls update in place so a toggled chat keeps keyboard focus (no list rebuild).
   function renderSelection() {
@@ -251,7 +251,7 @@
     return "";
   }
   function renderLedger() {
-    const exportButton=$("#export-history"),exportNote=$("#export-note"),exportStatus=$("#export-status");if(exportButton)exportButton.disabled=state.exportBusy||!state.ledger||state.ledger.state!=="live";if(exportNote)exportNote.textContent=!state.ledger?"History status unavailable or starting.":state.ledger.state==="disabled"?"History is off. Turn on usage history before exporting.":"Exports visible saved history as a CSV file.";if(exportStatus){exportStatus.textContent=state.exportStatus;exportStatus.classList.toggle("error",state.exportError);}
+    const exportButton=$("#export-history"),exportNote=$("#export-note"),exportStatus=$("#export-status");if(exportButton)exportButton.disabled=state.exportBusy||!state.ledger||state.ledger.state!=="live";if(exportNote)exportNote.textContent=!state.ledger?"History status unavailable or starting.":state.ledger.state==="disabled"?"History is off. Turn on usage history before exporting.":"";if(exportStatus){exportStatus.textContent=state.exportStatus;exportStatus.classList.toggle("error",state.exportError);}
     for(const provider of LEDGER_PROVIDERS){
       const flow=state.purge[provider]||{phase:"idle"},reason=ledgerReason(provider),busy=flow.phase==="deleting"||flow.phase==="pending";
       const reasonEl=document.querySelector(`[data-reason="${provider}"]`),button=document.querySelector(`[data-purge="${provider}"]`),status=document.querySelector(`[data-status="${provider}"]`);
