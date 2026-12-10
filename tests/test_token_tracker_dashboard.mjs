@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 // Visible text of rendered markup (test helper; drops everything between < and >).
 const visibleText=(html)=>{let out="",depth=0;for(const ch of String(html)){if(ch==="<")depth+=1;else if(ch===">"&&depth)depth-=1;else if(!depth)out+=ch;}return out;};
 
 const source=fs.readFileSync(new URL("../token_tracker/static/dashboard.js",import.meta.url),"utf8");
-const settingsCss=fs.readFileSync(new URL("../token_tracker/static/dashboard.css",import.meta.url),"utf8");
+const settingsCss=readCss(new URL("../token_tracker/static/dashboard.css",import.meta.url));
 const fixedNow=new Date(2026,10,14,12,0,0,0).getTime();
 class TestDate extends Date {constructor(...args){super(...(args.length?args:[fixedNow]));}static now(){return fixedNow;}}
 const values=new Map();

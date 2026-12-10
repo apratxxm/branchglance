@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 
 const app=fs.readFileSync(new URL("../token_tracker/static/app.js",import.meta.url),"utf8");
-const runwayCss=fs.readFileSync(new URL("../token_tracker/static/runway.css",import.meta.url),"utf8");
+const runwayCss=readCss(new URL("../token_tracker/static/runway.css",import.meta.url));
 assert.match(app,/queue-capable/);
 assert.match(runwayCss,/\.q-queue\{display:none\}html\.queue-capable \.q-queue\{display:inline-flex\}/,"queue controls require the host bridge capability");
 // ---------- VM with DOM stubs ----------

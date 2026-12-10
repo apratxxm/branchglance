@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 
 // Runs app.js in a sandbox with stubbed DOM and storage. Nothing here touches the real
@@ -47,7 +48,7 @@ function widget(){
   assert.equal(w.nodes.has("#routing-alert"),false,"no routing alert is rendered");
   assert.doesNotMatch(app,/routingAlert|evaluateRoutingAlerts|routing-dismiss/);
   const html=fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8");
-  const css=fs.readFileSync(new URL("../token_tracker/static/runway_refined.css",import.meta.url),"utf8");
+  const css=readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url));
   assert.doesNotMatch(html,/routing-alert/); assert.doesNotMatch(css,/routing-alert|routing-dot/);
 }
 
@@ -75,7 +76,7 @@ function widget(){
 // Toolbar: dashboard actions, refresh, and widget position are grouped in visual order.
 {
   const page=fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8");
-  const css=fs.readFileSync(new URL("../token_tracker/static/runway_refined.css",import.meta.url),"utf8");
+  const css=readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url));
   const toolbar=page.match(/<header class="titlebar compact-toolbar[\s\S]*?<\/header>/)[0];
   assert.doesNotMatch(toolbar,/id="toolbar-more"|id="toolbar-menu"/,"the overflow menu is gone");
   assert.match(toolbar,/id="dashboard-settings-open"[^>]*data-action="open-settings"/);

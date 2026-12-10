@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 
 const root = new URL("../token_tracker/static/", import.meta.url);
-const css = fs.readFileSync(new URL("runway_refined.css", root), "utf8");
+const css = readCss(new URL("runway_refined.css", root));
 const html = fs.readFileSync(new URL("runway.html", root), "utf8");
 const app = fs.readFileSync(new URL("app.js", root), "utf8");
 

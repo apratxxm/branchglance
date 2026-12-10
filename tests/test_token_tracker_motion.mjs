@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 
 const app=fs.readFileSync(new URL("../token_tracker/static/app.js",import.meta.url),"utf8");
-const css=fs.readFileSync(new URL("../token_tracker/static/runway.css",import.meta.url),"utf8");
-const dashboardCss=fs.readFileSync(new URL("../token_tracker/static/dashboard.css",import.meta.url),"utf8");
-const refined=fs.readFileSync(new URL("../token_tracker/static/runway_refined.css",import.meta.url),"utf8");
+const css=readCss(new URL("../token_tracker/static/runway.css",import.meta.url));
+const dashboardCss=readCss(new URL("../token_tracker/static/dashboard.css",import.meta.url));
+const refined=readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url));
 const widgetPage=fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8");
 
 assert.match(refined,/width:var\(--runway-inspect-layout-width,556px\)/,"inspect wrapping uses the frozen logical width before native expansion");

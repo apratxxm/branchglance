@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readCss } from "./css_text.mjs";
 import vm from "node:vm";
 
 // Live payload shape from /api/insights (contract): unpriced models, zero sessions, 30-day series.
 const root=new URL("../token_tracker/static/",import.meta.url);
 const source=fs.readFileSync(new URL("dashboard.js",root),"utf8");
-const css=fs.readFileSync(new URL("dashboard.css",root),"utf8");
+const css=readCss(new URL("dashboard.css",root));
 const page=fs.readFileSync(new URL("runway.html",root),"utf8");
 const values=new Map();
 let responseQueue=[];
