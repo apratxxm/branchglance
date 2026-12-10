@@ -57,7 +57,7 @@ The output folder contains `BranchglanceSetup.exe`, the uninstaller, the launche
 .\build\releases\<version>\BranchglanceApp.exe --self-test
 ```
 
-Local builds, v0.1.0 and v0.2.0 are unsigned, so Windows SmartScreen may warn. Release signing depends on workflow configuration; check each release for its signing status. See the [code signing policy](CODE_SIGNING_POLICY.md).
+Local builds, v0.1.0, v0.2.0 and v0.2.1 are unsigned, so Windows SmartScreen may warn. Release signing depends on workflow configuration; check each release for its signing status. See the [code signing policy](CODE_SIGNING_POLICY.md).
 
 If you fork the project to ship your own build, change the product name and icons in `token_tracker/product.py` and `assets/brand/`, so your build doesn't install over an official one.
 

@@ -4,6 +4,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
 ### Added
 
 - Settings → Providers has Auto, Show and Hide for each provider. Auto leaves out limits a provider does not have.
@@ -158,6 +160,7 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/apratxxm/branchglance/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/apratxxm/branchglance/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/apratxxm/branchglance/releases/tag/v0.1.0

@@ -4,7 +4,7 @@
 
 A guide to every part of Branchglance and how it fits a day of running Codex and Claude Code in parallel. It is written for power users: people who keep several chats going at once, delegate to subagents, and hit usage limits.
 
-Behaviour below matches version 0.2.0. Where Branchglance only reports what it has observed, the guide says so.
+Behaviour below matches version 0.2.1. Where Branchglance only reports what it has observed, the guide says so.
 
 ## The idea
 
