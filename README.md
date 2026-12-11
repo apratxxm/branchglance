@@ -16,7 +16,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/widget.png">
-    <img alt="The widget opens from a thin strip into a tree of running chats. Subagents appear, one turns yellow because it needs an answer, and the widget closes again" src="docs/images/widget.webp" width="860">
+    <img alt="The widget opens from a thin strip into a tree of running chats. Subagents appear, one turns yellow because it needs an answer, and the widget closes again" src="docs/images/widget.svg" width="860">
   </picture>
 </p>
 
@@ -49,7 +49,7 @@ More in the [macOS guide](macos/README.md).
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/insights.png">
-    <img alt="Insights sliding from the cost of each day, to a ring of models, to a ring of kinds of work" src="docs/images/insights.webp" width="860">
+    <img alt="Insights sliding from the cost of each day, to a ring of models, to a ring of kinds of work" src="docs/images/insights.svg" width="860">
   </picture>
 </p>
 
