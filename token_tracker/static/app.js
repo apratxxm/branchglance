@@ -1389,7 +1389,7 @@ function runwayPatchContent(el, html) {
         const slot=next.nodeType===1?next.dataset?.runwaySlot:null;
         let current=slot?[...parent.children].find(node=>node.dataset?.runwaySlot===slot):cursor;
         if(!current){current=next.cloneNode(true);parent.insertBefore(current,cursor);animateInsertedMessageBadges(current);}
-        else {if(current.nodeType!==next.nodeType||current.nodeName!==next.nodeName){const replacement=next.cloneNode(true);parent.replaceChild(replacement,current);current=replacement;}else {
+        else {if(current.nodeType!==next.nodeType||current.nodeName!==next.nodeName){const replacement=next.cloneNode(true);parent.replaceChild(replacement,current);if(cursor===current)cursor=replacement;current=replacement;}else {
           if(next.nodeType===1)syncPatchedAttributes(current,next);
           patch(current,next);
         }if(current!==cursor)parent.insertBefore(current,cursor);}

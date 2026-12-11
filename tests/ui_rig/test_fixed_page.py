@@ -52,6 +52,21 @@ def test_opening_moves_nothing_sideways_in_the_list(fixed):
     shot(fixed, "inspect")
 
 
+def test_a_running_chat_can_start_waiting(fixed):
+    # Its timer turns into a button, the first time a slot changes element while the row is being patched in place.
+    fixed.evaluate("""async () => {
+      const t = window.__tokenTrackerTest, data = await (await fetch('/api/stats')).json();
+      const ask = data.providers[0].chats.find(chat => chat.id === 'question');
+      const question = {...ask};
+      Object.assign(ask, {status: 'running', executionStatus: 'running', pendingQuestion: null, pendingQuestionAt: null});
+      t.render(data);
+      Object.assign(ask, question);
+      t.render(data);
+      Object.assign(ask, {status: 'running', executionStatus: 'running', pendingQuestion: null, pendingQuestionAt: null});
+      t.render(data);
+    }""")
+
+
 def test_closing_keeps_the_list_in_place_until_the_window_is_small(fixed):
     fixed.emulate_media(reduced_motion="no-preference")
     fixed.evaluate("window.tokenTrackerInspect()")
