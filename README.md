@@ -57,7 +57,7 @@ Tokens and estimated cost by day, model and kind of work.
 
 ## Private by default
 
-Branchglance runs on your computer. No account, no analytics, and your transcripts are never uploaded. Anything that reads Claude Code, uses your sign-in or sends a message is off until you turn it on. [Exactly what it reads, sends and stores](docs/PRIVACY.md).
+Branchglance runs on your computer. No account, no analytics, and your transcripts are never uploaded. It reads Codex from the start. Reading Claude Code, using your Claude sign-in and sending messages stay off until you turn them on. [Exactly what it reads, sends and stores](docs/PRIVACY.md).
 
 ## More
 
