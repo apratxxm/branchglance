@@ -4,6 +4,14 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The readout above the bars in Insights stays in one place, with more space above it.
+
+### Fixed
+
+- A chat that starts waiting for you turns yellow at once. The update could stop partway and only finish at the next refresh.
+
 ## [0.2.1] - 2026-12-11
 
 ### Added

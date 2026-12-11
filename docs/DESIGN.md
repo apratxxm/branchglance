@@ -38,7 +38,7 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 - Fast and smooth: 120 to 180 ms for feedback, up to about 320 ms for a slide.
 - Opening and closing grow from the widget's own top centre. Text fades in and out and never moves around.
-- A readout that follows the pointer moves sideways only. Its height and line stay the same.
+- A chart readout has one fixed place, centred above the bars with clear space around it. Only its text changes.
 - Pages that sit side by side slide, with arrows and the Left and Right keys.
 - Every animation stops under "reduce motion".
 

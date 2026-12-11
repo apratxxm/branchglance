@@ -341,14 +341,14 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .dash-pane[inert]{opacity:0;}
 .dash-pane[data-pane="usage"] .dash-plot{flex:1 1 auto;min-height:0;}
 
-/* Usage: the bars, and one line above them that follows the pointer. */
-.dash-pane .dash-plot{margin-top:0;padding:34px 0 0 38px;box-sizing:border-box;}.dash-pane .dash-dates{margin-left:38px;}
-.dash-pane .dash-axis{top:34px;width:32px;}.dash-pane .dash-chart{min-height:0;height:100%;}.dash-pane :is(.dash-axis-value,.dash-dates){font-size:var(--in-small);}
+/* Usage: the bars, and one line above them, always in the same place. */
+.dash-pane .dash-plot{margin-top:8px;padding:42px 0 0 38px;box-sizing:border-box;}.dash-pane .dash-dates{margin-left:38px;}
+.dash-pane .dash-axis{top:42px;width:32px;}.dash-pane .dash-chart{min-height:0;height:100%;}.dash-pane :is(.dash-axis-value,.dash-dates){font-size:var(--in-small);}
 .dash-bar.codex{fill:var(--d-codex);}.dash-bar.claude{fill:var(--d-claude);}
 .dash-point .dash-bar{transition:opacity 160ms ease;}
 .dash-chart:has(.dash-point.is-hover) .dash-point:not(.is-hover) .dash-bar{opacity:.38;}
 .dash-chart .dash-point line{stroke:transparent!important;}
-.dash-tooltip{position:fixed;top:0;left:0;z-index:20;display:flex;align-items:center;gap:10px;height:26px;padding:0 10px;border:1px solid var(--d-edge);border-radius:7px;background:#05070b;color:var(--d-mute);font:450 14px/1 var(--d-font);font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;opacity:0;transition:transform 180ms cubic-bezier(.22,1,.36,1),opacity 120ms ease;}
+.dash-tooltip{position:fixed;top:0;left:0;z-index:20;display:flex;align-items:center;gap:10px;height:26px;padding:0 10px;border:1px solid var(--d-edge);border-radius:7px;background:#05070b;color:var(--d-mute);font:450 14px/1 var(--d-font);font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 120ms ease;}
 .dash-tooltip.is-visible{opacity:1;}
 .dash-tooltip .tip-total{color:var(--d-ink);font-weight:600;}
 .dash-tooltip .tip-part.codex{color:var(--d-codex-text);}.dash-tooltip .tip-part.claude{color:var(--d-claude-text);}

@@ -487,18 +487,18 @@
     activePoint=null;activeMode=null;document.querySelectorAll(".dash-point.is-hover").forEach(el=>el.classList.remove("is-hover"));const tip=$("#dash-tooltip");
     if(tip){tip.classList.remove("is-visible");tip.setAttribute("aria-hidden","true");}
   }
-  // The chart's readout: one line above the bars that slides along with the pointer and never changes height.
+  // The chart's readout: one line in the middle above the bars. It stays in that place for every bar.
   function bindTooltips(){
     const root=$("#dashboard-view"),tip=$("#dash-tooltip");if(!root||!tip)return;
     const el=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!=null)node.textContent=text;return node;};
     const fill=point=>{let data=null;try{data=JSON.parse(point.getAttribute("data-tip")||"");}catch{}if(!data)return false;tip.replaceChildren(el("span","tip-date",data.date),el("b","tip-total",data.total),...data.parts.map(([key,text])=>{return el("span",`tip-part ${key}`,text);}));return true;};
     const show=(point,mode)=>{
       if(point===activePoint&&mode===activeMode)return;
-      const fresh=activePoint==null;activePoint=point;activeMode=mode;
+      activePoint=point;activeMode=mode;
       document.querySelectorAll(".dash-point.is-hover").forEach(node=>node.classList.remove("is-hover"));point.classList?.add("is-hover");
       if(!fill(point))return;
-      const plot=point.closest?.(".dash-plot")?.getBoundingClientRect?.(),hit=point.querySelector?.(".dash-hit")?.getBoundingClientRect?.(),box=tip.getBoundingClientRect?.(),view=window.tokenTrackerPageView?.()||{left:0,top:0};
-      if(plot&&hit&&box){const x=Math.max(plot.left,Math.min(hit.left+hit.width/2-box.width/2,plot.right-box.width));if(fresh)tip.style.transition="none";tip.style.transform=`translate(${Math.round(x-view.left)}px,${Math.round(plot.top-view.top)}px)`;if(fresh){void tip.offsetWidth;tip.style.transition="";}}
+      const plot=point.closest?.(".dash-plot")?.getBoundingClientRect?.(),box=tip.getBoundingClientRect?.(),view=window.tokenTrackerPageView?.()||{left:0,top:0};
+      if(plot&&box)tip.style.transform=`translate(${Math.round(plot.left+(plot.width-box.width)/2-view.left)}px,${Math.round(plot.top-view.top)}px)`;
       tip.classList.add("is-visible");tip.setAttribute("aria-hidden","false");
     };
     const pointOf=event=>event.target?.closest?.(".dash-point");
