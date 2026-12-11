@@ -72,8 +72,15 @@ def open_page(browser, base, mode, width, height):
     return page
 
 
-# A working session, one line for each update: the clock, the limits used, and the chats with
-# (minutes running, what it is doing, context used). "ask" is a chat waiting for an answer.
+def hold_motion(page):
+    """Nearly stop the page's animations, so that ADVANCE sets their pace."""
+    client = page.context.new_cdp_session(page)
+    client.send("Animation.enable")
+    client.send("Animation.setPlaybackRate", {"playbackRate": .001})
+
+
+# A working session: the clock, the limits used, and the chats with (minutes running, what it is doing,
+# context used). "ask" is a chat waiting for an answer. live() counts from one line towards the next.
 SESSION = [
     ("10:44 AM", (31, 22), {"lead": (5, "thinking", 52), "worker": (3, "editing", 34), "question": (1, "checking_data", 18),
                             "review": (1, "thinking", 15), "docs": (8, "editing", 47)}),
@@ -84,9 +91,13 @@ SESSION = [
 ]
 AFTER = ("10:57 AM", (36, 24), {"lead": (18, "checking_data", 97), "worker": (16, "testing", 136), "question": (14, "editing", 61),
                                 "review": (14, "thinking", 39), "docs": (21, "testing", 73), "docs-review": (6, "testing", 24)})
-STEPPED = """at => document.getAnimations().forEach(a => {
-  const end = a.effect.getComputedTiming().endTime;
-  if (end <= 1000) { a.pause(); a.currentTime = Math.min(at, end); }
+# The page's own motion, moved on by exactly one frame each time, however long a screenshot takes.
+ADVANCE = """ms => document.getAnimations().forEach(a => {
+  const seen = window.__seen ||= new WeakSet(), end = a.effect.getComputedTiming().endTime;
+  if (!(end <= 1000)) return;
+  if (!seen.has(a)) { seen.add(a); a.pause(); a.currentTime = 0; }
+  else if (a.currentTime + ms >= end) a.finish();
+  else a.currentTime += ms;
 })"""
 FINISH = "document.getAnimations().forEach(a => { if (a.effect.getComputedTiming().endTime <= 1000) a.finish(); })"
 CURSOR = """<svg xmlns="http://www.w3.org/2000/svg" width="18" height="26" viewBox="0 0 18 26"><path d="M2 2v18.5l4.6-4.2 3 7 3.2-1.4-3-6.8h6.2z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>"""
@@ -129,34 +140,43 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
+def between(start, end, t):
+    """The session part of the way from one line to the next: the numbers move, the rest is the first line's."""
+    number = lambda a, b: a + (b - a) * t
+    chats = {name: (minutes, doing, round(number(context, end[2][name][2])))
+             for name, (minutes, doing, context) in start[2].items()}
+    return start[0], tuple(round(number(a, b)) for a, b in zip(start[1], end[1])), chats
+
+
 def widget(browser, base, stats):
-    """The widget through a session, from the app icon and back: one dict for each frame."""
+    """The widget through a session, from the app icon and back: one dict for each 60th of a second."""
     page = open_page(browser, base, "tree", 840, 1000)
     page.evaluate("""() => {
       window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); return true; };
       window.tokenTrackerCloseInspection();
     }""")
-    frames, at = [], {"size": (328, 110), "pointer": (0, 20), "clock": ""}
+    frames, at = [], {"size": (328, 110), "clock": ""}
 
     def box(width, height):
         page.evaluate("([w, h]) => window.tokenTrackerPageBox(w * devicePixelRatio, h * devicePixelRatio, 0)", [width, height])
         at["size"] = (width, height)
 
-    def hold(ms):
+    def shoot(icon=0):
+        page.evaluate(ADVANCE, FRAME)
         page.evaluate("time => document.querySelectorAll('.compact-clock').forEach(el => { el.textContent = time; })", at["clock"])
-        frames.append({"window": page.screenshot(clip=page.locator(".widget").bounding_box()), "ms": ms, "pointer": at["pointer"], "icon": 0})
+        frames.append({"window": page.screenshot(clip=page.locator(".widget").bounding_box()), "icon": icon})
 
-    def wanted():
-        # The widget asks for a height, and asks again until nothing in the tree is cut off.
-        height = page.evaluate("window.__sent.filter(a => a[3] === 'inspect').at(-1)[1]")
-        hidden = page.evaluate("Math.max(0, ...[...document.querySelectorAll('.widget, .widget *')].filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY)).map(el => el.scrollHeight - el.clientHeight))")
-        return height, hidden
+    def update(row):
+        at["clock"], limits, chats = row
+        page.evaluate("data => { window.__tokenTrackerTest.render(data); document.body.offsetWidth; }", snapshot(stats, limits, chats))
 
     def fitted():
+        # The widget asks for a height, and asks again until nothing in the tree is cut off.
         start = at["size"]
         for _ in range(6):
             page.wait_for_timeout(450)
-            height, hidden = wanted()
+            height = page.evaluate("window.__sent.filter(a => a[3] === 'inspect').at(-1)[1]")
+            hidden = page.evaluate("Math.max(0, ...[...document.querySelectorAll('.widget, .widget *')].filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY)).map(el => el.scrollHeight - el.clientHeight))")
             target = max(height, at["size"][1] + hidden) if hidden else height
             if at["size"] == (560, target):
                 break
@@ -165,109 +185,141 @@ def widget(browser, base, stats):
         box(*start)
         return size
 
-    def resize(width, height, steps=20):
-        (from_w, from_h) = at["size"]
-        for step in range(1, steps + 1):
-            eased = 1 - (1 - step / steps) ** 3
-            box(*(round((a + (b - a) * eased) / 2) * 2 for a, b in ((from_w, width), (from_h, height))))
-            page.evaluate(STEPPED, step * FRAME)
-            hold(FRAME)
-        box(width, height)
-        page.evaluate(FINISH)
-
-    def move(x, y, steps=30):
-        (from_x, from_y) = at["pointer"]
+    def resize(size, steps):
+        start = at["size"]
         for step in range(1, steps + 1):
             eased = smooth(step / steps)
-            at["pointer"] = (from_x + (x - from_x) * eased, from_y + (y - from_y) * eased)
-            hold(FRAME)
+            box(*(round((a + (b - a) * eased) / 2) * 2 for a, b in zip(start, size)))
+            shoot()
 
-    def update(row):
-        at["clock"], limits, chats = row
-        # Start the motion of the new rows and bars paused, for resize() to walk through.
-        page.evaluate("data => { window.__tokenTrackerTest.render(data); document.body.offsetWidth; (" + STEPPED + ")(0); }",
-                      snapshot(stats, limits, chats))
+    def live(start, end, steps):
+        for step in range(steps):
+            if step % 5 == 0:
+                update(between(start, end, step / steps))
+            shoot()
 
+    def change(row):
+        # Mark where the next picture differs, so that it can be faded in.
+        update(row)
+        page.wait_for_timeout(60)
+        at["fade"] = len(frames)
+
+    def fade(steps=14):
+        first, before = at["fade"], Image.open(io.BytesIO(frames[at["fade"] - 1]["window"]))
+        for index in range(first, min(first + steps, len(frames))):
+            after = Image.open(io.BytesIO(frames[index]["window"]))
+            if after.size == before.size:
+                blended, out = Image.blend(before, after, smooth((index - first + 1) / (steps + 1))), io.BytesIO()
+                blended.save(out, "png")
+                frames[index]["window"] = out.getvalue()
+
+    hold_motion(page)
+    early, busy, asking = SESSION
     box(328, 110)
-    update(SESSION[0])
+    update(early)
     page.wait_for_timeout(600)
     page.evaluate(FINISH)
-    strip = len(frames)
-    hold(500)
-    move(-60, 0, 14)
+    for step in range(16):
+        shoot(icon=1)
+    for step in range(26, -1, -1):
+        shoot(icon=step / 27)
     page.evaluate("window.tokenTrackerInspect()")
     page.wait_for_timeout(600)
     page.evaluate(FINISH)
-    resize(*fitted())
-    hold(900)
-    for row in SESSION[1:]:
-        update(row)
-        resize(*fitted())
-        hold(900)
+    marks = {"open": len(frames)}
+    resize(fitted(), 30)
+    live(early, (*busy[:2], {name: busy[2][name] for name in early[2]}), 60)
+    change(busy)
+    resize(fitted(), 20)
+    live(busy, asking, 60)
+    change(asking)
+    fitted()
+    marks["ask"] = len(frames)
+    live(asking, AFTER, 70)
+    fade()
     still = frames[-1]["window"]
     count = page.locator("[data-action='jump-waiting']:visible").first.bounding_box()
     view = page.locator(".widget").bounding_box()
-    move(count["x"] + count["width"] / 2 - view["x"] - view["width"] / 2, count["y"] + count["height"] / 2 - view["y"] - view["height"] / 2)
-    hold(700)
-    update(AFTER)
-    resize(*fitted())
-    hold(900)
-    move(0, 20)
-    update(AFTER)
+    bell = (count["x"] + count["width"] / 2 - view["x"] - view["width"] / 2, count["y"] + count["height"] / 2 - view["y"] - view["height"] / 2)
+    change(AFTER)
+    fitted()
+    marks["answered"] = len(frames)
+    later = ("10:58 AM", (37, 25), {name: (minutes, doing, context + 6) for name, (minutes, doing, context) in AFTER[2].items()})
+    live(AFTER, later, 55)
+    fade()
+    # The window closes over the tree, which goes only once it is covered.
+    marks["close"] = len(frames)
+    resize((328, 110), 28)
     page.evaluate("window.tokenTrackerCloseInspection()")
     page.wait_for_timeout(300)
+    box(328, 110)
     page.evaluate(FINISH)
-    resize(328, 110)
-    hold(400)
+    for step in range(1, 28):
+        shoot(icon=step / 27)
+    for step in range(10):
+        shoot(icon=1)
 
-    # The app icon at both ends: it gives way to the widget, and the widget to it, so the loop has no seam.
-    def blend(frame, shown):
-        return [{**frame, "ms": FRAME, "icon": step / 30, "pointer": (0, 20)} for step in shown]
-
-    first, last = frames[strip], frames[-1]
-    opening = [{**first, "ms": 700, "icon": 1, "pointer": (0, 20)}] + blend(first, range(29, -1, -1))
-    closing = blend(last, range(1, 31))
-    return opening + frames + closing, still
+    # One unbroken path for the pointer: (frame, position from the middle). It ends where it starts.
+    path = [(0, (10, 30)), (16, (10, 30)), (marks["open"], (-40, 10)), (marks["ask"] - 30, (-120, 60)), (marks["ask"] + 45, bell),
+            (marks["answered"] + 8, bell), (marks["close"], (-90, 40)), (len(frames) - 1, (10, 30))]
+    for index, frame in enumerate(frames):
+        (began, a), (ended, b) = next((one, two) for one, two in zip(path, path[1:]) if index <= two[0])
+        t = smooth((index - began) / (ended - began))
+        frame["pointer"] = tuple(p + (q - p) * t for p, q in zip(a, b))
+    return frames, still
 
 
 def insights(browser, base):
-    """Frames of (image, milliseconds): usage, models and work, with the real motion between them."""
+    """Usage, models and work under a moving pointer, with the page's real motion: one dict for each 60th of a second."""
     page = open_page(browser, base, "collapsed", 806, 548)
     page.evaluate("localStorage.setItem('branchglanceInsightsMetric', 'cost'); for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '20'); window.__tokenTrackerTest.openDashboard()")
     page.wait_for_selector(".dash-point")
     page.wait_for_timeout(1500)
-    frames = []
+    hold_motion(page)
+    home = (150, 190)
+    frames, at = [], {"pointer": home}
+    page.mouse.move(*home)
 
-    def hold(ms):
-        frames.append((page.screenshot(), ms))
+    def shoot():
+        page.evaluate(ADVANCE, FRAME)
+        frames.append({"window": page.screenshot(), "icon": 0, "pointer": (at["pointer"][0] - 403, at["pointer"][1] - 274)})
 
-    def do(action, ms, rest):
-        # Pause what the action set off and walk through it, so the frames do not depend on how fast this computer is.
-        action()
-        for step in range(round(ms / FRAME) + 1):
-            page.evaluate(STEPPED, step * FRAME)
-            hold(FRAME)
-        page.evaluate(FINISH)
-        hold(rest)
+    def glide(target, steps):
+        start = at["pointer"]
+        for step in range(1, steps + 1):
+            eased = smooth(step / steps)
+            at["pointer"] = tuple(a + (b - a) * eased for a, b in zip(start, target))
+            page.mouse.move(*at["pointer"])
+            shoot()
+
+    def middle(selector, index=0):
+        spot = page.locator(selector).nth(index).bounding_box()
+        return spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2
 
     def slide():
-        do(lambda: page.locator('.dash-arrow[data-dashboard-step="1"]').click(), 340, 700)
-        page.mouse.move(400, 130)
+        glide(middle('.dash-arrow[data-dashboard-step="1"]'), 26)
+        page.mouse.down()
+        page.mouse.up()
+        for _ in range(23):
+            shoot()
 
-    def point(selector, index, rest=500):
-        do(lambda: page.locator(selector).nth(index).hover(), 190, rest)
+    def rows(pane):
+        selector = f'.dash-pane[data-pane="{pane}"] .dash-slice-row'
+        glide(middle(selector, 0), 20)
+        glide(middle(selector, 4), 44)
 
-    hold(900)
-    for index in (9, 14, 22):
-        point(".dash-point", index, 350)
-    do(lambda: page.mouse.move(400, 130), 190, 250)
+    for _ in range(10):
+        shoot()
+    glide((middle(".dash-point", 5)[0], 400), 22)
+    glide((middle(".dash-point", 25)[0], 380), 64)
     slide()
-    for index in (1, 2):
-        point('.dash-pane[data-pane="models"] .dash-slice-row', index)
+    rows("models")
     slide()
-    for index in (1, 2):
-        point('.dash-pane[data-pane="work"] .dash-slice-row', index)
+    rows("work")
     slide()
+    glide(home, 24)
+    for _ in range(14):
+        shoot()
     return frames
 
 
@@ -336,9 +388,9 @@ def save(name, frames, still):
             images.append(image)
             ends.append(clock)
     ends = [0] + [round(end) for end in ends]
-    # Few whole frames: the rest hold only what changed, which keeps playback smooth on a phone.
-    images[0].save(OUT / f"{name}.webp", save_all=True, append_images=images[1:], loop=0, quality=88, method=4,
-                   duration=[after - before for before, after in zip(ends, ends[1:])], kmin=60, kmax=120)
+    # A whole frame four times a second clears what faint traces the frames in between leave behind.
+    images[0].save(OUT / f"{name}.webp", save_all=True, append_images=images[1:], loop=0, quality=90, method=4,
+                   duration=[after - before for before, after in zip(ends, ends[1:])], kmin=7, kmax=14)
     print(name, len(images), "frames", ends[-1], "ms")
 
 
@@ -356,10 +408,10 @@ def main():
             frames, still = widget(browser, base, data["/api/stats"])
             tallest = round(max(Image.open(io.BytesIO(frame["window"])).height for frame in frames) / SCALE)
             backdrop = stage(page, 560 + 2 * MARGIN, tallest + 2 * MARGIN)
-            save("widget", [(place_session(backdrop, frame, icon, cursor), frame["ms"]) for frame in frames], place(backdrop, still))
+            save("widget", [(place_session(backdrop, frame, icon, cursor), FRAME) for frame in frames], place(backdrop, still))
             frames = insights(browser, base)
             backdrop = stage(page, 806 + 2 * MARGIN, 548 + 2 * MARGIN)
-            save("insights", [(place(backdrop, image), ms) for image, ms in frames], place(backdrop, frames[0][0]))
+            save("insights", [(place_session(backdrop, frame, icon, cursor), FRAME) for frame in frames], place(backdrop, frames[0]["window"]))
             browser.close()
     finally:
         server.shutdown()
