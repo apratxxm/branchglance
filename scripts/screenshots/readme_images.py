@@ -253,9 +253,9 @@ def widget(browser, base, stats):
 def widget_film(shots, empty, alert, edges, icon):
     """The icon opens into the tree, a chat asks for an answer, and the widget closes into the icon again."""
     wide, tall = 560, round(shots[0].height / SCALE)
-    film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 8.4)
+    film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 7.2)
     middle = film.width / 2, film.height / 2
-    click, open_at, done, shut = .7, .95, 1.45, 7.0
+    click, open_at, done, shut = .45, .65, 1.15, 6.0
     # Cut between rows on whole multiples of four page pixels.
     rows = [round(edge / 4) * 4 for edge in edges]
     top, foot = 72, rows[-1] - rows[-1] % 4
@@ -264,10 +264,10 @@ def widget_film(shots, empty, alert, edges, icon):
     def unfolds(closed, opened_):
         return film.moves((0, closed), (open_at, closed), (done, opened_), (shut, opened_), (shut + .45, closed))
 
-    film.add(f'<g class="{film.moves((0, "opacity:0"), (open_at - .15, "opacity:0"), (open_at + .1, "opacity:1"), (shut + .3, "opacity:1"), (shut + .55, "opacity:0"))}">',
+    film.add(f'<g class="{film.moves((0, "opacity:0"), (open_at, "opacity:0"), (open_at + .2, "opacity:1"), (shut + .3, "opacity:1"), (shut + .55, "opacity:0"))}">',
              f'<g class="{unfolds(f"transform:translate({MARGIN}px,{folded}px)", f"transform:translate({MARGIN}px,{MARGIN}px)")}">')
     film.add(f'<g transform="translate(0 {top})"><g class="{unfolds("transform:scaleY(0)", "transform:scaleY(1)")}"><g transform="translate(0 {-top})">{picture(empty, (0, top, wide, foot))}</g></g></g>')
-    starts = [0, 2.6, 3.2, 3.9, 5.75, 6.4]
+    starts = [0, 2.1, 2.6, 3.1, 4.75, 5.3]
     parts = {"head": (0, 0, wide, top), "rows": (0, top, wide, foot), "foot": (0, foot, wide, tall)}
 
     def later(box):
@@ -280,7 +280,7 @@ def widget_film(shots, empty, alert, edges, icon):
 
     film.add(picture(shots[0], parts["head"]))
     later(parts["head"])
-    film.add(f'<g class="{film.moves((0, "opacity:1"), (shut - .05, "opacity:1"), (shut + .2, "opacity:0"), (film.seconds - .02, "opacity:0"), (film.seconds - .01, "opacity:1"))}">')
+    film.add(f'<g class="{film.moves((0, "opacity:1"), (shut - .25, "opacity:1"), (shut - .02, "opacity:0"), (film.seconds - .02, "opacity:0"), (film.seconds - .01, "opacity:1"))}">')
     for index, (above, below) in enumerate(zip([top, *rows[1:-1]], [*rows[1:-1], foot])):
         at = done - .2 + index * .1
         film.add(f'<g class="{film.moves((0, "opacity:0;transform:translateY(10px)"), (at, "opacity:0;transform:translateY(10px)"), (at + .35, "opacity:1;transform:translateY(0px)"))}">{picture(shots[0], (0, above, wide, below))}</g>')
@@ -292,12 +292,12 @@ def widget_film(shots, empty, alert, edges, icon):
     size = icon.width / SCALE
     film.add(f'<g transform="translate({middle[0]} {middle[1]})"><g class="', film.moves(
         (0, "opacity:1;transform:scale(1)"), (click - .1, "opacity:1;transform:scale(1)"), (click, "opacity:1;transform:scale(.92)"), (click + .12, "opacity:1;transform:scale(1)"),
-        (open_at + .15, "opacity:0;transform:scale(1.12)"), (shut + .4, "opacity:0;transform:scale(.8)"), (shut + .75, "opacity:1;transform:scale(1)")),
+        (open_at + .08, "opacity:0;transform:scale(1.12)"), (shut + .4, "opacity:0;transform:scale(.8)"), (shut + .75, "opacity:1;transform:scale(1)")),
              f'"><g transform="translate({-size / 2} {-size / 2})">{picture(icon)}</g></g></g>')
     rest, home = (middle[0] + 150, middle[1] + 120), (middle[0] + 12, middle[1] + 22)
     bell, close = (MARGIN + alert[0], MARGIN + alert[1] + 3), (MARGIN + 525, MARGIN + 57)
-    film.pointer([(0, *home), (open_at + .5, *home), (open_at + 1.2, *rest), (4.25, *rest), (4.95, *bell), (5.9, *bell), (shut - .35, *close), (shut + .1, *close), (shut + .9, *home)],
-                 [(click, *home), (5.1, *bell), (shut - .1, *close)])
+    film.pointer([(0, *home), (open_at + .5, *home), (open_at + 1.2, *rest), (3.3, *rest), (3.95, *bell), (4.8, *bell), (shut - .55, *close), (shut, *close), (shut + .75, *home)],
+                 [(click, *home), (4.1, *bell), (shut - .3, *close)])
     film.save("widget")
 
 
