@@ -149,7 +149,7 @@
     const format=value=>cost?compactMoney(value):number(value),top=totals.reduce((a,b)=>b.value>a.value?b:a);
     if(!(top.value>0))return "";
     const when=data.hourly?clockLabel(Number(String(top.date).slice(11,13))):dayLabel(top.date);
-    return `${format(totals.reduce((sum,row)=>sum+row.value,0)/totals.length)} ${data.hourly?"an hour":"a day"} on average, ${data.hourly?"peak":"most on"} ${when}`;
+    return `${format(totals.reduce((sum,row)=>sum+row.value,0)/totals.length)} ${data.hourly?"an hour, most at":"a day on average, most on"} ${when}`;
   }
   // The split: a bar under the total, and one switch per provider that also hides it from Insights.
   function providersHTML(data){
