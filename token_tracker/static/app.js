@@ -2151,6 +2151,8 @@ function renderChats(providers) {
     prev=el;
   }
   state.lastOrder=order;
+  // Give an open question its space back before measuring how far the list moved.
+  $('#popover')?.__questionResize?.();
   if(anchor&&anchor.isConnected&&Number.isFinite(anchorTop)&&scroller){const moved=anchor.getBoundingClientRect().top-anchorTop;if(Math.abs(moved)>1)scroller.scrollTop=scrollTopBefore+moved;}
 }
 
@@ -2275,14 +2277,75 @@ function openPopover(html, anchor) {
   cleanupPopoverPlacement(pop);
   pop.innerHTML=html;pop.hidden=false;
   state.popover=anchor;
-  const place=()=>{const r=anchor.getBoundingClientRect?.(),w=pop.offsetWidth||240,h=pop.offsetHeight||0;if(r){const view=pageView();pop.style.left=Math.max(8,Math.min(view.width-w-8,r.left-view.left))+"px";pop.style.top=Math.max(8,Math.min(view.height-h-8,r.bottom-view.top+6))+"px";}};
+  let place=()=>{const r=anchor.getBoundingClientRect?.(),w=pop.offsetWidth||240,h=pop.offsetHeight||0;if(r){const view=pageView();pop.style.left=Math.max(8,Math.min(view.width-w-8,r.left-view.left))+"px";pop.style.top=Math.max(8,Math.min(view.height-h-8,r.bottom-view.top+6))+"px";}};
+  const question=anchor?.dataset?.action==='runway-question',inline=()=>question&&!document.body?.classList?.contains?.('phone');
+  let shownInline=false;
+  const float=place;place=()=>{
+    const ok=inline()&&placeInlineQuestion(pop,anchor);pop.classList?.toggle?.('inline-question',ok);
+    if(ok){shownInline=true;return;}
+    if(pop.__questionRow){clearQuestionRow(pop);pop.style.width='';pop.style.clipPath='';}
+    // Its row left the list (filtered, hidden, resolved): close rather than float over the title bar.
+    if(shownInline&&inline()){if(state.popover===anchor)closePopover({restoreFocus:true});return;}
+    float();
+  };
   place();
   if(anchor?.dataset?.action==='runway-question'){
     const scroller=notch.mode==='inspect'?$('#chat-list'):(anchor.closest?.('.layout')||$('.layout'));
+    if(inline())revealInlineQuestion(pop,scroller);
+    const observer=inline()&&typeof ResizeObserver==='function'?new ResizeObserver(()=>place()):null;
+    if(observer){observer.observe(pop);const list=$('#chat-list');if(list)observer.observe(list);}
     pop.__questionResize=place;window.addEventListener?.('resize',place);scroller?.addEventListener?.('scroll',place,{passive:true});
-    pop.__questionCleanup=()=>{window.removeEventListener?.('resize',place);scroller?.removeEventListener?.('scroll',place);};
+    // The inline panel sits outside the list, so a wheel over it scrolls the list it belongs to.
+    const wheel=event=>{if(!scroller||!pop.classList?.contains?.('inline-question'))return;scroller.scrollTop+=event.deltaMode===1?event.deltaY*16:event.deltaMode===2?event.deltaY*(scroller.clientHeight||300):event.deltaY;event.preventDefault?.();};
+    pop.addEventListener?.('wheel',wheel,{passive:false});
+    pop.__questionCleanup=()=>{window.removeEventListener?.('resize',place);scroller?.removeEventListener?.('scroll',place);pop.removeEventListener?.('wheel',wheel);observer?.disconnect?.();clearQuestionRow(pop);pop.classList?.remove?.('inline-question');pop.style.width='';pop.style.clipPath='';};
     pop.querySelector?.('.runway-question-close')?.focus?.();
   }
+}
+// A question opens inside the widget, under its own row; the rows below move down to make room.
+// The asking chat's own row, wherever the click came from (a parent's yellow title opens its subagent's question).
+function questionRowFor(anchor) {
+  const key=anchor?.dataset?.key;if(!key)return null;
+  const list=$('#chat-list');
+  const agent=[...list?.querySelectorAll?.('.ag.runway-agent[data-sub]')||[]].find(el=>el.dataset.sub===key&&!el._leaving);
+  if(agent)return agent;
+  const root=[...list?.children||[]].find(el=>el.classList?.contains?.('chat')&&el.dataset.key===key&&!el._leaving);
+  return root?.querySelector?.('.row')||null;
+}
+function clearQuestionRow(pop) {
+  const row=pop?.__questionRow;
+  if(row){row.style.marginBottom='';row.classList?.remove?.('has-question');}
+  if(pop)pop.__questionRow=null;
+}
+function placeInlineQuestion(pop, anchor) {
+  const row=questionRowFor(anchor),seen=row?.getBoundingClientRect?.();
+  if(!seen||!seen.width)return false;
+  // In the compact widget a parent row sticks to the top while its chat scrolls. Place the panel where
+  // the row sits unstuck, and cut it where the stuck parent row ends so nothing paints over that row.
+  const chat=row.closest?.('.chat'),head=chat?.querySelector?.('.row'),own=head===row;
+  const chatTop=own?chat?.getBoundingClientRect?.().top:null;
+  const r=own&&Number.isFinite(chatTop)?{left:seen.left,width:seen.width,bottom:chatTop+seen.height}:seen;
+  const headBottom=head?.getBoundingClientRect?.().bottom;
+  if(pop.__questionRow&&pop.__questionRow!==row)clearQuestionRow(pop);
+  const view=pageView(),scroller=notch.mode==='inspect'?$('#chat-list'):$('.layout'),box=scroller?.getBoundingClientRect?.();
+  // The panel starts where the row's name does, so the tree lines to its left stay in view.
+  const title=row.querySelector?.('.runway-refined-title,.runway-agent-name')?.getBoundingClientRect?.();
+  const indent=Math.max(0,Math.round((title?title.left:r.left+24)-r.left)-12);
+  pop.style.left=(r.left+indent-view.left)+'px';pop.style.top=(r.bottom-view.top)+'px';pop.style.width=Math.max(0,r.width-indent-2)+'px';
+  const height=pop.offsetHeight||0;
+  if(row.style.marginBottom!==height+'px'){row.style.marginBottom=height+'px';scheduleNotchSize();}
+  row.classList?.add?.('has-question');pop.__questionRow=row;
+  // Scrolled under the title bar or past the footer, the panel is cut exactly where its row is.
+  const edge=Math.max(box?box.top:-Infinity,Number.isFinite(headBottom)?headBottom:-Infinity);
+  const top=Number.isFinite(edge)?Math.max(0,edge-r.bottom):0,bottom=box?Math.max(0,r.bottom+height-box.bottom):0;
+  pop.style.clipPath=top||bottom?'inset('+Math.min(top,height)+'px 0 '+Math.min(bottom,height)+'px 0)':'';
+  return true;
+}
+function revealInlineQuestion(pop, scroller) {
+  const box=scroller?.getBoundingClientRect?.(),r=pop.getBoundingClientRect?.();
+  if(!box||!r)return;
+  const over=r.bottom-box.bottom;
+  if(over>0)scroller.scrollTop+=Math.ceil(over)+4;
 }
 function cleanupPopoverPlacement(pop) { if(!pop)return;if(typeof pop.__questionCleanup==='function')pop.__questionCleanup();pop.__questionCleanup=null;pop.__questionResize=null; }
 function restoreQuestionFocus(anchor) {
@@ -2886,7 +2949,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,render,buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,render,openPopover,closePopover,buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,runwayTreePathGeometry,
