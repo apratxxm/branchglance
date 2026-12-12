@@ -4,6 +4,10 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Clicking a waiting Claude chat opens its question right under that chat's row, and the rows below move down to make room. The phone layout keeps the floating card.
+
 ### Changed
 
 - The readout above the bars in Insights stays in one place, with more space above it.
