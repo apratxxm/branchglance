@@ -13,7 +13,8 @@ const agentRow=element({dataset:{sub:"Claude:ask"},getBoundingClientRect:()=>({l
 const otherRow=element({dataset:{sub:"Codex:worker"},getBoundingClientRect:()=>({left:8,top:150,right:552,bottom:200,width:544,height:50})});
 const list=element({children:[],querySelectorAll:selector=>selector==='.ag.runway-agent[data-sub]'?[otherRow,agentRow]:[]});
 const layout=element({scrollTop:0,getBoundingClientRect:()=>({left:0,top:40,right:560,bottom:380,width:560,height:340})});
-const pop=element({offsetHeight:64,offsetWidth:520,getBoundingClientRect(){const top=parseFloat(this.style.top)||0;return {left:0,top,bottom:top+64,right:0,width:0,height:64};}});
+const popListeners={};
+const pop=element({offsetHeight:64,offsetWidth:520,addEventListener(type,fn){popListeners[type]=fn;},removeEventListener(type,fn){if(popListeners[type]===fn)delete popListeners[type];},getBoundingClientRect(){const top=parseFloat(this.style.top)||0;return {left:0,top,bottom:top+64,right:0,width:0,height:64};}});
 const nodes={"#popover":pop,"#chat-list":list,".layout":layout};
 const body={classList:classes()};
 const context={window:{__TOKEN_TRACKER_TEST__:true,__TOKEN_TRACKER_RUNWAY__:true,__TOKEN_TRACKER_REFINED__:true,__TOKEN_TRACKER_COMPACT__:true,innerWidth:560,innerHeight:420,addEventListener(){},removeEventListener(){}},
@@ -33,6 +34,15 @@ assert.equal(pop.style.width,"518px","the panel runs to the row's right edge, in
 assert.equal(agentRow.style.marginBottom,"64px","the rows below move down by the panel's height");
 assert.ok(agentRow.classList.contains("has-question"));
 assert.equal(otherRow.style.marginBottom,undefined,"no other row moves");
+// A wheel over the panel scrolls the list it sits in, so a long question can still be read.
+assert.equal(typeof popListeners.wheel,"function","the inline panel listens for the wheel");
+let prevented=0;layout.scrollTop=0;
+popListeners.wheel({deltaY:40,deltaMode:0,preventDefault(){prevented++;}});
+assert.equal(layout.scrollTop,40,"pixel wheel deltas scroll the list by the same amount");
+popListeners.wheel({deltaY:2,deltaMode:1,preventDefault(){prevented++;}});
+assert.equal(layout.scrollTop,72,"line wheel deltas scroll by lines");
+assert.equal(prevented,2,"the page itself does not also scroll");
+layout.scrollTop=0;
 
 // Closing gives the space back and leaves no inline styling on the shared popover.
 T.closePopover();
@@ -41,6 +51,7 @@ assert.equal(agentRow.style.marginBottom,"","closing removes the space under the
 assert.ok(!agentRow.classList.contains("has-question"));
 assert.ok(!pop.classList.contains("inline-question"));
 assert.equal(pop.style.width,"");
+assert.equal(popListeners.wheel,undefined,"closing stops forwarding the wheel");
 
 // A question whose row is gone falls back to the floating card instead of an empty gap.
 const ghost=element({dataset:{action:"runway-question",key:"Claude:gone"},getBoundingClientRect:()=>({left:44,top:44,right:200,bottom:60,width:156,height:16})});

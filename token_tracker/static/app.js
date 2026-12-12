@@ -2295,7 +2295,10 @@ function openPopover(html, anchor) {
     const observer=inline()&&typeof ResizeObserver==='function'?new ResizeObserver(()=>place()):null;
     if(observer){observer.observe(pop);const list=$('#chat-list');if(list)observer.observe(list);}
     pop.__questionResize=place;window.addEventListener?.('resize',place);scroller?.addEventListener?.('scroll',place,{passive:true});
-    pop.__questionCleanup=()=>{window.removeEventListener?.('resize',place);scroller?.removeEventListener?.('scroll',place);observer?.disconnect?.();clearQuestionRow(pop);pop.classList?.remove?.('inline-question');pop.style.width='';pop.style.clipPath='';};
+    // The inline panel sits outside the list, so a wheel over it scrolls the list it belongs to.
+    const wheel=event=>{if(!scroller||!pop.classList?.contains?.('inline-question'))return;scroller.scrollTop+=event.deltaMode===1?event.deltaY*16:event.deltaMode===2?event.deltaY*(scroller.clientHeight||300):event.deltaY;event.preventDefault?.();};
+    pop.addEventListener?.('wheel',wheel,{passive:false});
+    pop.__questionCleanup=()=>{window.removeEventListener?.('resize',place);scroller?.removeEventListener?.('scroll',place);pop.removeEventListener?.('wheel',wheel);observer?.disconnect?.();clearQuestionRow(pop);pop.classList?.remove?.('inline-question');pop.style.width='';pop.style.clipPath='';};
     pop.querySelector?.('.runway-question-close')?.focus?.();
   }
 }
