@@ -4,6 +4,10 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- An open question no longer closes when you open Insights or Settings, or when a search hides its chat. It comes back under its row when the list shows that chat again, unless it was answered or changed in the meantime. Escape, its close button or a click elsewhere still dismiss it.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
