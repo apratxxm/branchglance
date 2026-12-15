@@ -154,6 +154,9 @@ T.restoreParkedQuestion();assert.equal(pop.hidden,true,"nothing comes back while
 T.closeDashboard();
 assert.equal(T.dashboardState.open,false);
 assert.equal(pop.hidden,false,"closing Insights brings the question back");
+// Insights' close button runs the close (and restore) before this click reaches handleClick; it must not close it again.
+T.handleClick({target:element({closest:s=>s==='#dashboard-view'?{}:null})});
+assert.equal(pop.hidden,false,"the click that closed Insights does not close the restored question");
 // Not during the Insights close crossfade.
 T.parkQuestion();T.dashboardState.swapping=true;T.restoreParkedQuestion();
 assert.equal(pop.hidden,true,"nothing comes back under the crossfade");

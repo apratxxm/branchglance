@@ -2928,7 +2928,9 @@ function handleClick(event) {
     // Search leaves an open question open (it is set aside only if its row is filtered out);
     // going to Insights or Settings sets it aside until the list is back.
     const asking=state.popover?.dataset?.action==='runway-question';
-    if(asking&&(['search','search-close'].includes(button?.dataset.action)||event.target?.closest?.('#chats-head'))){}
+    // A click inside Insights (its close button included) is not a click on the list: with reduced motion,
+    // Insights closes and restores the question during this same click, so leave it open.
+    if(asking&&(['search','search-close'].includes(button?.dataset.action)||event.target?.closest?.('#chats-head')||event.target?.closest?.('#dashboard-view'))){}
     else if(asking&&['dashboard','open-settings'].includes(button?.dataset.action))parkQuestion();
     else closePopover();
   }
