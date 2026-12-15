@@ -2313,7 +2313,9 @@ function openQuestion(chat, button, {focus=true,expand=true}={}) {
 function parkQuestion() {
   const anchor=state.popover;if(anchor?.dataset?.action!=='runway-question')return;
   const parked={key:anchor.dataset.key,id:anchor.__questionId??null,at:anchor.__questionAt??null,text:anchor.__questionText,options:anchor.__questionOptions};
-  closePopover({updateNotch:false});state.parkedQuestion=parked;
+  // Keep the widget's size for now (search or Insights holds it), but drop the question's own hold on the
+  // inspection view, so a question answered while aside cannot keep the widget open.
+  closePopover({updateNotch:false});notch.manual=notch.keyboardInspecting;state.parkedQuestion=parked;
 }
 function restoreParkedQuestion() {
   const parked=state.parkedQuestion;if(!parked||state.popover||dashboardState.open||dashboardState.closing||dashboardState.swapping)return;
@@ -2920,6 +2922,8 @@ function jumpTo(target, sub) {
 function handleClick(event) {
   const button=event.target.closest("[data-action]");
   const pop=$("#popover");
+  // A question set aside by search or Insights is dismissed by any click that is not part of those.
+  if(state.parkedQuestion&&!state.popover&&!(['search','search-close','dashboard','open-settings'].includes(button?.dataset.action)||event.target?.closest?.('#chats-head')||event.target?.closest?.('#dashboard-view')))state.parkedQuestion=null;
   if(pop&&!pop.hidden&&!(pop.contains?.(event.target))&&button?.dataset.action!=="watcher"){
     // Search leaves an open question open (it is set aside only if its row is filtered out);
     // going to Insights or Settings sets it aside until the list is back.

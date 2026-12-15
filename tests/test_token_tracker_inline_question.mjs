@@ -167,6 +167,18 @@ assert.equal(pop.hidden,false,"opening search keeps the question open");
 T.handleClick({target:element({closest:()=>null})});
 assert.equal(pop.hidden,true);assert.equal(T.state.parkedQuestion,null,"a click elsewhere still dismisses it");
 
+// Set aside, a click that is not part of search or Insights dismisses it; clicks inside them do not.
+open();T.state.searchOpen=true;rowGone();assert.ok(T.state.parkedQuestion);
+T.handleClick({target:element({closest:s=>s==='#chats-head'?{}:null})});assert.ok(T.state.parkedQuestion,"typing area clicks keep it aside");
+T.handleClick({target:element({closest:s=>s==='#dashboard-view'?{}:null})});assert.ok(T.state.parkedQuestion,"clicks inside Insights keep it aside");
+T.handleClick({target:element({closest:()=>null})});assert.equal(T.state.parkedQuestion,null,"a blank-space click dismisses a set-aside question");
+rowBack();T.restoreParkedQuestion();assert.equal(pop.hidden,true,"and it does not come back");T.state.searchOpen=false;
+// Setting it aside drops the question's own hold on the inspection view (keyboard inspection is kept).
+open();assert.equal(T.notch.manual,true);T.notch.keyboardInspecting=false;T.parkQuestion();
+assert.equal(T.notch.manual,false,"a set-aside question no longer holds the widget open");
+open();T.notch.keyboardInspecting=true;T.parkQuestion();assert.equal(T.notch.manual,true,"deliberate keyboard inspection stays");
+T.notch.keyboardInspecting=false;T.state.parkedQuestion=null;
+
 // Answered or changed while aside: dropped, not reopened.
 open();T.parkQuestion();
 T.state.forest={rows:[{...asking,pendingQuestion:"A different question?"}]};T.restoreParkedQuestion();
