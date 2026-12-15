@@ -30,7 +30,7 @@ const state = { snapshot:null, refreshedAt:null, lastOkAt:null, failSince:null, 
   windowDays:loadWindow(), pins:loadPins(), watcher:null,
   snapshotCache:null,snapshotCacheInvalid:false,watcherFetchError:null,watcherAcceptedSequence:new Map(),
   liveBusy:false, structuralRefreshAt:0, lastWatcherFetchAt:0, outsideSeen:new Map(), pendingOutside:new Map(), refreshPending:false, refreshPendingForce:false, pointerInList:false, lastOrder:null, agentLive:new Map(), finishedAt:new Map(), analyticsOpen:false,
-  hiddenChats:loadHiddenChats(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(), providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
+  hiddenChats:loadHiddenChats(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
   source:loadSource(), sourceManualAt:loadSourceManualAt(), sourceAttention:new Set(), sourceLive:new Set(), sourceBase:new Map(), sourceSwitching:false, sourceHeightHold:null, sourceRelease:null, notchOpeningTimer:null, policyWarnings:[] };
 const watcherLoader={promise:null,pending:false,sequence:0,successSequence:0,errorSequence:0};
 const watcherAcceptedQuota=new Map();
@@ -212,6 +212,7 @@ function closeDashboard(){
     setNotch(notch.expanded);
     const view=$('#dashboard-view');if(view){view.hidden=true;view.inert=true;view.setAttribute?.('aria-hidden','true');}
     const complete=()=>{if(gen!==dashboardState.generation)return;dashboardState.swapping=false;dashboardState.returnMode=null;window.TokenTrackerDashboard?.close?.();if(view)delete view.dataset.openCompact;document.body?.classList?.remove?.('dashboard-crossfade');
+      restoreParkedQuestion();
       const widget=$('.widget'),rect=widget?.getBoundingClientRect?.(),x=notch.globalPointerX,y=notch.globalPointerY;
       if(pageBox.fixed){if(widget&&!widget.matches?.(':hover')){notch.hover=false;widget.dispatchEvent?.(new Event('pointerleave'));}}
       else if(rect&&Number.isFinite(x)&&Number.isFinite(y)){const left=(window.screenX||0)+rect.left,top=(window.screenY||0)+rect.top;if(x<left||x>left+rect.width||y<top||y>top+rect.height){notch.hover=false;widget?.dispatchEvent?.(new Event('pointerleave'));}}
@@ -493,7 +494,7 @@ function setupNotch() {
   widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
   widget.addEventListener('focusin',()=>{clearTimeout(notch.exitTimer);notch.exitTimer=null;setNotch(false);});
   widget.addEventListener('focusout',event=>{if(event.relatedTarget&&widget.contains?.(event.relatedTarget))return;leave();});
-  const closeInspection=()=>{notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
+  const closeInspection=()=>{state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
   document.addEventListener('pointerdown',()=>{compactInputModality='pointer';},true);document.addEventListener('keydown',()=>{compactInputModality='keyboard';},true);
   document.addEventListener('pointermove',event=>{const point=pointerPoint(event);notch.globalPointerX=point.x;notch.globalPointerY=point.y;},true);
   window.tokenTrackerInspect=()=>{if(!state.runwaySnapshotPainted)return false;notch.keyboardInspecting=true;notch.manual=true;notch.inspecting=true;clearTimeout(notch.exitTimer);setNotch(true);if(widget&&!widget.hasAttribute?.('tabindex'))widget.setAttribute?.('tabindex','-1');widget?.focus?.({preventScroll:true});return true;};
@@ -2152,7 +2153,7 @@ function renderChats(providers) {
   }
   state.lastOrder=order;
   // Give an open question its space back before measuring how far the list moved.
-  $('#popover')?.__questionResize?.();
+  $('#popover')?.__questionResize?.();restoreParkedQuestion();
   if(anchor&&anchor.isConnected&&Number.isFinite(anchorTop)&&scroller){const moved=anchor.getBoundingClientRect().top-anchorTop;if(Math.abs(moved)>1)scroller.scrollTop=scrollTopBefore+moved;}
 }
 
@@ -2272,9 +2273,9 @@ function watcherPopoverHTML(name) {
   const rows=[];if(phase)rows.push(['phase',phase]);if(next)rows.push(['next',dayWord(next*1000)+' '+clock(next*1000)]);if(last)rows.push(['last',clock(last)+(verified?' <span class="t-live">✓</span>':'')]);const fails=safeNumber(w.failedAttempts);if(fails!=null)rows.push(['fails',String(fails)]);
   return (rows.length?'<dl class="pop-facts">'+rows.map(([label,value])=>'<dt>'+label+'</dt><dd>'+value+'</dd>').join('')+(err?'<dt>error</dt><dd class="t-err" title="'+esc(err)+'">'+esc(err)+'</dd>':'')+'</dl>':'')+policyWarningHTML()+'<button class="ghost" data-action="reset-settings">Reset action settings</button>';
 }
-function openPopover(html, anchor) {
+function openPopover(html, anchor, {focus=true}={}) {
   const pop=$("#popover");if(!pop)return;
-  cleanupPopoverPlacement(pop);
+  cleanupPopoverPlacement(pop);state.parkedQuestion=null;
   pop.innerHTML=html;pop.hidden=false;
   state.popover=anchor;
   let place=()=>{const r=anchor.getBoundingClientRect?.(),w=pop.offsetWidth||240,h=pop.offsetHeight||0;if(r){const view=pageView();pop.style.left=Math.max(8,Math.min(view.width-w-8,r.left-view.left))+"px";pop.style.top=Math.max(8,Math.min(view.height-h-8,r.bottom-view.top+6))+"px";}};
@@ -2284,8 +2285,9 @@ function openPopover(html, anchor) {
     const ok=inline()&&placeInlineQuestion(pop,anchor);pop.classList?.toggle?.('inline-question',ok);
     if(ok){shownInline=true;return;}
     if(pop.__questionRow){clearQuestionRow(pop);pop.style.width='';pop.style.clipPath='';}
-    // Its row left the list (filtered, hidden, resolved): close rather than float over the title bar.
-    if(shownInline&&inline()){if(state.popover===anchor)closePopover({restoreFocus:true});return;}
+    // Its row left the list. Filtered out by search or covered by Insights, the question is set aside and
+    // comes back with its row; any other loss (folded, hidden, gone quiet) closes it, rather than float it over the title bar.
+    if(shownInline&&inline()){if(state.popover===anchor){if(state.searchOpen||dashboardState.open||dashboardState.closing)parkQuestion();else closePopover({restoreFocus:true});}return;}
     float();
   };
   place();
@@ -2299,8 +2301,31 @@ function openPopover(html, anchor) {
     const wheel=event=>{if(!scroller||!pop.classList?.contains?.('inline-question'))return;scroller.scrollTop+=event.deltaMode===1?event.deltaY*16:event.deltaMode===2?event.deltaY*(scroller.clientHeight||300):event.deltaY;event.preventDefault?.();};
     pop.addEventListener?.('wheel',wheel,{passive:false});
     pop.__questionCleanup=()=>{window.removeEventListener?.('resize',place);scroller?.removeEventListener?.('scroll',place);pop.removeEventListener?.('wheel',wheel);observer?.disconnect?.();clearQuestionRow(pop);pop.classList?.remove?.('inline-question');pop.style.width='';pop.style.clipPath='';};
-    pop.querySelector?.('.runway-question-close')?.focus?.();
+    if(focus)pop.querySelector?.('.runway-question-close')?.focus?.();
   }
+}
+function questionFacts(chat){return {key:chat.key,id:chat.pendingQuestionId??chat.questionId??null,at:chat.pendingQuestionAt||null,text:chat.pendingQuestion,options:JSON.stringify(chat.pendingOptions||[])};}
+function openQuestion(chat, button, {focus=true,expand=true}={}) {
+  if(expand){notch.manual=true;setNotch(true);}openPopover(runwayQuestionPopover(chat),button,{focus});
+  const f=questionFacts(chat);button.__questionId=f.id;button.__questionAt=f.at;button.__questionText=f.text;button.__questionOptions=f.options;
+}
+// Close an open question without dismissing it; restoreParkedQuestion brings it back once its row is on screen.
+function parkQuestion() {
+  const anchor=state.popover;if(anchor?.dataset?.action!=='runway-question')return;
+  const parked={key:anchor.dataset.key,id:anchor.__questionId??null,at:anchor.__questionAt??null,text:anchor.__questionText,options:anchor.__questionOptions};
+  // Keep the widget's size for now (search or Insights holds it), but drop the question's own hold on the
+  // inspection view, so a question answered while aside cannot keep the widget open.
+  closePopover({updateNotch:false});notch.manual=notch.keyboardInspecting;state.parkedQuestion=parked;
+}
+function restoreParkedQuestion() {
+  const parked=state.parkedQuestion;if(!parked||state.popover||dashboardState.open||dashboardState.closing||dashboardState.swapping)return;
+  const chat=state.forest?.rows.find(item=>item.key===parked.key);
+  if(!chat||!runwayWaiting(chat)||!chat.pendingQuestion||isCodexChat(chat)||!runwayCurrentEvidenceFresh()){state.parkedQuestion=null;return;}
+  const f=questionFacts(chat);if(f.id!==parked.id||f.at!==parked.at||f.text!==parked.text||f.options!==parked.options){state.parkedQuestion=null;return;}
+  const button=[...document.querySelectorAll?.('#chat-list [data-action="runway-question"]')||[]].find(item=>item.dataset.key===parked.key&&!item.closest?.('[inert]'));
+  if(!button||!questionRowFor(button)?.getBoundingClientRect?.().width)return;
+  // Back without taking focus or pinning the widget open: an open popover already holds the list in view.
+  openQuestion(chat,button,{focus:false,expand:false});
 }
 // A question opens inside the widget, under its own row; the rows below move down to make room.
 // The asking chat's own row, wherever the click came from (a parent's yellow title opens its subagent's question).
@@ -2360,10 +2385,12 @@ function restoreQuestionFocus(anchor) {
 function closePopover({restoreFocus=false,updateNotch=true}={}) {
   const pop=$("#popover");if(!pop||pop.hidden)return;
   const anchor=state.popover,wasQuestion=anchor?.dataset?.action==='runway-question';
+  // Give focus back only if the question had it; never pull it out of the search box or another control.
+  const active=document.activeElement,hadFocus=!active||active===document.body||pop.contains?.(active);
   cleanupPopoverPlacement(pop);pop.hidden=true;state.popover=null;
   if(wasQuestion&&updateNotch){notch.manual=notch.keyboardInspecting;if(notch.keyboardInspecting||notch.inspecting)setNotch(true);else if(notch.autoExpanded&&!notch.autoClosePending)setNotch(true);else setNotch(false);}
   if(notch.autoClosePending&&updateNotch){notch.autoClosePending=false;notch.autoExpanded=false;if(notch.keyboardInspecting||notch.inspecting)setNotch(true);else setNotch(false);}
-  if(restoreFocus&&wasQuestion)restoreQuestionFocus(anchor);
+  if(restoreFocus&&wasQuestion&&hadFocus)restoreQuestionFocus(anchor);
 }
 
 /* ---------- render ---------- */
@@ -2895,7 +2922,18 @@ function jumpTo(target, sub) {
 function handleClick(event) {
   const button=event.target.closest("[data-action]");
   const pop=$("#popover");
-  if(pop&&!pop.hidden&&!(pop.contains?.(event.target))&&button?.dataset.action!=="watcher")closePopover();
+  // A question set aside by search or Insights is dismissed by any click that is not part of those.
+  if(state.parkedQuestion&&!state.popover&&!(['search','search-close','dashboard','open-settings'].includes(button?.dataset.action)||event.target?.closest?.('#chats-head')||event.target?.closest?.('#dashboard-view')))state.parkedQuestion=null;
+  if(pop&&!pop.hidden&&!(pop.contains?.(event.target))&&button?.dataset.action!=="watcher"){
+    // Search leaves an open question open (it is set aside only if its row is filtered out);
+    // going to Insights or Settings sets it aside until the list is back.
+    const asking=state.popover?.dataset?.action==='runway-question';
+    // A click inside Insights (its close button included) is not a click on the list: with reduced motion,
+    // Insights closes and restores the question during this same click, so leave it open.
+    if(asking&&(['search','search-close'].includes(button?.dataset.action)||event.target?.closest?.('#chats-head')||event.target?.closest?.('#dashboard-view'))){}
+    else if(asking&&['dashboard','open-settings'].includes(button?.dataset.action))parkQuestion();
+    else closePopover();
+  }
   if(!button)return;
   const {action,key}=button.dataset;
   if(action==='widget-lock'){void toggleWidgetLock();return;}
@@ -2913,12 +2951,10 @@ function handleClick(event) {
   else if(action==="open"){openInCodex(button.dataset.thread,button);return;}
   else if(action==="runway-question"){
     const chat=state.forest?.rows.find(item=>item.key===key);if(!chat||!runwayWaiting(chat))return;
-    if(!isCodexChat(chat)){
-      notch.manual=true;setNotch(true);openPopover(runwayQuestionPopover(chat),button);button.__questionId=chat.pendingQuestionId??chat.questionId??null;button.__questionAt=chat.pendingQuestionAt||null;button.__questionText=chat.pendingQuestion;button.__questionOptions=JSON.stringify(chat.pendingOptions||[]);return;
-    }
+    if(!isCodexChat(chat)){openQuestion(chat,button);return;}
     openInCodex(chat.id,button);return;
   }
-  else if(action==="close-popover"){closePopover({restoreFocus:true});return;}
+  else if(action==="close-popover"){state.parkedQuestion=null;closePopover({restoreFocus:true});return;}
   else if(action==="jump"){jumpTo(button.dataset.target,button.dataset.sub);return;}
   else if(action==='quiet-toggle'){state.quietOpen=!state.quietOpen;if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
   else if(action==='quiet-dismiss'){
@@ -2949,7 +2985,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,render,openPopover,closePopover,buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,runwayTreePathGeometry,

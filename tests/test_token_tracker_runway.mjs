@@ -1160,7 +1160,9 @@ assert.ok(!buttonEvents.has("#notch-toggle:click")); // counts have no dropdown/
 const widget=node('.widget');let widgetFocused=false;widget.hasAttribute=()=>false;widget.setAttribute=(key,value)=>widget.tabIndex=Number(value);widget.focus=()=>{widgetFocused=true;};
 assert.equal(context.window.tokenTrackerInspect(),true);assert.equal(widgetFocused,true);assert.equal(T.notch.keyboardInspecting,true);
 assert.equal(T.notch.expanded,true,"the native inspection hook opens and focuses the widget");
+T.state.parkedQuestion={key:'Claude:aside'};
 notchDocumentEvents.get('keydown')({key:'Escape'});assert.equal(T.notch.keyboardInspecting,false);assert.equal(T.notch.expanded,false,"Escape closes deliberate inspection");
+assert.equal(T.state.parkedQuestion,null,"Escape with nothing open also forgets a question set aside by search or Insights");
 T.setNotch(false);T.notch.activeKeys=null;T.notch.workStates.clear();T.notch.hover=false;T.notch.contentHover=false;
 T.notch.globalPointerX=100;T.notch.globalPointerY=60;
 T.render(lifecycleSnapshot);const stationaryAutoTimer=T.notch.autoTimer;
