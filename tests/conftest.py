@@ -49,3 +49,11 @@ def isolate_claude_live_roster(monkeypatch, real_claude_cached_rows):
     monkeypatch.setattr(claude_provider, "live_discovery_rows", lambda: [])
     # Detailed rows also consult the cached hook roster, even without discovery.
     monkeypatch.setattr(claude_provider, "_cached_rows", lambda: [])
+
+
+@pytest.fixture(autouse=True)
+def _fresh_poll_caches(monkeypatch):
+    """Stamp-keyed poll caches are process globals; each test starts without them."""
+    from token_tracker import claude_identity, providers
+    monkeypatch.setattr(claude_identity, "_ACCOUNT_DOC_CACHE", {})
+    monkeypatch.setattr(providers, "_STRUCTURE_LISTINGS", {})
