@@ -5382,9 +5382,11 @@ def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[s
             found, linked = [], False
             for entry in entries:
                 try:
-                    linked = linked or entry.is_symlink() or entry.is_junction()
+                    # is_junction is new in Python 3.12.
+                    linked = linked or entry.is_symlink() or getattr(entry, "is_junction", lambda: False)()
                     found.append((entry.name, entry.is_dir(follow_symlinks=follow)))
                 except OSError:
+                    linked = True  # unknown entry type: don't reuse this listing
                     found.append((entry.name, False))
     except OSError:
         return []
