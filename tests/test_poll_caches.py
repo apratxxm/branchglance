@@ -159,7 +159,7 @@ def test_structure_listing_is_not_reused_for_a_different_folder_with_the_same_mt
     (projects / "p2" / "s7" / "subagents").mkdir(parents=True)
     for path in (projects / "p2", projects / "p2-old"):
         os.utime(path, ns=(old, old))  # a restore that keeps timestamps
-    _age(projects)
+    _age(projects, 120)  # differs from the first _age even when both land in one coarse clock tick
     assert _count(providers._structure_stamp(("Claude",))) == _count(before) + 1 + 1  # p2-old and s7/subagents
 
 
