@@ -29,7 +29,9 @@ def _isolated_product_state(tmp_path, monkeypatch):
     # Codex sessions and the app-server binary live under CODEX_HOME; never scan the real ones.
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     # The widget sets WebView2's browser arguments at startup; restore them after each test.
-    monkeypatch.delenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", raising=False)
+    # setenv first so teardown also removes a value the code under test sets.
+    monkeypatch.setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    monkeypatch.delenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
     monkeypatch.setattr(product, "legacy_webview_path", lambda environ=None: tmp_path / "no-legacy-webview")
     yield
     from token_tracker import providers
