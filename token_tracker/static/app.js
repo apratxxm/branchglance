@@ -2795,11 +2795,12 @@ function applyLive(snapshot, live) {
 }
 /* Delta live poll: the page keeps a private pristine base of the last full sample and rebuilds the
    exact next sample from /api/live?since=<rev> deltas. The base is never handed out. */
-const LIVE_DELTA_POLLS = 30;
-const liveBase = { rev: null, top: null, chats: null, order: null, polls: 0 };
-function liveBaseReset(){ liveBase.rev=null; liveBase.top=null; liveBase.chats=null; liveBase.order=null; liveBase.polls=0; }
+const LIVE_DELTA_POLLS = 30, LIVE_FULL_MAX_AGE_MS = 60000;
+const liveBase = { rev: null, top: null, chats: null, order: null, polls: 0, fullAt: 0 };
+function liveBaseReset(){ liveBase.rev=null; liveBase.top=null; liveBase.chats=null; liveBase.order=null; liveBase.polls=0; liveBase.fullAt=0; }
 function liveHeader(response){ const value=response?.headers?.get?.("X-Live-Rev"); return typeof value==="string"?value:null; }
-function liveBaseUsable(){ return Boolean(liveBase.rev) && liveBase.polls < LIVE_DELTA_POLLS; }
+// A full sample is forced after 30 deltas or once the last full one is a minute old, whichever comes first.
+function liveBaseUsable(){ return Boolean(liveBase.rev) && liveBase.polls < LIVE_DELTA_POLLS && Date.now()-liveBase.fullAt < LIVE_FULL_MAX_AGE_MS; }
 function liveSplitSample(sample){
   if(!sample||typeof sample!=='object'||Array.isArray(sample)||!Array.isArray(sample.chats))return null;
   const chats=new Map(),order=[];
@@ -2848,16 +2849,16 @@ function liveBuildSample(body,rev,since){
     if(!since||!liveBase.rev||liveBase.rev!==body.base||rev!==body.rev||since!==body.base)return null;
     const rebuilt=liveRebuildDelta(liveBase,body);
     if(!rebuilt)return null;
-    return {sample:rebuilt.sample,next:{rev,top:rebuilt.top,chats:rebuilt.chats,order:rebuilt.order,polls:liveBase.polls+1}};
+    return {sample:rebuilt.sample,next:{rev,top:rebuilt.top,chats:rebuilt.chats,order:rebuilt.order,polls:liveBase.polls+1,fullAt:liveBase.fullAt}};
   }
   const split=liveSplitSample(body);
   if(!split||!rev)return {sample:body,next:null};
-  return {sample:body,next:{rev,...split,polls:0}};
+  return {sample:body,next:{rev,...split,polls:0,fullAt:Date.now()}};
 }
 function liveBaseCommit(next,rev){
   if(!next||!rev){liveBaseReset();return;}
   const copy=structuredClone({top:next.top,chats:next.chats,order:next.order});
-  liveBase.rev=next.rev;liveBase.top=copy.top;liveBase.chats=copy.chats;liveBase.order=copy.order;liveBase.polls=next.polls;
+  liveBase.rev=next.rev;liveBase.top=copy.top;liveBase.chats=copy.chats;liveBase.order=copy.order;liveBase.polls=next.polls;liveBase.fullAt=next.fullAt;
 }
 async function pollLive() {
   if(document.hidden)return;

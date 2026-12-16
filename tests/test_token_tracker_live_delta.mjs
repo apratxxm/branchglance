@@ -180,3 +180,27 @@ test("the pristine base is isolated from the sample handed to the page", async (
   await T.pollLive();
   assert.deepEqual(norm(T.state.live), norm(full));
 });
+
+test("a full sample is forced once the last full one is a minute old, even before 30 deltas", async () => {
+  const calls = [];
+  const unchanged = { delta: true, base: REV, rev: REV };
+  const h = harness(async (url) => {
+    calls.push(url);
+    if (url.startsWith("/api/live?since=")) return { ok: true, headers: { get: n => n === "X-Live-Rev" ? REV : null }, json: async () => unchanged };
+    if (url === "/api/live") return { ok: true, headers: { get: n => n === "X-Live-Rev" ? REV : null }, json: async () => liveSample([chat("a", "A")]) };
+    return { ok: true, headers: { get: () => null }, json: async () => emptySnapshot() };
+  });
+  const { T } = h;
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  T.state.loading = false; T.state.snapshot = emptySnapshot();
+  await T.pollLive();
+  const live = () => calls.filter(u => u.startsWith("/api/live"));
+  assert.equal(live().pop(), "/api/live");
+  h.setNow(baseNow + 59_000);
+  await T.pollLive();
+  assert.equal(live().pop(), `/api/live?since=${REV}`, "under a minute: delta");
+  assert.ok(T.liveBase.polls < 30);
+  h.setNow(baseNow + 60_000);
+  await T.pollLive();
+  assert.equal(live().pop(), "/api/live", "a minute after the last full sample: full");
+});

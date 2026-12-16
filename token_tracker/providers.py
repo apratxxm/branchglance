@@ -5379,15 +5379,17 @@ def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[s
         return previous[1]
     try:
         with os.scandir(path) as entries:
-            found = []
+            found, linked = [], False
             for entry in entries:
                 try:
+                    linked = linked or entry.is_symlink() or entry.is_junction()
                     found.append((entry.name, entry.is_dir(follow_symlinks=follow)))
                 except OSError:
                     found.append((entry.name, False))
     except OSError:
         return []
-    if time.time_ns() - mtime >= _STRUCTURE_SETTLE_NS:
+    # A link's target can change without moving this folder's mtime, so listings with links are never reused.
+    if not linked and time.time_ns() - mtime >= _STRUCTURE_SETTLE_NS:
         listings[key] = (stamp, found)
     return found
 

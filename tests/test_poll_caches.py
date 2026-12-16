@@ -179,3 +179,45 @@ def test_account_document_cache_is_bypassed_when_the_config_becomes_a_link(tmp_p
     assert claude_identity._account_doc_stamp(config) is None
     claude_identity.read_passive_account(config)
     assert len(reads) == 2  # the guarded read ran again instead of the cache answering
+
+
+def _link_directory(link: Path, target: Path) -> None:
+    """A directory link: a junction on Windows (no privilege needed), a symlink elsewhere."""
+    import pytest
+    try:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory links are not available here")
+
+
+def test_account_document_cache_is_bypassed_when_an_ancestor_becomes_a_link(tmp_path, monkeypatch):
+    folder = tmp_path / "home" / "cfg"
+    folder.mkdir(parents=True)
+    config = folder / ".claude.json"
+    _config(config)
+    _age(config)
+    reads = _counting_reads(monkeypatch)
+    assert claude_identity.read_passive_account(config)[0] == "acct-a"
+    (tmp_path / "home").rename(tmp_path / "home-old")
+    _link_directory(tmp_path / "home", tmp_path / "home-old")
+    assert claude_identity._account_doc_stamp(config) is None
+    claude_identity.read_passive_account(config)
+    assert len(reads) == 2  # the guarded read ran again instead of the cache answering
+
+
+def test_listings_that_contain_links_are_not_reused(tmp_path, monkeypatch):
+    projects = _claude_tree(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _link_directory(projects / "p2" / "linked", outside)
+    for path in (projects, projects / "p1", projects / "p2", projects / "p1" / "s1", projects / "p1" / "s3"):
+        _age(path)
+    before = providers._structure_stamp(("Claude",))
+    assert (str(projects / "p2"), True) not in providers._STRUCTURE_LISTINGS
+    assert (str(projects / "p1"), True) in providers._STRUCTURE_LISTINGS  # ordinary folders are still reused
+    (outside / "subagents").mkdir()  # p2's own mtime does not move
+    assert _count(providers._structure_stamp(("Claude",))) == _count(before) + 1

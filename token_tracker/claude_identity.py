@@ -275,14 +275,18 @@ _ACCOUNT_DOC_FIELDS = ("oauthAccount", "cachedUsageUtilization")
 def _account_doc_stamp(path: Path) -> tuple[int, ...] | None:
     try:
         info = os.lstat(path)
-        parent = os.lstat(path.parent)
+        ancestors = [os.lstat(folder) for folder in path.parents]
     except OSError:
         return None
-    if (not stat.S_ISREG(info.st_mode) or not stat.S_ISDIR(parent.st_mode)
-            or (getattr(info, "st_file_attributes", 0) | getattr(parent, "st_file_attributes", 0)) & 0x400):
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
         return None  # links and reparse points always take the guarded read, which refuses them
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
-            parent.st_dev, parent.st_ino)
+    stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    for folder in ancestors:
+        # Every folder up to the root must still be a plain directory, as the guarded read requires.
+        if not stat.S_ISDIR(folder.st_mode) or getattr(folder, "st_file_attributes", 0) & 0x400:
+            return None
+        stamp += [folder.st_dev, folder.st_ino]
+    return tuple(stamp)
 
 
 def _read_account_document(path: Path) -> dict | None:
