@@ -54,6 +54,7 @@ def test_get_helpers_own_exactly_their_dispatcher_routes(owner, routes, monkeypa
     handler = StubHandler()
     monkeypatch.setattr(server.CACHE, "get", lambda **kwargs: None)
     monkeypatch.setattr(server.LIVE_CACHE, "get", lambda **kwargs: None)
+    monkeypatch.setattr(server.LIVE_CACHE, "get_revision", lambda since=None: None)
     monkeypatch.setattr(server, "today_usage", lambda: {})
 
     from token_tracker import ledger_service, provider_policy
@@ -113,6 +114,7 @@ def _allow_success_paths(monkeypatch):
     snapshot = {"providers": [], "ok": True}
     monkeypatch.setattr(server.CACHE, "get", lambda **_kwargs: snapshot)
     monkeypatch.setattr(server.LIVE_CACHE, "get", lambda **_kwargs: (b"{}", None, None))
+    monkeypatch.setattr(server.LIVE_CACHE, "get_revision", lambda since=None: (b"{}", None, None, None, None, None))
     monkeypatch.setattr(server, "today_usage", lambda: {})
     monkeypatch.setattr(provider_policy, "public_policies", lambda *_args: {"generation": 1})
     monkeypatch.setattr(ledger_service, "status_payload", lambda: {})

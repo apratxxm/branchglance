@@ -2793,6 +2793,72 @@ function applyLive(snapshot, live) {
   const outside=(live.chats||[]).filter(item=>!initiallyLoaded.has(item.key)&&(()=>{const owner=liveIdentity(item);return Boolean(owner&&(snapshot.providers||[]).some(provider=>provider.name===owner));})()&&(roots<CHAT_LIMIT||stamp(item.activityAt)>oldestShown)).map(item=>[item.key,item.activityAt]);
   return {changed,outside};
 }
+/* Delta live poll: the page keeps a private pristine base of the last full sample and rebuilds the
+   exact next sample from /api/live?since=<rev> deltas. The base is never handed out. */
+const LIVE_DELTA_POLLS = 30;
+const liveBase = { rev: null, top: null, chats: null, order: null, polls: 0 };
+function liveBaseReset(){ liveBase.rev=null; liveBase.top=null; liveBase.chats=null; liveBase.order=null; liveBase.polls=0; }
+function liveHeader(response){ const value=response?.headers?.get?.("X-Live-Rev"); return typeof value==="string"?value:null; }
+function liveBaseUsable(){ return Boolean(liveBase.rev) && liveBase.polls < LIVE_DELTA_POLLS; }
+function liveSplitSample(sample){
+  if(!sample||typeof sample!=='object'||Array.isArray(sample)||!Array.isArray(sample.chats))return null;
+  const chats=new Map(),order=[];
+  for(const chat of sample.chats){
+    if(!chat||typeof chat!=='object'||typeof chat.key!=='string'||chats.has(chat.key))return null;
+    chats.set(chat.key,chat);order.push(chat.key);
+  }
+  const top={};
+  for(const key of Object.keys(sample))if(key!=='chats')top[key]=sample[key];
+  return {top,chats,order};
+}
+function liveRebuildDelta(base,body){
+  if(!base||!base.top||!base.chats||!Array.isArray(base.order)||!body||typeof body!=='object')return null;
+  const top={...base.top},chats=new Map(base.chats);
+  if(body.topRemoved!==undefined){
+    if(!Array.isArray(body.topRemoved))return null;
+    for(const name of body.topRemoved){if(!Object.prototype.hasOwnProperty.call(top,name))return null;delete top[name];}
+  }
+  // An unchanged revision ({delta,base,rev} only) omits top and chats: treat them as empty.
+  const bodyTop=body.top===undefined?{}:body.top;
+  if(!bodyTop||typeof bodyTop!=='object'||Array.isArray(bodyTop))return null;
+  Object.assign(top,bodyTop);
+  if(body.removed!==undefined){
+    if(!Array.isArray(body.removed))return null;
+    for(const key of body.removed){if(!chats.has(key))return null;chats.delete(key);}
+  }
+  const bodyChats=body.chats===undefined?[]:body.chats;
+  if(!Array.isArray(bodyChats))return null;
+  for(const chat of bodyChats){
+    if(!chat||typeof chat!=='object'||typeof chat.key!=='string')return null;
+    chats.set(chat.key,chat);
+  }
+  let order=base.order;
+  if(body.order!==undefined){if(!Array.isArray(body.order))return null;order=body.order;}
+  const seen=new Set();
+  for(const key of order){
+    if(typeof key!=='string'||seen.has(key)||!chats.has(key))return null;
+    seen.add(key);
+  }
+  if(chats.size!==order.length)return null;
+  for(const chat of bodyChats)if(!seen.has(chat.key))return null;
+  return {sample:{...top,chats:order.map(key=>chats.get(key))},top,chats,order};
+}
+function liveBuildSample(body,rev,since){
+  if(body&&body.delta===true){
+    if(!since||!liveBase.rev||liveBase.rev!==body.base||rev!==body.rev||since!==body.base)return null;
+    const rebuilt=liveRebuildDelta(liveBase,body);
+    if(!rebuilt)return null;
+    return {sample:rebuilt.sample,next:{rev,top:rebuilt.top,chats:rebuilt.chats,order:rebuilt.order,polls:liveBase.polls+1}};
+  }
+  const split=liveSplitSample(body);
+  if(!split||!rev)return {sample:body,next:null};
+  return {sample:body,next:{rev,...split,polls:0}};
+}
+function liveBaseCommit(next,rev){
+  if(!next||!rev){liveBaseReset();return;}
+  const copy=structuredClone({top:next.top,chats:next.chats,order:next.order});
+  liveBase.rev=next.rev;liveBase.top=copy.top;liveBase.chats=copy.chats;liveBase.order=copy.order;liveBase.polls=next.polls;
+}
 async function pollLive() {
   if(document.hidden)return;
   void loadQuota();
@@ -2800,10 +2866,22 @@ async function pollLive() {
   state.liveBusy=true;
   try{
     const overlayRequest=nextHostOverlayRequest();
-    const response=await fetch("/api/live",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+    const requestedSince=liveBaseUsable()?liveBase.rev:null;
+    let response=await fetch(requestedSince?`/api/live?since=${requestedSince}`:"/api/live",{cache:"no-store",signal:AbortSignal.timeout(5000)});
     if(!response.ok)throw new Error("HTTP "+response.status);
-    const sample=await response.json(),sampleAt=stamp(sample?.generatedAt),now=Date.now();
+    let body=await response.json(),liveRev=liveHeader(response);
+    let built=liveBuildSample(body,liveRev,requestedSince);
+    if(!built){
+      // Delta mismatch: drop the base and refetch the full sample once. Not a transport failure.
+      liveBaseReset();
+      response=await fetch("/api/live",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      body=await response.json();liveRev=liveHeader(response);
+      built=liveBuildSample(body,liveRev,null);
+    }
+    const sample=built.sample,sampleAt=stamp(sample?.generatedAt),now=Date.now();
     if(!sample||typeof sample!=='object'||!Array.isArray(sample.chats)||!Number.isFinite(sampleAt)||sampleAt<=0||sampleAt>now)throw new Error('Invalid live sample timestamp');
+    liveBaseCommit(built.next,liveRev);
     const overlayChanged=acceptHostOverlay(sample.hostOverlay,overlayRequest);
     if(state.liveAcceptedGeneratedAt==null||sampleAt>=state.liveAcceptedGeneratedAt){
       if(!runwayCurrentEvidenceFresh(now))state.liveRecoveryPending=true;
@@ -2985,7 +3063,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,runwayTreePathGeometry,

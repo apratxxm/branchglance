@@ -1,0 +1,5102 @@
+[
+ {
+  "delta_body": {
+   "base": "ea305a324794e954f4e2f0a37622ffd2",
+   "chats": [
+    {
+     "key": "c6",
+     "status": "waiting",
+     "title": "chat c6 6",
+     "tokens": 3575
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c5",
+    "c3",
+    "c6",
+    "c1",
+    "c2",
+    "c4"
+   ],
+   "removed": [
+    "c0"
+   ],
+   "rev": "5d549bbd9aa671c01e8a2997fde1d813",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:04Z",
+    "hostOverlay": {
+     "layer": 0
+    },
+    "pendingChats": 3
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c5",
+     "status": "running",
+     "title": "chat c5 9",
+     "tokens": 2572
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c6",
+     "status": "waiting",
+     "title": "chat c6 6",
+     "tokens": 3575
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:04Z",
+   "graph": {
+    "edges": {
+     "a": 1
+    }
+   },
+   "hostOverlay": {
+    "layer": 0
+   },
+   "pendingChats": 3,
+   "structureStamp": "s0"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c0",
+     "status": "running",
+     "title": "chat c0 1",
+     "tokens": 1677
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c5",
+     "status": "running",
+     "title": "chat c5 9",
+     "tokens": 2572
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:02Z",
+   "graph": {
+    "edges": {
+     "a": 1
+    }
+   },
+   "hostOverlay": null,
+   "pendingChats": 0,
+   "structureStamp": "s0"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "5d549bbd9aa671c01e8a2997fde1d813",
+   "chats": [
+    {
+     "key": "c7",
+     "status": "running",
+     "title": "chat c7 9",
+     "tokens": 441
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c2",
+    "c4",
+    "c1",
+    "c6",
+    "c7",
+    "c3"
+   ],
+   "removed": [
+    "c5"
+   ],
+   "rev": "36a1f13dda9e639e34bd9ea06d44a87d",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:06Z",
+    "hostOverlay": {
+     "layer": 1
+    },
+    "structureStamp": "s6"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c6",
+     "status": "waiting",
+     "title": "chat c6 6",
+     "tokens": 3575
+    },
+    {
+     "key": "c7",
+     "status": "running",
+     "title": "chat c7 9",
+     "tokens": 441
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:06Z",
+   "graph": {
+    "edges": {
+     "a": 1
+    }
+   },
+   "hostOverlay": {
+    "layer": 1
+   },
+   "pendingChats": 3,
+   "structureStamp": "s6"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c5",
+     "status": "running",
+     "title": "chat c5 9",
+     "tokens": 2572
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c6",
+     "status": "waiting",
+     "title": "chat c6 6",
+     "tokens": 3575
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:04Z",
+   "graph": {
+    "edges": {
+     "a": 1
+    }
+   },
+   "hostOverlay": {
+    "layer": 0
+   },
+   "pendingChats": 3,
+   "structureStamp": "s0"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "36a1f13dda9e639e34bd9ea06d44a87d",
+   "chats": [
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c3",
+    "c4",
+    "c7",
+    "c2",
+    "c1",
+    "c8"
+   ],
+   "removed": [
+    "c6"
+   ],
+   "rev": "5ba08a5a3476d6d87d11fca5382d3f93",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:08Z",
+    "graph": {
+     "edges": {
+      "v": 0
+     }
+    },
+    "hostOverlay": {
+     "layer": 2
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c7",
+     "status": "running",
+     "title": "chat c7 9",
+     "tokens": 441
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:08Z",
+   "graph": {
+    "edges": {
+     "v": 0
+    }
+   },
+   "hostOverlay": {
+    "layer": 2
+   },
+   "pendingChats": 3,
+   "structureStamp": "s6"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c6",
+     "status": "waiting",
+     "title": "chat c6 6",
+     "tokens": 3575
+    },
+    {
+     "key": "c7",
+     "status": "running",
+     "title": "chat c7 9",
+     "tokens": 441
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:06Z",
+   "graph": {
+    "edges": {
+     "a": 1
+    }
+   },
+   "hostOverlay": {
+    "layer": 1
+   },
+   "pendingChats": 3,
+   "structureStamp": "s6"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "5ba08a5a3476d6d87d11fca5382d3f93",
+   "chats": [
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c3",
+    "c9",
+    "c8",
+    "c1",
+    "c2",
+    "c4"
+   ],
+   "removed": [
+    "c7"
+   ],
+   "rev": "1ba6061b89162f23cf76966c726dc8d3",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:10Z",
+    "hostOverlay": {
+     "layer": 3
+    },
+    "structureStamp": "s3"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:10Z",
+   "graph": {
+    "edges": {
+     "v": 0
+    }
+   },
+   "hostOverlay": {
+    "layer": 3
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c7",
+     "status": "running",
+     "title": "chat c7 9",
+     "tokens": 441
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:08Z",
+   "graph": {
+    "edges": {
+     "v": 0
+    }
+   },
+   "hostOverlay": {
+    "layer": 2
+   },
+   "pendingChats": 3,
+   "structureStamp": "s6"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "1ba6061b89162f23cf76966c726dc8d3",
+   "chats": [
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c3",
+    "c8",
+    "c10",
+    "c2",
+    "c4",
+    "c9"
+   ],
+   "removed": [
+    "c1"
+   ],
+   "rev": "a0e819a0cbc6cf8f72feb82c6c10a915",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:12Z",
+    "graph": {
+     "edges": {
+      "v": 5
+     }
+    },
+    "hostOverlay": {
+     "layer": 4
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:12Z",
+   "graph": {
+    "edges": {
+     "v": 5
+    }
+   },
+   "hostOverlay": {
+    "layer": 4
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c1",
+     "status": "waiting",
+     "title": "chat c1 8",
+     "tokens": 4067
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:10Z",
+   "graph": {
+    "edges": {
+     "v": 0
+    }
+   },
+   "hostOverlay": {
+    "layer": 3
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "a0e819a0cbc6cf8f72feb82c6c10a915",
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c11",
+    "c9",
+    "c2",
+    "c3",
+    "c8",
+    "c10"
+   ],
+   "removed": [
+    "c4"
+   ],
+   "rev": "2279ad845db9a22003f5cd382d5e4621",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:14Z",
+    "graph": {
+     "edges": {
+      "v": 2
+     }
+    },
+    "hostOverlay": {
+     "layer": 5
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:14Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c4",
+     "status": "waiting",
+     "title": "chat c4 7",
+     "tokens": 2526
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:12Z",
+   "graph": {
+    "edges": {
+     "v": 5
+    }
+   },
+   "hostOverlay": {
+    "layer": 4
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "2279ad845db9a22003f5cd382d5e4621",
+   "chats": [],
+   "delta": true,
+   "rev": "52a2d4efc122ffe0627e6229ef0bee55",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:16Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:16Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:14Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "52a2d4efc122ffe0627e6229ef0bee55",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c11",
+    "c9",
+    "c2",
+    "c8",
+    "c10"
+   ],
+   "removed": [
+    "c3"
+   ],
+   "rev": "053399a43ba262e0572511bc478ce1f8",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:18Z",
+    "pendingChats": 1
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:18Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c3",
+     "status": "waiting",
+     "title": "chat c3 0",
+     "tokens": 415
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:16Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "053399a43ba262e0572511bc478ce1f8",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c11",
+    "c9",
+    "c2",
+    "c10"
+   ],
+   "removed": [
+    "c8"
+   ],
+   "rev": "b1267c98f2fdc5d43f7cb89e75ab31c5",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:20Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:20Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c8",
+     "status": "idle",
+     "title": "chat c8 5",
+     "tokens": 367
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:18Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "b1267c98f2fdc5d43f7cb89e75ab31c5",
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c12",
+    "c9",
+    "c2",
+    "c10",
+    "c11"
+   ],
+   "rev": "a4ebbca9fc33f59c5ab6d70c2afa5f96",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:22Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:22Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:20Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "a4ebbca9fc33f59c5ab6d70c2afa5f96",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c12",
+    "c2",
+    "c10",
+    "c9",
+    "c11"
+   ],
+   "rev": "bb239b19a8449b3da5fa51cb6ae7eca3",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:24Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:24Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:22Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "bb239b19a8449b3da5fa51cb6ae7eca3",
+   "chats": [],
+   "delta": true,
+   "rev": "856e392bdc91016b49f75f63884f1188",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:26Z",
+    "graph": {
+     "edges": {
+      "v": 6
+     }
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:26Z",
+   "graph": {
+    "edges": {
+     "v": 6
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:24Z",
+   "graph": {
+    "edges": {
+     "v": 2
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "856e392bdc91016b49f75f63884f1188",
+   "chats": [],
+   "delta": true,
+   "rev": "117d1f4ada1a5c2236df5cb1568e0a3d",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:28Z",
+    "graph": {
+     "edges": {
+      "v": 9
+     }
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:28Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:26Z",
+   "graph": {
+    "edges": {
+     "v": 6
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "117d1f4ada1a5c2236df5cb1568e0a3d",
+   "chats": [],
+   "delta": true,
+   "rev": "ae84ad3a759a1ecd03820cff5ae9f423",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:30Z",
+    "hostOverlay": {
+     "layer": 13
+    },
+    "pendingChats": 3
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:30Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:28Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 5
+   },
+   "pendingChats": 1,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "ae84ad3a759a1ecd03820cff5ae9f423",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c11",
+    "c12",
+    "c9",
+    "c10",
+    "c2"
+   ],
+   "rev": "6c2a2ad311ce402ff2a0f9af946ef435",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:32Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:32Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:30Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "6c2a2ad311ce402ff2a0f9af946ef435",
+   "chats": [],
+   "delta": true,
+   "rev": "6c126509e491a1dd930375d9d4ff187a",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:34Z",
+    "structureStamp": "s9"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:34Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s9"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:32Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "6c126509e491a1dd930375d9d4ff187a",
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    }
+   ],
+   "delta": true,
+   "rev": "a8febbef4964934ab011ee2d3c9d4aba",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:36Z",
+    "structureStamp": "s2"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:36Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 2148
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:34Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s9"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "a8febbef4964934ab011ee2d3c9d4aba",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c11",
+    "c12",
+    "c10",
+    "c2"
+   ],
+   "removed": [
+    "c9"
+   ],
+   "rev": "74b6cf4ee2a1f7c1b53b7f4c24a525b7",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:38Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:38Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    },
+    {
+     "key": "c9",
+     "status": "idle",
+     "title": "chat c9 2",
+     "tokens": 3515
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:36Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "74b6cf4ee2a1f7c1b53b7f4c24a525b7",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c2",
+    "c10",
+    "c12",
+    "c11"
+   ],
+   "rev": "b84e4cfa8c79b4c325a9a071b3329da3",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:40Z",
+    "hostOverlay": {
+     "layer": 18
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:40Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 18
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:38Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 13
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "b84e4cfa8c79b4c325a9a071b3329da3",
+   "chats": [
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c2",
+    "c10",
+    "c12",
+    "c11",
+    "c13"
+   ],
+   "rev": "905a8fd27b174785662e3be455b8b6af",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:42Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:42Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 18
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 3668
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:40Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 18
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "905a8fd27b174785662e3be455b8b6af",
+   "chats": [],
+   "delta": true,
+   "rev": "30dd78e25dae9d0d5cb3cb18a5f37ea9",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:44Z"
+   },
+   "topRemoved": [
+    "hostOverlay"
+   ]
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:44Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:42Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 18
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "30dd78e25dae9d0d5cb3cb18a5f37ea9",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c2",
+    "c10",
+    "c12",
+    "c13"
+   ],
+   "removed": [
+    "c11"
+   ],
+   "rev": "42e7f4f0762645b5552c7ec03835cebc",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:46Z",
+    "hostOverlay": {
+     "layer": 21
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:46Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c11",
+     "status": "waiting",
+     "title": "chat c11 9",
+     "tokens": 4798
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:44Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "42e7f4f0762645b5552c7ec03835cebc",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c2",
+    "c12",
+    "c13"
+   ],
+   "removed": [
+    "c10"
+   ],
+   "rev": "a6f768189d9f3c4a22a45b107fe8d163",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:48Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:48Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c10",
+     "status": "idle",
+     "title": "chat c10 9",
+     "tokens": 515
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:46Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "a6f768189d9f3c4a22a45b107fe8d163",
+   "chats": [
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c14",
+    "c12",
+    "c13"
+   ],
+   "removed": [
+    "c2"
+   ],
+   "rev": "5050ea12b614b331ccdf2c707e2dc02d",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:50Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:50Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c2",
+     "status": "idle",
+     "title": "chat c2 7",
+     "tokens": 2052
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:48Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "5050ea12b614b331ccdf2c707e2dc02d",
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c14",
+    "c12",
+    "c15",
+    "c13"
+   ],
+   "rev": "6407e46776e7f7349a9825bf556cdeda",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:52Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:52Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:50Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "6407e46776e7f7349a9825bf556cdeda",
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c15",
+    "c14",
+    "c12",
+    "c13"
+   ],
+   "rev": "d91e8b4be89bcbb20e68f26a2bb8082e",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:54Z"
+   },
+   "topRemoved": [
+    "hostOverlay"
+   ]
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:54Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    },
+    {
+     "key": "c12",
+     "status": "running",
+     "title": "chat c12 2",
+     "tokens": 1680
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:52Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 21
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "d91e8b4be89bcbb20e68f26a2bb8082e",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c13",
+    "c15",
+    "c12"
+   ],
+   "removed": [
+    "c14"
+   ],
+   "rev": "8d5f1f67f5da9373d01d666e4608cbe0",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:56Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:56Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c14",
+     "status": "running",
+     "title": "chat c14 1",
+     "tokens": 198
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:54Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "8d5f1f67f5da9373d01d666e4608cbe0",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c12",
+    "c15",
+    "c13"
+   ],
+   "rev": "ed051c98948020921f3f7b61e666cea6",
+   "top": {
+    "generatedAt": "2026-12-16T10:00:58Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:58Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:56Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "ed051c98948020921f3f7b61e666cea6",
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c15",
+    "c16",
+    "c13"
+   ],
+   "removed": [
+    "c12"
+   ],
+   "rev": "18408405cc339f45a6959104a886899f",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:00Z",
+    "structureStamp": "s3"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:00Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c12",
+     "status": "waiting",
+     "title": "chat c12 2",
+     "tokens": 1332
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:00:58Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s2"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "18408405cc339f45a6959104a886899f",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c15",
+    "c13",
+    "c16"
+   ],
+   "rev": "7d4d72e1c2d55d626cf97b0a18efbd83",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:02Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:02Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:00Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "7d4d72e1c2d55d626cf97b0a18efbd83",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c16",
+    "c13",
+    "c15"
+   ],
+   "rev": "49210d7dab21f12ba92ea925dee0d0b9",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:04Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:04Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:02Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "49210d7dab21f12ba92ea925dee0d0b9",
+   "chats": [
+    {
+     "key": "c17",
+     "status": "idle",
+     "title": "chat c17 0",
+     "tokens": 1463
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c16",
+    "c13",
+    "c15",
+    "c17"
+   ],
+   "rev": "1b7f6287200e8f67f6232e3bb958ef30",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:06Z",
+    "hostOverlay": {
+     "layer": 31
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c17",
+     "status": "idle",
+     "title": "chat c17 0",
+     "tokens": 1463
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:06Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 31
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:04Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "1b7f6287200e8f67f6232e3bb958ef30",
+   "chats": [
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c16",
+    "c13",
+    "c15"
+   ],
+   "removed": [
+    "c17"
+   ],
+   "rev": "ee2cce30af9de9d5af6efac087c3f4f3",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:08Z"
+   },
+   "topRemoved": [
+    "hostOverlay"
+   ]
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:08Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "waiting",
+     "title": "chat c13 4",
+     "tokens": 4103
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    },
+    {
+     "key": "c17",
+     "status": "idle",
+     "title": "chat c17 0",
+     "tokens": 1463
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:06Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 31
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "ee2cce30af9de9d5af6efac087c3f4f3",
+   "chats": [],
+   "delta": true,
+   "rev": "9ceae966a21704e287e1cd39bce8437c",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:10Z",
+    "hostOverlay": {
+     "layer": 33
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:10Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:08Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "9ceae966a21704e287e1cd39bce8437c",
+   "chats": [],
+   "delta": true,
+   "rev": "3c80ece9104891f92213037dd622b293",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:12Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:12Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:10Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "3c80ece9104891f92213037dd622b293",
+   "chats": [
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 4851
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c18",
+    "c16",
+    "c13"
+   ],
+   "removed": [
+    "c15"
+   ],
+   "rev": "1f84f8749a759cb78e21915b5558e010",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:14Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 4851
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:14Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c16",
+     "status": "running",
+     "title": "chat c16 5",
+     "tokens": 4333
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c15",
+     "status": "idle",
+     "title": "chat c15 2",
+     "tokens": 2713
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:12Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "1f84f8749a759cb78e21915b5558e010",
+   "chats": [
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1654
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c13",
+    "c16",
+    "c18"
+   ],
+   "rev": "13814bedd7a52577df1a050617d1ea45",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:16Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1654
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:16Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 4851
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:14Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "13814bedd7a52577df1a050617d1ea45",
+   "chats": [],
+   "delta": true,
+   "rev": "7c88741387ba07b25e7693bbbf912c7f",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:18Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1654
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:18Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1654
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:16Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "7c88741387ba07b25e7693bbbf912c7f",
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c19",
+    "c13",
+    "c16",
+    "c18"
+   ],
+   "rev": "71b765beb9e8787da60926a714500ab3",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:20Z"
+   },
+   "topRemoved": [
+    "hostOverlay"
+   ]
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:20Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1654
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:18Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "hostOverlay": {
+    "layer": 33
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "71b765beb9e8787da60926a714500ab3",
+   "chats": [
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c19",
+    "c13",
+    "c20",
+    "c16",
+    "c18"
+   ],
+   "rev": "71ee013d9c67a02f2b96de7acd44975b",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:22Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:22Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:20Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "71ee013d9c67a02f2b96de7acd44975b",
+   "chats": [
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c19",
+    "c21",
+    "c13",
+    "c20",
+    "c16",
+    "c18"
+   ],
+   "rev": "88af8e5701d14a062c6cb0b1452ba7be",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:24Z",
+    "graph": {
+     "edges": {
+      "v": 7
+     }
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:24Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:22Z",
+   "graph": {
+    "edges": {
+     "v": 9
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "88af8e5701d14a062c6cb0b1452ba7be",
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    }
+   ],
+   "delta": true,
+   "rev": "44380a5c8ef187163fb79ab81fb76165",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:26Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:26Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "idle",
+     "title": "chat c19 4",
+     "tokens": 2443
+    },
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:24Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "44380a5c8ef187163fb79ab81fb76165",
+   "chats": [
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    }
+   ],
+   "delta": true,
+   "rev": "ec00f12e90d0a52c4a689be27ac84703",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:28Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:28Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 545
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:26Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "ec00f12e90d0a52c4a689be27ac84703",
+   "chats": [
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 2816
+    }
+   ],
+   "delta": true,
+   "order": [
+    "c19",
+    "c13",
+    "c20",
+    "c16",
+    "c18"
+   ],
+   "removed": [
+    "c21"
+   ],
+   "rev": "e97bb04b5effb48d8e4c6903eee41f9e",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:30Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 2816
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:30Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c21",
+     "status": "idle",
+     "title": "chat c21 5",
+     "tokens": 224
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 1965
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:28Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "e97bb04b5effb48d8e4c6903eee41f9e",
+   "chats": [
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "delta": true,
+   "rev": "fb0c39cae26fa3905e9161c163c4e724",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:32Z",
+    "structureStamp": "s4"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:32Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "idle",
+     "title": "chat c18 5",
+     "tokens": 2816
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:30Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s3"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "fb0c39cae26fa3905e9161c163c4e724",
+   "chats": [],
+   "delta": true,
+   "rev": "93a5fa3852c4e2257230af3f38d043cb",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:34Z",
+    "hostOverlay": {
+     "layer": 45
+    }
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:34Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "hostOverlay": {
+    "layer": 45
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:32Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "93a5fa3852c4e2257230af3f38d043cb",
+   "chats": [],
+   "delta": true,
+   "rev": "10d567989dbe88681b9793fef6b62e4e",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:36Z"
+   }
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:36Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "hostOverlay": {
+    "layer": 45
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:34Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "hostOverlay": {
+    "layer": 45
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  }
+ },
+ {
+  "delta_body": {
+   "base": "10d567989dbe88681b9793fef6b62e4e",
+   "chats": [],
+   "delta": true,
+   "order": [
+    "c19",
+    "c13",
+    "c20",
+    "c16"
+   ],
+   "removed": [
+    "c18"
+   ],
+   "rev": "728340e6811d774583ea5551f05ac78b",
+   "top": {
+    "generatedAt": "2026-12-16T10:01:38Z"
+   },
+   "topRemoved": [
+    "hostOverlay"
+   ]
+  },
+  "next_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:38Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  },
+  "prev_full": {
+   "chats": [
+    {
+     "key": "c19",
+     "status": "waiting",
+     "title": "chat c19 4",
+     "tokens": 4269
+    },
+    {
+     "key": "c13",
+     "status": "running",
+     "title": "chat c13 4",
+     "tokens": 2928
+    },
+    {
+     "key": "c20",
+     "status": "idle",
+     "title": "chat c20 7",
+     "tokens": 2301
+    },
+    {
+     "key": "c16",
+     "status": "idle",
+     "title": "chat c16 5",
+     "tokens": 2098
+    },
+    {
+     "key": "c18",
+     "status": "running",
+     "title": "chat c18 5",
+     "tokens": 376
+    }
+   ],
+   "complete": true,
+   "generatedAt": "2026-12-16T10:01:36Z",
+   "graph": {
+    "edges": {
+     "v": 7
+    }
+   },
+   "hostOverlay": {
+    "layer": 45
+   },
+   "pendingChats": 3,
+   "structureStamp": "s4"
+  }
+ }
+]
