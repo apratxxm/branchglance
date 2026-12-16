@@ -4,6 +4,11 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Branchglance uses much less memory over time. Its window grew to about 400 MB over a few hours; in a 40-minute test on the same data it held about 240 MB instead of 480 MB. The live update every two seconds now sends only what changed, and the page runs in a lighter JavaScript mode.
+- Background checks no longer re-read Claude Code's config or re-list session folders when nothing changed.
+
 ### Fixed
 
 - An open question no longer closes when you open Insights or Settings, or when a search hides its chat. It comes back under its row when the list shows that chat again, unless it was answered or changed in the meantime. Escape, its close button or a click elsewhere still dismiss it.
