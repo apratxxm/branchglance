@@ -13,7 +13,7 @@ Full list: [CHANGELOG](https://github.com/apratxxm/branchglance/blob/v0.3.1/CHAN
 ## Install
 
 - **Windows:** download `BranchglanceSetup.exe` and its `.sha256` file from this release, [verify the hash](https://github.com/apratxxm/branchglance/blob/v0.3.1/docs/INSTALL.md#verify-the-download), then run the installer as a normal user. Upgrading keeps your settings.
-- **macOS:** clone the repository and run `./macos/build.sh install`. Not yet tested on a real Mac. See the [macOS guide](https://github.com/apratxxm/branchglance/blob/v0.3.1/macos/README.md).
+- **macOS:** clone this release with `git clone --branch v0.3.1 https://github.com/apratxxm/branchglance.git`, then run `./macos/build.sh install` inside it. Not yet tested on a real Mac. See the [macOS guide](https://github.com/apratxxm/branchglance/blob/v0.3.1/macos/README.md).
 
 ## Known limitations
 
