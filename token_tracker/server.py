@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 import copy
 import gzip
 import hashlib
@@ -42,6 +43,8 @@ LIVE_MAX_AGE_SECONDS = 4.0
 LIVE_COLD_WAIT_SECONDS = 0.35
 LIVE_RETRY_COOLDOWN_SECONDS = 1.0
 LIVE_BUILD_BUDGET_SECONDS = 1.5
+LIVE_DELTA_RING_SECONDS = 15.0
+LIVE_DELTA_RING_MAX = 8
 _CLAUDE_COLLECTION_LOCK = threading.Lock()
 _SETTINGS_TOKEN_LOCK = threading.Lock()
 _SETTINGS_TOKEN: str | None = None
@@ -256,6 +259,64 @@ def _live_progressed(previous: object, value: dict) -> bool:
     return value.get("pendingChats", 0) < previous.get("pendingChats", 0)
 
 
+class _LiveRecord:
+    """One published live revision as raw JSON strings. Never mutated after publishing."""
+
+    __slots__ = ("rev", "top", "chats", "order", "at")
+
+    def __init__(self, rev, top, chats, order, at):
+        self.rev = rev
+        self.top = top      # {name: json text} for every top-level key except "chats"
+        self.chats = chats  # {key: json text}
+        self.order = order  # tuple of keys in response order
+        self.at = at
+
+
+def _live_delta_record(value, rev, previous):
+    """Build the record for a published sample, or None when chats cannot be keyed uniquely."""
+    if not isinstance(value, dict) or not isinstance(value.get("chats"), list):
+        return None
+    prev_chats = previous.chats if previous is not None else {}
+    prev_top = previous.top if previous is not None else {}
+    chats, order = {}, []
+    for chat in value["chats"]:
+        if not isinstance(chat, dict) or not isinstance(chat.get("key"), str) or chat["key"] in chats:
+            return None
+        key = chat["key"]
+        text = json.dumps(chat)
+        old = prev_chats.get(key)
+        chats[key] = old if old is not None and old == text else text  # share the string object when unchanged
+        order.append(key)
+    top = {}
+    for name, item in value.items():
+        if name == "chats":
+            continue
+        text = json.dumps(item)
+        old = prev_top.get(name)
+        top[name] = old if old is not None and old == text else text
+    return _LiveRecord(rev, top, chats, tuple(order), time.monotonic())
+
+
+def _live_delta_body(base, current, since: str) -> bytes:
+    """Delta from base to current, assembled from the stored JSON text (no parse)."""
+    parts = ['"delta":true', '"base":' + json.dumps(since), '"rev":' + json.dumps(current.rev)]
+    top_changed = [f"{json.dumps(name)}:{text}" for name, text in current.top.items()
+                   if name not in base.top or base.top[name] != text]
+    parts.append('"top":{' + ",".join(top_changed) + "}")
+    top_removed = [name for name in base.top if name not in current.top]
+    if top_removed:
+        parts.append('"topRemoved":' + json.dumps(top_removed))
+    changed = [current.chats[key] for key in current.order
+               if key not in base.chats or base.chats[key] != current.chats[key]]
+    parts.append('"chats":[' + ",".join(changed) + "]")
+    removed = [key for key in base.order if key not in current.chats]
+    if removed:
+        parts.append('"removed":' + json.dumps(removed))
+    if current.order != base.order:
+        parts.append('"order":' + json.dumps(list(current.order)))
+    return ("{" + ",".join(parts) + "}").encode("utf-8")
+
+
 class LiveCache:
     """Keep slow live-provider work out of HTTP request threads."""
 
@@ -268,11 +329,15 @@ class LiveCache:
         self.completed_at = 0.0
         self.building = False
         self.retry_after = 0.0
+        self._rev = None
+        self._record = None
+        self._ring = OrderedDict()  # rev -> _LiveRecord, newest last; the current rev is never pruned
 
     def _refresh(self) -> None:
         with self.condition:
             # Until a complete value exists, each round is budgeted; memoized chats make later rounds cheap.
             previous = self.value
+            previous_record = self._record
             budget = None if previous is not None and _live_complete(previous) else LIVE_BUILD_BUDGET_SECONDS
         try:
             value = live_state() if budget is None else live_state(budget_seconds=budget)
@@ -290,12 +355,23 @@ class LiveCache:
             compressed = gzip.compress(plain, compresslevel=1, mtime=0)
         except Exception:
             compressed = None
+        try:
+            record = _live_delta_record(value, hashlib.blake2b(plain, digest_size=16).hexdigest(), previous_record)
+        except Exception:
+            record = None  # the delta path is optional; the full sample is unaffected
 
         with self.condition:
             self.value = value
             self._encoded_value = value
             self._plain = plain
             self._gzip = compressed
+            self._record = record
+            self._rev = record.rev if record is not None else None
+            if record is not None:
+                # A republished rev keeps its ring slot but takes the new record's age.
+                self._ring[record.rev] = record
+                self._ring.move_to_end(record.rev)
+            self._prune_ring_locked(time.monotonic())
             self.completed_at = time.monotonic()
             self.building = False
             self.retry_after = 0.0
@@ -307,6 +383,16 @@ class LiveCache:
                     # No chat finished this round: back off; the next poll resumes after the cooldown.
                     self.retry_after = self.completed_at + LIVE_RETRY_COOLDOWN_SECONDS
             self.condition.notify_all()
+
+    def _prune_ring_locked(self, now: float) -> None:
+        for rev in list(self._ring):
+            if rev != self._rev and now - self._ring[rev].at > LIVE_DELTA_RING_SECONDS:
+                del self._ring[rev]
+        while len(self._ring) > LIVE_DELTA_RING_MAX:
+            victim = next((rev for rev in self._ring if rev != self._rev), None)
+            if victim is None:
+                break
+            del self._ring[victim]
 
     def _start_refresh_locked(self, now: float) -> None:
         if self.building or now < self.retry_after:
@@ -328,32 +414,59 @@ class LiveCache:
             return self.value, None, None
         return self.value, self._plain, self._gzip
 
+    def _ready_locked(self) -> bool:
+        """Start or await a refresh as needed; True when a value no older than LIVE_MAX_AGE_SECONDS exists."""
+        now = time.monotonic()
+        age = now - self.completed_at if self.value is not None else float("inf")
+        if self.value is not None and age <= LIVE_MAX_AGE_SECONDS:
+            if age >= LIVE_REFRESH_TTL_SECONDS:
+                self._start_refresh_locked(now)
+            return True
+
+        # A cold caller gets only a short chance to receive the first result.
+        self._start_refresh_locked(now)
+        deadline = now + LIVE_COLD_WAIT_SECONDS
+        while self.value is None and self.building:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            self.condition.wait(remaining)
+
+        now = time.monotonic()
+        age = now - self.completed_at if self.value is not None else float("inf")
+        return self.value is not None and age <= LIVE_MAX_AGE_SECONDS
+
     def get(self, *, encoded: bool = False):
         with self.condition:
-            now = time.monotonic()
-            age = now - self.completed_at if self.value is not None else float("inf")
-            if self.value is not None and age <= LIVE_MAX_AGE_SECONDS:
-                if age >= LIVE_REFRESH_TTL_SECONDS:
-                    self._start_refresh_locked(now)
-                return self._selected_locked(encoded)
+            if not self._ready_locked():
+                return None
+            return self._selected_locked(encoded)
 
-            # A cold caller gets only a short chance to receive the first result.
-            self._start_refresh_locked(now)
-            deadline = now + LIVE_COLD_WAIT_SECONDS
-            while self.value is None and self.building:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                self.condition.wait(remaining)
+    def get_revision(self, since: str | None = None):
+        """One locked read: (value, plain, gzip, rev, base_record, current_record), or None when unavailable.
 
-            now = time.monotonic()
-            age = now - self.completed_at if self.value is not None else float("inf")
-            if self.value is not None and age <= LIVE_MAX_AGE_SECONDS:
-                return self._selected_locked(encoded)
-            return None
+        rev and both records are None when the served value is not the published revision (plain is None)."""
+        with self.condition:
+            if not self._ready_locked():
+                return None
+            value = self.value
+            if self._encoded_value is not value:
+                return value, None, None, None, None, None
+            self._prune_ring_locked(time.monotonic())
+            rev = self._rev
+            base = self._ring.get(since) if since is not None and rev is not None else None
+            return value, self._plain, self._gzip, rev, base, self._record
 
 
 LIVE_CACHE = LiveCache()
+
+
+def _live_since(query: dict) -> str | None:
+    """The revision a client already holds: exactly one well-formed value, else None (full sample)."""
+    values = query.get("since")
+    if not values or len(values) != 1:
+        return None
+    return values[0] if re.fullmatch(r"[0-9a-f]{32}", values[0]) else None
 
 
 def _live_encodings(header: str) -> tuple[bool, bool]:
@@ -1482,11 +1595,22 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return True
         if parsed.path == "/api/live":
-            selected = LIVE_CACHE.get(encoded=True)
+            since = _live_since(parse_qs(parsed.query, keep_blank_values=True))
+            selected = LIVE_CACHE.get_revision(since)
             if selected is None:
                 self._send_json({"ok": False, "error": "Live telemetry unavailable"}, 503)
             else:
-                self._send_live_json(*selected)
+                value, plain, compressed, rev, base, current = selected
+                if rev is None or current is None:
+                    self._send_live_json(value, plain, compressed)
+                elif since == rev:
+                    body = ('{"delta":true,"base":' + json.dumps(since) + ',"rev":' + json.dumps(rev) + "}").encode("utf-8")
+                    self._send_live_json(None, body, gzip.compress(body, compresslevel=1, mtime=0), rev)
+                elif base is not None:
+                    body = _live_delta_body(base, current, since)
+                    self._send_live_json(None, body, gzip.compress(body, compresslevel=1, mtime=0), rev)
+                else:
+                    self._send_live_json(value, plain, compressed, rev)
             return True
         if parsed.path == "/api/today":
             self._send_json(today_usage())
@@ -1846,7 +1970,7 @@ class Handler(SimpleHTTPRequestHandler):
         return (parsed.scheme == "http" and parsed.netloc == host and not parsed.path
                 and parsed.hostname in product.LOOPBACK_HOSTS)
 
-    def _send_live_json(self, value, plain: bytes | None, compressed: bytes | None) -> None:
+    def _send_live_json(self, value, plain: bytes | None, compressed: bytes | None, rev: str | None = None) -> None:
         gzip_ok, identity_ok = _live_encodings(self.headers.get("Accept-Encoding", ""))
         if gzip_ok and compressed is not None:
             payload, encoding = compressed, "gzip"
@@ -1865,6 +1989,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Vary", "Accept-Encoding")
         if encoding:
             self.send_header("Content-Encoding", encoding)
+        if rev is not None:
+            self.send_header("X-Live-Rev", rev)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)

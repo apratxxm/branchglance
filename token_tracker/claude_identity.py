@@ -214,7 +214,7 @@ def account_path() -> Path:
 
 def read_passive_account(path: Path) -> tuple[str, str, str] | None:
     """Bounded, no-follow read; the account and bytes come from the same handle."""
-    data = _read_passive_document(path)
+    data = _read_account_document(path)
     account = data.get("oauthAccount") if isinstance(data, dict) else None
     if not isinstance(account, dict):
         return None
@@ -237,7 +237,7 @@ def read_claude_code_usage(identity: Identity | None, path: Path | None = None, 
     from . import claude_statusline
     if identity is None:
         return {}
-    data = _read_passive_document(Path(path) if path is not None else account_path())
+    data = _read_account_document(Path(path) if path is not None else account_path())
     if not isinstance(data, dict):
         return {}
     account, cached = data.get("oauthAccount"), data.get("cachedUsageUtilization")
@@ -261,6 +261,52 @@ def read_claude_code_usage(identity: Identity | None, path: Path | None = None, 
     windows = claude_statusline.parse_live_usage(cached.get("utilization"), observed_at=observed)
     return {name: {"used_percentage": window["used_percentage"], "resets_at": window["resets_at"], "receivedAt": observed}
             for name, window in windows.items() if window.get("crossCheckPassed")}
+
+
+# Claude Code's config is large (hundreds of KB) and several services read it every few
+# seconds, so its two small fields are kept per file stamp. A stamp that is too new to
+# trust is not cached: a second write in the same clock tick with the same size would
+# otherwise leave the stamp unchanged (git's "racily clean" rule).
+_ACCOUNT_DOC_CACHE: dict[str, tuple[tuple[int, ...], dict]] = {}
+_ACCOUNT_DOC_SETTLE_NS = 2_000_000_000
+_ACCOUNT_DOC_FIELDS = ("oauthAccount", "cachedUsageUtilization")
+
+
+def _account_doc_stamp(path: Path) -> tuple[int, ...] | None:
+    try:
+        info = os.lstat(path)
+        ancestors = [os.lstat(folder) for folder in path.parents]
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        return None  # links and reparse points always take the guarded read, which refuses them
+    stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    for folder in ancestors:
+        # Every folder up to the root must still be a plain directory, as the guarded read requires.
+        if not stat.S_ISDIR(folder.st_mode) or getattr(folder, "st_file_attributes", 0) & 0x400:
+            return None
+        stamp += [folder.st_dev, folder.st_ino]
+    return tuple(stamp)
+
+
+def _read_account_document(path: Path) -> dict | None:
+    """The account and usage-cache fields of Claude Code's config, reread only when its stamp changes."""
+    key = os.path.abspath(path)
+    before = _account_doc_stamp(Path(key))
+    cached = _ACCOUNT_DOC_CACHE.get(key)
+    if before is not None and cached is not None and cached[0] == before:
+        return json.loads(json.dumps(cached[1]))
+    data = _read_passive_document(path)
+    if not isinstance(data, dict):
+        _ACCOUNT_DOC_CACHE.pop(key, None)
+        return data
+    kept = {name: data[name] for name in _ACCOUNT_DOC_FIELDS if name in data}
+    after = _account_doc_stamp(Path(key))
+    if before is not None and after == before and time.time_ns() - before[3] >= _ACCOUNT_DOC_SETTLE_NS:
+        _ACCOUNT_DOC_CACHE[key] = (before, kept)
+    else:
+        _ACCOUNT_DOC_CACHE.pop(key, None)
+    return json.loads(json.dumps(kept))
 
 
 def _read_passive_document(path: Path) -> dict | None:

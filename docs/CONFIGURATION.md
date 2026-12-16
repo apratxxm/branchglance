@@ -80,6 +80,7 @@ The inventory covers product, installer, packaging and macOS host reads. Privacy
 | `SHELL` | macOS login shell used to obtain PATH; defaults to `/bin/zsh`. | No |
 | `TZ` | Ledger timezone; defaults to the system local timezone. | No |
 | `WINDIR` | Windows directory for the C# compiler; defaults to `C:\Windows`. | No |
+| `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` | Extra WebView2 browser arguments. The widget appends `--js-flags=--optimize-for-size` to save memory unless the value already sets `--js-flags`. | No |
 | `ProgramFiles` | Git Bash search root; unset means skip that root. | No |
 | `ProgramW6432` | Git Bash search root; unset means skip that root. | No |
 | `ProgramFiles(x86)` | Git Bash search root; unset means skip that root. | No |

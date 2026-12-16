@@ -5326,21 +5326,25 @@ def _structure_stamp(provider_names: Iterable[str] | None = None) -> str:
         claude = ClaudeDesktopProvider()
         roots.extend(((claude.transcript_root, 1), (claude.root / "claude-code-sessions", 2)))
     directories: list[Path] = [root for root, _ in roots]
+    listings: dict[tuple[str, bool], tuple[tuple[int, int, int], list[tuple[str, bool]]]] = {}
     for pattern_root, depth in roots:
         level = [pattern_root]
         for _ in range(depth):
-            level = [child for parent in level for child in _subdirectories(parent)]
+            level = [child for parent in level for child in _listed_children(parent, listings, follow=False)]
             directories.extend(level)
         if pattern_root == codex_sessions:
             # Codex agent rollouts are written under each day directory's
             # existing subagents folder. Include that folder's mtime so a new
             # child appears on the same two-second structural refresh as a chat.
-            directories.extend(day / "subagents" for day in level if (day / "subagents").is_dir())
+            directories.extend(day / "subagents" for day in level if _has_entry(day, "subagents", listings, directory=True))
     if "Claude" in names:
-        try:
-            directories.extend(claude.transcript_root.glob("*/*/subagents"))
-        except OSError:
-            pass
+        # Same matches as transcript_root.glob("*/*/subagents"), listing only directories whose mtime moved.
+        for project in _listed_children(claude.transcript_root, listings, follow=True):
+            for session in _listed_children(project, listings, follow=True):
+                if _has_entry(session, "subagents", listings):
+                    directories.append(session / "subagents")
+    global _STRUCTURE_LISTINGS
+    _STRUCTURE_LISTINGS = listings
     latest = 0
     for directory in directories:
         try:
@@ -5350,6 +5354,57 @@ def _structure_stamp(provider_names: Iterable[str] | None = None) -> str:
     projection = _T3_STAMP_PROJECTION.get()
     digest = hashlib.sha256(json.dumps([sorted(names), projection.digest if projection else ""], separators=(",", ":")).encode()).hexdigest()
     return f"{len(directories)}:{latest}:{digest}"
+
+
+# Directory listings behind _structure_stamp, keyed by (path, follow links) and kept while the
+# directory's identity and own mtime are unchanged (creating, deleting or renaming an entry moves it). A
+# listing whose mtime is still within the settle window is not reused, so an entry added in
+# the same clock tick as the listing cannot hide behind an unchanged stamp.
+_STRUCTURE_LISTINGS: dict[tuple[str, bool], tuple[tuple[int, int, int], list[tuple[str, bool]]]] = {}
+_STRUCTURE_SETTLE_NS = 2_000_000_000
+
+
+def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[str, bool]]:
+    """(name, is_dir) entries of path, reusing the previous listing while its mtime holds."""
+    key = (str(path), follow)
+    try:
+        info = os.stat(path)
+    except OSError:
+        return []
+    mtime = info.st_mtime_ns
+    stamp = (info.st_dev, info.st_ino, mtime)
+    previous = _STRUCTURE_LISTINGS.get(key)
+    if previous is not None and previous[0] == stamp:
+        listings[key] = previous
+        return previous[1]
+    try:
+        with os.scandir(path) as entries:
+            found, linked = [], False
+            for entry in entries:
+                try:
+                    # is_junction is new in Python 3.12.
+                    linked = linked or entry.is_symlink() or getattr(entry, "is_junction", lambda: False)()
+                    found.append((entry.name, entry.is_dir(follow_symlinks=follow)))
+                except OSError:
+                    linked = True  # unknown entry type: don't reuse this listing
+                    found.append((entry.name, False))
+    except OSError:
+        return []
+    # A link's target can change without moving this folder's mtime, so listings with links are never reused.
+    if not linked and time.time_ns() - mtime >= _STRUCTURE_SETTLE_NS:
+        listings[key] = (stamp, found)
+    return found
+
+
+def _listed_children(path: Path, listings: dict, *, follow: bool) -> list[Path]:
+    return [path / name for name, is_dir in _directory_listing(path, listings, follow) if is_dir]
+
+
+def _has_entry(path: Path, name: str, listings: dict, *, directory: bool = False) -> bool:
+    """Whether path holds name (a directory when asked), matching case the way the filesystem does."""
+    fold = os.path.normcase
+    return any(fold(entry) == fold(name) and (is_dir or not directory)
+               for entry, is_dir in _directory_listing(path, listings, True))
 
 
 def _subdirectories(path: Path) -> list[Path]:

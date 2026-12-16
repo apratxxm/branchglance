@@ -28,6 +28,10 @@ def _isolated_product_state(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
     # Codex sessions and the app-server binary live under CODEX_HOME; never scan the real ones.
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    # The widget sets WebView2's browser arguments at startup; restore them after each test.
+    # setenv first so teardown also removes a value the code under test sets.
+    monkeypatch.setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    monkeypatch.delenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
     monkeypatch.setattr(product, "legacy_webview_path", lambda environ=None: tmp_path / "no-legacy-webview")
     yield
     from token_tracker import providers
@@ -49,3 +53,11 @@ def isolate_claude_live_roster(monkeypatch, real_claude_cached_rows):
     monkeypatch.setattr(claude_provider, "live_discovery_rows", lambda: [])
     # Detailed rows also consult the cached hook roster, even without discovery.
     monkeypatch.setattr(claude_provider, "_cached_rows", lambda: [])
+
+
+@pytest.fixture(autouse=True)
+def _fresh_poll_caches(monkeypatch):
+    """Stamp-keyed poll caches are process globals; each test starts without them."""
+    from token_tracker import claude_identity, providers
+    monkeypatch.setattr(claude_identity, "_ACCOUNT_DOC_CACHE", {})
+    monkeypatch.setattr(providers, "_STRUCTURE_LISTINGS", {})
