@@ -2293,7 +2293,9 @@ def test_schema_three_clears_codex_keeps_claude_and_reingests(tmp_path, monkeypa
     assert ledger.conn.execute("SELECT COUNT(*) FROM facts WHERE provider='Codex'").fetchone()[0] == 1
     ledger.close()
     raw = store.connect(tmp_path / 'data' / store.DB_NAME)
-    # Give the file the genuine schema-2 shape: schema 4 only added facts.prompt_peak; 3 changed no tables.
+    # Give the file the genuine schema-2 shape: schema 4 added facts.prompt_peak and 5 facts.segment_id (plus
+    # new tables, created if missing); 3 changed no tables.
+    raw.execute("ALTER TABLE facts DROP COLUMN segment_id")
     raw.execute("ALTER TABLE facts DROP COLUMN prompt_peak")
     raw.execute("UPDATE meta SET value='2' WHERE key='schemaVersion'")  # the previous version's ledger
     raw.execute("INSERT INTO overrides(provider, thread_id, kind) VALUES('Codex', 'T1', 'review')")  # a user decision
@@ -2317,9 +2319,9 @@ def test_schema_three_clears_codex_keeps_claude_and_reingests(tmp_path, monkeypa
     ledger.ingest(ALL)
     assert summary(ledger)['totals']['totalTokens'] == codex_total
     columns = [row[1] for row in ledger.conn.execute("PRAGMA table_info(facts)")]
-    assert columns[-1] == 'prompt_peak'
+    assert columns[-2:] == ['prompt_peak', 'segment_id']
     facts = ledger.conn.execute("SELECT * FROM facts WHERE provider='Claude' ORDER BY 1, 2").fetchall()
-    assert [row[:-1] for row in facts] == claude_before['facts']
+    assert [row[:-2] for row in facts] == claude_before['facts']
 
 
 def _seed_schema_three_facts(conn):
@@ -2357,7 +2359,7 @@ def test_schema_four_migrates_prompt_tiers_and_preserves_other_state(tmp_path, m
     ledger.close()
     monkeypatch.setattr(store, 'MIGRATIONS', original)
     upgraded = Ledger(tmp_path / 'data', claude_root=claude, codex_root=codex, clock=clock_at(3600))
-    assert upgraded.health()['schemaVersion'] == 4
+    assert upgraded.health()['schemaVersion'] == 5
     assert upgraded.conn.execute("SELECT value FROM meta WHERE key='revision'").fetchone() == ('31',)
     assert upgraded.conn.execute("SELECT fact_key,price_tier,prompt_peak FROM facts WHERE provider='Claude' ORDER BY fact_key").fetchall() == [
         ('c-long','long-context',100001), ('c-old-long','standard',40), ('c-short','standard',40)]

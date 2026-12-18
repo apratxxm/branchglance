@@ -42,7 +42,9 @@ DEBT_BACKLOG_BYTES = 64 * 1024 * 1024
 VERIFY_RETRY_START_SECONDS = 60
 VERIFY_RETRY_MAX_SECONDS = 600
 _GAP_COUNTERS = {"truncation": "truncations", "replacement": "replacements", "oversize": "oversizeRecords", "ambiguous-reset": "ambiguousResets",
-                 "source-missing-unverified": "missingUnverified"}
+                 "source-missing-unverified": "missingUnverified", "untimed-tag": "untimedTags"}
+# Most recent Claude messages whose first text block was already considered (bounded, kept in the source state).
+_TEXT_SEEN_LIMIT = 64
 FaultHook = Callable[[str], None]
 # Thread hint for a first-seen rollout whose leading metadata record is still being written.
 _PENDING_THREAD = object()
@@ -86,10 +88,35 @@ def _fresh_state() -> dict[str, Any]:
             "thread_loaded": False, "review_title": False}
 
 
-def _tag_turn(state: dict[str, Any], thread: str, kind: str) -> None:
-    """A `kind:` user message starts a new segment. Only the kind and a turn id are kept."""
+def _tag_turn(state: dict[str, Any], thread: str, kind: str, *, segment_id: str | None = None,
+              tag_epoch: int | None = None) -> None:
+    """A `kind:` user message starts a new segment. Only the kind, a turn id and hashed identity are kept.
+
+    A segment without an id (copied history, untimed tag, or carried over from before schema 5) still
+    tags its facts with their kind, but records no segment or outcome rows.
+    """
     state["tag_count"] = int(state.get("tag_count") or 0) + 1
-    state["segment"] = {"kind": kind, "turn": f"{thread}#{state['tag_count']}"}
+    state["segment"] = {"kind": kind, "turn": f"{thread}#{state['tag_count']}", "id": segment_id,
+                        "tag_epoch": tag_epoch}
+
+
+def _first_text_block(content: Any, types: tuple[str, ...] = ("text",)) -> str | None:
+    """The first text block of a message's content (a plain string counts as one block)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get("type") in types and isinstance(block.get("text"), str):
+                return block["text"]
+    return None
+
+
+def _segment_identity(provider: str, item: Mapping[str, Any], thread: str) -> str:
+    """Stable id of a tag item. Claude copies keep the item uuid; Codex copies keep the item JSON."""
+    uuid = item.get("uuid")
+    if provider == model_mod.CLAUDE and isinstance(uuid, str) and uuid:
+        return model_mod.fact_key(provider, "segment", uuid)
+    return model_mod.fact_key(provider, "segment", thread, json.dumps(item, sort_keys=True))
 
 
 def discover(claude_root: Path, codex_root: Path, collect: Mapping[str, bool]) -> list[tuple[str, Path]]:
@@ -1220,6 +1247,8 @@ class Ingestor:
         omissions.extend((_omission_key(path, generation, offset + pos), True, None, None)
                          for pos in malformed)
         unknown_tags = state.pop("unknown_tags", [])
+        segments_out = state.pop("segments_out", [])
+        outcomes_out = state.pop("outcomes_out", [])
         if not state["evidence_done"] and (state["slug"] or eof):
             state["evidence_done"] = True
         classification = classify_mod.classify(
@@ -1230,9 +1259,11 @@ class Ingestor:
             if segment:
                 # A tagged segment outranks inferred evidence for every record after its tag.
                 tagged = classify_mod.classify(tag=segment["kind"], registry=self.registry)
-                fact.update(kind=tagged["kind"], rule=tagged["rule"], segment_turn=segment["turn"])
+                fact.update(kind=tagged["kind"], rule=tagged["rule"], segment_turn=segment["turn"],
+                            segment_id=segment.get("id"))
             else:
-                fact.update(kind=classification["kind"], rule=classification["rule"], segment_turn=None)
+                fact.update(kind=classification["kind"], rule=classification["rule"], segment_turn=None,
+                            segment_id=None)
             fact.update(slug=state["slug"], classification_version=classification["classificationVersion"])
         observed = state.pop("observed_keys", [])
         if provisional:
@@ -1246,7 +1277,8 @@ class Ingestor:
             extra = self._promotion(state, promote)
         return {"generation": generation, "offset": offset + cut, "head_key": head_key, "state": state,
                 "gaps": gaps, "facts": facts, "threads": threads, "omissions": omissions,
-                "unknown_tags": unknown_tags, "consumed": cut, "observed": observed,
+                "unknown_tags": unknown_tags, "segments": segments_out, "outcomes": outcomes_out,
+                "consumed": cut, "observed": observed,
                 "work": work + cut, "state_changed": state_changed,
                 "verification_work": verification_work,
                 "verification_advanced": verification_advanced,
@@ -1276,12 +1308,49 @@ class Ingestor:
             state["tag_count"] = int(row.get("tag_count") or 0)
 
     def _record_tag(self, state: dict[str, Any], provider: str, path: Path,
-                    item: dict[str, Any], thread: str, tag: str) -> None:
+                    item: dict[str, Any], thread: str, tag: str, *, own: bool, at: int) -> None:
+        """Start a segment for a tag. Only an own tag (`own`) records a segment row; `at` locates a gap."""
         if tag not in self.registry and tag != "other":
             event = model_mod.fact_key(provider, self._path_key(path), json.dumps(item, sort_keys=True))
             state.setdefault("unknown_tags", []).append((tag, event))
             tag = "other"
-        _tag_turn(state, thread, tag)
+        segment_id: str | None = None
+        tag_epoch: int | None = None
+        if own:
+            epoch = providers._timestamp_epoch(item.get("timestamp"))
+            if epoch is None:
+                # Like ambiguous-reset gaps, this is recorded again on each full replay of the file.
+                state.setdefault("ambiguous_gaps", []).append(("untimed-tag", at))
+            else:
+                tag_epoch = int(epoch)
+                segment_id = _segment_identity(provider, item, thread)
+                state.setdefault("segments_out", []).append({
+                    "provider": provider, "segment_id": segment_id, "thread_id": thread,
+                    "tag_kind": tag, "tag_epoch": tag_epoch})
+        _tag_turn(state, thread, tag, segment_id=segment_id, tag_epoch=tag_epoch)
+
+    def _claude_outcome(self, state: dict[str, Any], message_key: str, content: Any, epoch: float | None) -> None:
+        """Read the first text block of each Claude message once, while a tagged segment is active.
+
+        Streamed copies of one message repeat its items, and a message can span several items, so
+        only the first text block decides. The message is marked considered even outside a segment.
+        """
+        seen = state.setdefault("text_seen", [])
+        if message_key in seen:
+            return
+        text = _first_text_block(content)
+        if text is None:
+            return  # no text block yet: the message's first text block is still to come
+        seen.append(message_key)
+        del seen[:-_TEXT_SEEN_LIMIT]
+        segment = state.get("segment") or {}
+        if epoch is None or not segment.get("id"):
+            return
+        outcome = classify_mod.outcome_line(text)
+        if outcome:
+            state.setdefault("outcomes_out", []).append({
+                "provider": model_mod.CLAUDE, "message_key": message_key, "segment_id": segment["id"],
+                "at_epoch": int(epoch), **outcome})
 
     def _claude_pass(self, path: Path, items: list[tuple[int, dict[str, Any]]], state: dict[str, Any], generation: int, offset: int):
         state["thread"] = path.stem
@@ -1309,13 +1378,17 @@ class Ingestor:
             if item.get("type") == "user":
                 tag = classify_mod.kind_tag(_claude_user_text(item))
                 if tag:
-                    self._record_tag(state, model_mod.CLAUDE, path, item, state["thread"], tag)
+                    self._record_tag(state, model_mod.CLAUDE, path, item, state["thread"], tag,
+                                     own=True, at=offset + position)
             message = item.get("message") if isinstance(item.get("message"), dict) else {}
             usage = message.get("usage")
             message_id = message.get("id")
             message_key = model_mod.fact_key(model_mod.CLAUDE, "message", message_id) if isinstance(message_id, str) and message_id else None
             omission_key = _omission_key(path, generation, offset + position)
             epoch = providers._timestamp_epoch(item.get("timestamp"))
+            if item.get("type") == "assistant" and message_key:
+                # Before the usage checks below: an item without usage still carries its result text.
+                self._claude_outcome(state, message_key, message.get("content"), epoch)
             if not isinstance(usage, dict):
                 if item.get("type") == "assistant":
                     unknown += 1
@@ -1346,6 +1419,60 @@ class Ingestor:
             threads[state["thread"]] = {**base, "segment": state["segment"], "tag_count": state["tag_count"]}
         return facts, unknown, threads, omissions
 
+    def _has_response_user(self, state: dict[str, Any], path: Path) -> bool:
+        """Whether this rollout file holds any response_item user message (checked once per file size).
+
+        Known edge, unverified: if Codex ever wrote a prompt's event_msg before its response_item and a live
+        pass cut the file between them, the event copy would open a second segment for that brief.
+        """
+        if state.get("response_user"):
+            return True
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return False
+        cached = state.get("response_user_scan")
+        if isinstance(cached, list) and len(cached) == 2 and cached[0] == size:
+            return bool(cached[1])
+        found = False
+        with path.open("rb") as handle:
+            for line in handle:
+                if b'"response_item"' not in line:
+                    continue
+                try:
+                    record = json.loads(line.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                body = record.get("payload") if isinstance(record, dict) else None
+                if (isinstance(record, dict) and record.get("type") == "response_item" and isinstance(body, dict)
+                        and body.get("type") == "message" and body.get("role") == "user"):
+                    found = True
+                    break
+        state["response_user_scan"] = [size, found]
+        return found
+
+    def _codex_outcome(self, state: dict[str, Any], item: Mapping[str, Any], payload: Mapping[str, Any],
+                       thread: str) -> None:
+        """An assistant message's first output text is a result line, if this thread's own tagged segment is open."""
+        epoch = providers._timestamp_epoch(item.get("timestamp"))
+        started = state.get("started")
+        segment = state.get("segment") or {}
+        # Copied history (before this session began) and untagged or id-less segments record nothing.
+        if epoch is None or started is None or epoch < started or not segment.get("id"):
+            return
+        text = _first_text_block(payload.get("content"), ("output_text", "text"))
+        outcome = classify_mod.outcome_line(text) if text is not None else None
+        if not outcome:
+            return
+        item_id = payload.get("id")
+        if isinstance(item_id, str) and item_id:
+            message_key = model_mod.fact_key(model_mod.CODEX, "message", item_id[:128])
+        else:
+            message_key = model_mod.fact_key(model_mod.CODEX, "message", thread, json.dumps(item, sort_keys=True))
+        state.setdefault("outcomes_out", []).append({
+            "provider": model_mod.CODEX, "message_key": message_key, "segment_id": segment["id"],
+            "at_epoch": int(epoch), **outcome})
+
     def _codex_pass(self, path: Path, items: list[tuple[int, dict[str, Any]]], state: dict[str, Any], generation: int, offset: int):
         facts: list[dict[str, Any]] = []
         unknown = 0
@@ -1370,11 +1497,22 @@ class Ingestor:
             self._load_segment(state, model_mod.CODEX, state["thread"])
         for position, item in items:
             payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+            response_user = (item.get("type") == "response_item" and payload.get("type") == "message"
+                             and payload.get("role") == "user")
+            if response_user:
+                state["response_user"] = True
             user_text = _codex_user_text(item, payload)
             if user_text is not None:
                 tag = classify_mod.kind_tag(user_text)
-                if tag:
-                    self._record_tag(state, model_mod.CODEX, path, item, state["thread"] or path.stem, tag)
+                # A user prompt is written twice (response_item and event_msg); only the response item opens a
+                # segment, unless the file has no response items at all.
+                if tag and (response_user or not self._has_response_user(state, path)):
+                    tag_epoch = providers._timestamp_epoch(item.get("timestamp"))
+                    started = state.get("started")
+                    # Own history only: a copied parent brief (before this session began) makes no segment.
+                    own = started is not None and (tag_epoch is None or tag_epoch >= started)
+                    self._record_tag(state, model_mod.CODEX, path, item, state["thread"] or path.stem, tag,
+                                     own=own, at=offset + position)
                 if not state["evidence_done"] and state["slug"] is None:
                     if classify_mod.title_has_review(user_text):
                         state["review_title"] = True
@@ -1397,6 +1535,8 @@ class Ingestor:
             elif kind == "turn_context":
                 if isinstance(payload.get("model"), str):
                     state["model"] = model_mod.raw_model(payload["model"])
+            elif kind == "response_item" and payload.get("type") == "message" and payload.get("role") == "assistant":
+                self._codex_outcome(state, item, payload, state["thread"] or path.stem)
             elif kind == "event_msg" and payload.get("type") == "token_count":
                 info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
                 usage = info.get("total_token_usage")
@@ -1509,6 +1649,7 @@ class Ingestor:
                 changed = True
         if plan.get("promote"):
             changed = store.promote_epoch(conn, provider, key, generation, plan["epoch"]) or changed
+            changed = store.promote_records(conn, provider, key, generation) or changed
             for thread, row in plan.get("promote_threads", {}).items():
                 store.save_thread(conn, provider, thread, _merge_promoted_thread(conn, provider, thread, row))
             for message_key, epoch in plan["state"].pop("prov_evidence", []):
@@ -1524,6 +1665,13 @@ class Ingestor:
             store.note_source_fact(conn, provider, key, fact["fact_key"], generation, int(fact["fields"]["total"]))
         for fact_key in plan.get("observed", []):
             store.note_source_fact(conn, provider, key, fact_key, generation, None)
+        staged = bool(plan.get("provisional"))
+        for segment in plan.get("segments", []):
+            changed = store.upsert_segment(conn, segment, source_key=key, generation=generation,
+                                           provisional=staged) or changed
+        for outcome in plan.get("outcomes", []):
+            changed = store.upsert_outcome(conn, outcome, source_key=key, generation=generation,
+                                           provisional=staged) or changed
         for thread, row in plan["threads"].items():
             store.save_thread(conn, provider, thread, row)
         for identity, unresolved, message_key, epoch in plan["omissions"]:
@@ -1564,7 +1712,9 @@ class Ingestor:
                 and not state.get("ordered_tail_pending")):
             # The replay of a rewritten file is complete: confirmed usage is never lowered, so report it.
             state.pop("audit")
-            if store.audit_rewrite(conn, provider, key, generation):
+            lowered = store.audit_rewrite(conn, provider, key, generation)
+            lowered = store.audit_records(conn, provider, key, generation) or lowered
+            if lowered:
                 store.add_gap(conn, provider, "rewrite-lowered-confirmed", now, 0)
                 changed = True
         if fault:

@@ -232,11 +232,16 @@ class Ledger:
             if schema != target:
                 raise LedgerUnavailable(f"ledger schema {schema} is incompatible with supported schema {target}")
             raw = store.summary_rows(conn, _hour(start), int(end))
+            outcome_raw = store.outcome_groups(conn, _hour(start), int(end), store.load_overrides(conn))
             coverage = Ledger._coverage(conn, now, show)
             revision = int(store.meta_value(conn, "revision") or 0)
         rows = Ledger._rows(raw, show)
+        outcome_rows = Ledger._outcome_rows(outcome_raw, show)
+        outcome_total = store.empty_outcome_group()
+        for row in outcome_rows:
+            Ledger._add_outcome(outcome_total, row["outcomes"])
         totals = {"requests": 0, "inputTotal": 0, "outputTotal": 0, "totalTokens": 0, "knownCostUsd": None,
-                  "costComplete": True, "unpricedTokens": 0}
+                  "costComplete": True, "unpricedTokens": 0, "outcomes": outcome_total}
         known = 0.0
         for row in rows:
             totals["requests"] += row["requests"]
@@ -260,6 +265,7 @@ class Ledger:
             "pricingVersion": ledger_model.pricing_version(),
             "classificationVersion": ledger_classify.CLASSIFICATION_VERSION,
             "rows": rows,
+            "outcomeRows": outcome_rows,
             "totals": totals,
             "apiRatio": {
                 "value": ratio_value, "basis": "api-equivalent / plan fee", "planFeeUsd": plan_fee_usd,
@@ -331,6 +337,27 @@ class Ledger:
                 },
             })
         return rows
+
+    @staticmethod
+    def _outcome_rows(groups: Mapping[tuple[str, str], dict[str, Any]], show: Mapping[str, bool] | None) -> list[dict[str, Any]]:
+        """One row per (provider, kind) with segments in range, including segments that have no facts.
+
+        Outcomes are not attributed to a model (segments carry none), so they are not put on the model rows.
+        """
+        rows = []
+        for (provider, kind), group in sorted(groups.items()):
+            if show is not None and not show.get(provider):
+                continue
+            rows.append({"provider": provider, "kind": kind, "outcomes": group})
+        return rows
+
+    @staticmethod
+    def _add_outcome(total: dict[str, Any], group: Mapping[str, Any]) -> None:
+        for name in ("segments", "recorded", "nearMiss"):
+            total[name] += group[name]
+        for name in ("status", "verdict", "findings"):
+            for field, value in group[name].items():
+                total[name][field] += value
 
     def coverage(self) -> dict[str, Any]:
         conn = store.connect_readonly(self.db_path)

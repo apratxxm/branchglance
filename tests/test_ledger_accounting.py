@@ -142,7 +142,7 @@ def test_invalid_claude_raw_prompt_counters_do_not_establish_long_tier():
     assert ledger_model.claude_price_tier("claude-haiku-5-5", None) == "standard"
 
 
-@pytest.mark.parametrize("schema", [3, 5])
+@pytest.mark.parametrize("schema", [3, 6])
 def test_reader_rejects_uncommitted_or_newer_schema(tmp_path, schema):
     ledger, _, _ = open_ledger(tmp_path)
     ledger.conn.execute("UPDATE meta SET value=? WHERE key='schemaVersion'", (str(schema),))

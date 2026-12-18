@@ -86,6 +86,29 @@ _SCHEMA_V2 = (
         total INTEGER, prev_total INTEGER,
         PRIMARY KEY(provider, source_key, fact_key))""",
 )
+# Schema 5: job segments (one per kind tag) and their outcome lines. Provisional rows follow the facts lifecycle:
+# written with their pass's generation, promoted with it, deleted by a rollback. Confirmed rows are never deleted.
+_SCHEMA_V5 = (
+    "ALTER TABLE facts ADD COLUMN segment_id TEXT",
+    """CREATE TABLE IF NOT EXISTS segments(
+        provider TEXT NOT NULL, segment_id TEXT NOT NULL, thread_id TEXT NOT NULL, tag_kind TEXT NOT NULL,
+        tag_epoch INTEGER NOT NULL, source_key TEXT NOT NULL, generation INTEGER NOT NULL,
+        provisional INTEGER NOT NULL CHECK(provisional IN (0, 1)),
+        PRIMARY KEY(provider, segment_id))""",
+    "CREATE INDEX IF NOT EXISTS segments_source ON segments(provider, source_key)",
+    """CREATE TABLE IF NOT EXISTS outcomes(
+        provider TEXT NOT NULL, message_key TEXT NOT NULL, segment_id TEXT NOT NULL,
+        type TEXT NOT NULL CHECK(type IN ('status', 'verdict', 'near_miss')),
+        value TEXT CHECK(value IS NULL OR value IN ('done', 'partial', 'blocked', 'no_material_issues', 'changes_needed')),
+        high INTEGER, medium INTEGER, low INTEGER, at_epoch INTEGER NOT NULL,
+        source_key TEXT NOT NULL, generation INTEGER NOT NULL,
+        provisional INTEGER NOT NULL CHECK(provisional IN (0, 1)),
+        PRIMARY KEY(provider, message_key))""",
+    "CREATE INDEX IF NOT EXISTS outcomes_segment ON outcomes(provider, segment_id)",
+    "CREATE INDEX IF NOT EXISTS outcomes_source ON outcomes(provider, source_key)",
+)
+
+
 def _clear_codex_ledger(conn: sqlite3.Connection) -> None:
     """Schema 3: Codex copied-history attribution was wrong, so stored Codex data is cleared and re-ingested.
 
@@ -127,7 +150,8 @@ def _migrate_claude_prompt_tiers(conn: sqlite3.Connection) -> None:
 
 # A migration step is SQL text or a callable taking the connection (for steps that need Python).
 MIGRATIONS: dict[int, tuple[Any, ...]] = {
-    1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: (_clear_codex_ledger,), 4: (_migrate_claude_prompt_tiers,)
+    1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: (_clear_codex_ledger,), 4: (_migrate_claude_prompt_tiers,),
+    5: _SCHEMA_V5,
 }
 
 
@@ -338,11 +362,12 @@ def upsert_fact(conn: sqlite3.Connection, fact: Mapping[str, Any], *, merge: boo
                 if provider == model_mod.CLAUDE else fact["price_tier"])
         conn.execute(
             "INSERT INTO facts(provider, fact_key, thread_id, model, price_tier, hour, kind, rule, slug, "
-            "classification_version, segment_turn, prompt_peak, " + ", ".join(FACT_COLUMNS) + ") VALUES ("
-            + ", ".join("?" * (12 + len(FACT_COLUMNS))) + ")",
+            "classification_version, segment_turn, segment_id, prompt_peak, " + ", ".join(FACT_COLUMNS) + ") VALUES ("
+            + ", ".join("?" * (13 + len(FACT_COLUMNS))) + ")",
             (provider, key, fact["thread_id"], fact["model"], tier, fact["hour"],
              fact["kind"], fact["rule"], fact.get("slug"), fact["classification_version"],
-             fact.get("segment_turn"), prompt_peak, *(fact["fields"][name] for name in FACT_COLUMNS)))
+             fact.get("segment_turn"), fact.get("segment_id"), prompt_peak,
+             *(fact["fields"][name] for name in FACT_COLUMNS)))
         _add_rollup(conn, (fact["hour"], provider, fact["model"], tier, kind, rule),
                     vector(fact["fields"]), 1)
         return True
@@ -399,7 +424,8 @@ def rebuild_rollups(conn: sqlite3.Connection, overrides: Mapping[tuple[str, str]
 def purge_provider(conn: sqlite3.Connection, provider: str) -> None:
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_gap_details'").fetchone():
         conn.execute("DELETE FROM ledger_gap_details WHERE gap_id IN (SELECT id FROM gaps WHERE provider=?)", (provider,))
-    for table in ("ledger_omissions", "ledger_unknown_kinds", "ledger_message_evidence"):
+    # Tables added by later schemas may not exist yet when an older migration purges a provider.
+    for table in ("ledger_omissions", "ledger_unknown_kinds", "ledger_message_evidence", "segments", "outcomes"):
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             conn.execute(f"DELETE FROM {table} WHERE provider=?", (provider,))
     for table in ("provisional_facts", "source_facts", "facts", "hourly", "threads", "sources", "gaps", "counters", "overrides"):
@@ -423,7 +449,7 @@ def recompute_globals(conn: sqlite3.Connection) -> None:
 
 # Only normalized accounting attributes are stored; arbitrary input records are never serialized.
 _OBSERVATION_KEYS = ("provider", "fact_key", "thread_id", "model", "price_tier", "prompt_evidence", "hour",
-                     "kind", "rule", "slug", "classification_version", "segment_turn", "merge")
+                     "kind", "rule", "slug", "classification_version", "segment_turn", "segment_id", "merge")
 
 
 def stage_observation(conn: sqlite3.Connection, source_key: str, generation: int, epoch: int,
@@ -448,13 +474,104 @@ def stage_observation(conn: sqlite3.Connection, source_key: str, generation: int
 
 
 def discard_provisional(conn: sqlite3.Connection, provider: str, source_key: str) -> None:
-    """Roll back every provisional fact of a source (a rewrite was detected)."""
+    """Roll back every provisional fact and segment/outcome row of a source (a rewrite was detected)."""
     conn.execute("DELETE FROM provisional_facts WHERE provider=? AND source_key=?", (provider, source_key))
+    discard_provisional_records(conn, provider, source_key)
 
 
 def has_provisional(conn: sqlite3.Connection, provider: str, source_key: str) -> bool:
-    return conn.execute("SELECT 1 FROM provisional_facts WHERE provider=? AND source_key=? LIMIT 1",
-                        (provider, source_key)).fetchone() is not None
+    if conn.execute("SELECT 1 FROM provisional_facts WHERE provider=? AND source_key=? LIMIT 1",
+                    (provider, source_key)).fetchone() is not None:
+        return True
+    return any(conn.execute(f"SELECT 1 FROM {table} WHERE provider=? AND source_key=? AND provisional=1 LIMIT 1",
+                            (provider, source_key)).fetchone() is not None
+               for table in ("segments", "outcomes"))
+
+
+def discard_provisional_records(conn: sqlite3.Connection, provider: str, source_key: str) -> bool:
+    """Delete the provisional segment and outcome rows of a source. Confirmed rows stay. True when rows went.
+
+    A row another source also saw while provisional is owned by the first source, so it goes with that source's
+    rollback until the other source is next replayed (after a rewrite or verification). Rare.
+    """
+    removed = 0
+    for table in ("segments", "outcomes"):
+        removed += conn.execute(f"DELETE FROM {table} WHERE provider=? AND source_key=? AND provisional=1",
+                                (provider, source_key)).rowcount
+    return removed > 0
+
+
+def promote_records(conn: sqlite3.Connection, provider: str, source_key: str, generation: int) -> bool:
+    """Confirm the provisional segment and outcome rows a verified generation wrote. True when rows changed."""
+    promoted = 0
+    for table in ("segments", "outcomes"):
+        promoted += conn.execute(f"UPDATE {table} SET provisional=0 WHERE provider=? AND source_key=? "
+                                 "AND generation=? AND provisional=1",
+                                 (provider, source_key, generation)).rowcount
+    return promoted > 0
+
+
+def _upsert_record(conn: sqlite3.Connection, table: str, key_column: str, key: str, *, provider: str,
+                   source_key: str, generation: int, provisional: bool, values: Mapping[str, Any]) -> bool:
+    """Insert a segment or outcome row, or update it in place. Returns True when stored data changed.
+
+    The same record seen again from the same source only moves its generation forward, so a rewrite that
+    drops it is detectable. A confirmed observation confirms a provisional row, even from another copy of
+    the source. Nothing else overwrites an existing row, so copies collapse onto one row.
+    """
+    row = conn.execute(f"SELECT source_key, provisional FROM {table} WHERE provider=? AND {key_column}=?",
+                       (provider, key)).fetchone()
+    flag = 1 if provisional else 0
+    if row is None:
+        columns = list(values)
+        conn.execute(f"INSERT INTO {table}(provider, {key_column}, {', '.join(columns)}, source_key, generation, provisional) "
+                     f"VALUES (?, ?, {', '.join('?' * len(columns))}, ?, ?, ?)",
+                     (provider, key, *(values[c] for c in columns), source_key, generation, flag))
+        return True
+    stored_source, stored_flag = row
+    changed = False
+    if stored_source == source_key:
+        conn.execute(f"UPDATE {table} SET generation=? WHERE provider=? AND {key_column}=?",
+                     (generation, provider, key))
+    if stored_flag == 1 and flag == 0:
+        conn.execute(f"UPDATE {table} SET source_key=?, generation=?, provisional=0 WHERE provider=? AND {key_column}=?",
+                     (source_key, generation, provider, key))
+        changed = True
+    return changed
+
+
+def upsert_segment(conn: sqlite3.Connection, segment: Mapping[str, Any], *, source_key: str, generation: int,
+                   provisional: bool) -> bool:
+    return _upsert_record(conn, "segments", "segment_id", segment["segment_id"], provider=segment["provider"],
+                          source_key=source_key, generation=generation, provisional=provisional,
+                          values={"thread_id": segment["thread_id"], "tag_kind": segment["tag_kind"],
+                                  "tag_epoch": int(segment["tag_epoch"])})
+
+
+def upsert_outcome(conn: sqlite3.Connection, outcome: Mapping[str, Any], *, source_key: str, generation: int,
+                   provisional: bool) -> bool:
+    return _upsert_record(conn, "outcomes", "message_key", outcome["message_key"], provider=outcome["provider"],
+                          source_key=source_key, generation=generation, provisional=provisional,
+                          values={"segment_id": outcome["segment_id"], "type": outcome["type"],
+                                  "value": outcome["value"], "high": outcome["high"],
+                                  "medium": outcome["medium"], "low": outcome["low"],
+                                  "at_epoch": int(outcome["at_epoch"])})
+
+
+def audit_records(conn: sqlite3.Connection, provider: str, source_key: str, generation: int) -> bool:
+    """After a replay: True when a confirmed segment or outcome of this source was not seen in the new generation.
+
+    Such rows stay (confirmed records are never deleted) and are then carried to the new generation, so one
+    rewrite is reported once.
+    """
+    lowered = False
+    for table in ("segments", "outcomes"):
+        if conn.execute(f"SELECT 1 FROM {table} WHERE provider=? AND source_key=? AND provisional=0 "
+                        "AND generation<? LIMIT 1", (provider, source_key, generation)).fetchone():
+            lowered = True
+        conn.execute(f"UPDATE {table} SET generation=? WHERE provider=? AND source_key=? AND provisional=0 "
+                     "AND generation<?", (generation, provider, source_key, generation))
+    return lowered
 
 
 def provisional_exists(conn: sqlite3.Connection, providers: list[str]) -> bool:
@@ -600,3 +717,59 @@ def fact_and_rollup_totals(conn: sqlite3.Connection) -> tuple[int, int]:
     facts = conn.execute("SELECT COALESCE(SUM(total), 0) FROM facts").fetchone()[0]
     rollups = conn.execute("SELECT COALESCE(SUM(total), 0) FROM hourly").fetchone()[0]
     return int(facts), int(rollups)
+
+
+OUTCOME_STATUS_VALUES = ("done", "partial", "blocked")
+OUTCOME_VERDICT_VALUES = ("no_material_issues", "changes_needed", "blocked")
+
+
+def empty_outcome_group() -> dict[str, Any]:
+    return {"segments": 0, "recorded": 0, "nearMiss": 0,
+            "status": {value: 0 for value in OUTCOME_STATUS_VALUES},
+            "verdict": {value: 0 for value in OUTCOME_VERDICT_VALUES},
+            "findings": {"high": 0, "medium": 0, "low": 0}}
+
+
+def outcome_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int,
+                   overrides: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
+    """Outcome counts per (provider, kind) for segments whose tag epoch is in [start_hour, end_hour).
+
+    Anchored on the segment's tag epoch, so a result written after the range end still counts for a brief
+    inside it. Outcome rows join to segments in range only. Provisional rows count, as provisional facts do.
+    Kind is the segment's tag kind through the thread override. The latest status or verdict line per segment
+    (max at_epoch, ties by message key) is the segment's result; near misses count separately.
+    """
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    kind_of: dict[tuple[str, str], str] = {}
+    for provider, segment_id, thread_id, tag_kind in conn.execute(
+            "SELECT provider, segment_id, thread_id, tag_kind FROM segments WHERE tag_epoch>=? AND tag_epoch<?",
+            (start_hour, end_hour)):
+        kind, _rule = effective_class(overrides, provider, thread_id, tag_kind, "tag")
+        kind_of[(provider, segment_id)] = kind
+        groups.setdefault((provider, kind), empty_outcome_group())["segments"] += 1
+    latest: dict[tuple[str, str], tuple[int, str, str, str | None, int | None, int | None, int | None]] = {}
+    lines = conn.execute(
+        "SELECT o.provider, o.segment_id, o.type, o.value, o.high, o.medium, o.low, o.at_epoch, o.message_key "
+        "FROM outcomes o JOIN segments s ON s.provider=o.provider AND s.segment_id=o.segment_id "
+        "WHERE s.tag_epoch>=? AND s.tag_epoch<?", (start_hour, end_hour)).fetchall()
+    for provider, segment_id, kind_name, value, high, medium, low, at_epoch, message_key in lines:
+        key = (provider, segment_id)
+        if key not in kind_of:
+            continue
+        if kind_name == "near_miss":
+            groups[(provider, kind_of[key])]["nearMiss"] += 1
+            continue
+        candidate = (int(at_epoch), message_key, kind_name, value, high, medium, low)
+        if key not in latest or candidate[:2] > latest[key][:2]:
+            latest[key] = candidate
+    for key, (_at, _message, kind_name, value, high, medium, low) in latest.items():
+        group = groups[(key[0], kind_of[key])]
+        group["recorded"] += 1
+        if kind_name == "status":
+            group["status"][value] += 1
+        else:
+            group["verdict"][value] += 1
+            group["findings"]["high"] += int(high)
+            group["findings"]["medium"] += int(medium)
+            group["findings"]["low"] += int(low)
+    return groups
