@@ -120,7 +120,12 @@ def segment_id_for(provider, *parts):
     ("verdict: changes_needed findings: 2/0/1", ("verdict", "changes_needed", 2, 0, 1)),
     ("verdict: no_material_issues findings: 0/0/0\nall good", ("verdict", "no_material_issues", 0, 0, 0)),
     ("Status: Done", ("near_miss",)),                      # case differs: near miss, not a result
-    ("status: done ", ("near_miss",)),                     # trailing space
+    ("status: done \t", ("status", "done")),               # trailing whitespace is not drift
+    ("**verdict: changes_needed findings: 1/0/0**", ("near_miss",)),  # markdown emphasis
+    ("`status: done`", ("near_miss",)),                    # backticks
+    ("# status: done", ("near_miss",)),                    # heading mark
+    ("  status: done", ("near_miss",)),                    # indented
+    ("_status: partial_", ("near_miss",)),                 # underscore emphasis
     ("status: cancelled", ("near_miss",)),                 # unknown word
     ("verdict: changes_needed findings: 2/0", ("near_miss",)),
     ("verdict: ok findings: 0/0/0", ("near_miss",)),

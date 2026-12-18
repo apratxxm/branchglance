@@ -489,7 +489,11 @@ def has_provisional(conn: sqlite3.Connection, provider: str, source_key: str) ->
 
 
 def discard_provisional_records(conn: sqlite3.Connection, provider: str, source_key: str) -> bool:
-    """Delete the provisional segment and outcome rows of a source. Confirmed rows stay. True when rows went."""
+    """Delete the provisional segment and outcome rows of a source. Confirmed rows stay. True when rows went.
+
+    A row another source also saw while provisional is owned by the first source, so it goes with that source's
+    rollback until the other source is read again. Rare, and repaired by the next replay of that source.
+    """
     removed = 0
     for table in ("segments", "outcomes"):
         removed += conn.execute(f"DELETE FROM {table} WHERE provider=? AND source_key=? AND provisional=1",

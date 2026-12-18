@@ -1319,6 +1319,7 @@ class Ingestor:
         if own:
             epoch = providers._timestamp_epoch(item.get("timestamp"))
             if epoch is None:
+                # Like ambiguous-reset gaps, this is recorded again on each full replay of the file.
                 state.setdefault("ambiguous_gaps", []).append(("untimed-tag", at))
             else:
                 tag_epoch = int(epoch)
@@ -1419,7 +1420,11 @@ class Ingestor:
         return facts, unknown, threads, omissions
 
     def _has_response_user(self, state: dict[str, Any], path: Path) -> bool:
-        """Whether this rollout file holds any response_item user message (checked once per file size)."""
+        """Whether this rollout file holds any response_item user message (checked once per file size).
+
+        Known edge, unverified: if Codex ever wrote a prompt's event_msg before its response_item and a live
+        pass cut the file between them, the event copy would open a second segment for that brief.
+        """
         if state.get("response_user"):
             return True
         try:

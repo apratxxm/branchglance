@@ -114,7 +114,7 @@ def outcome_line(text: Any) -> dict[str, Any] | None:
     """
     if not isinstance(text, str) or not text:
         return None
-    line = next((raw.rstrip("\r") for raw in text.splitlines()[:200] if raw.strip()), None)
+    line = next((raw.rstrip() for raw in text.splitlines()[:200] if raw.strip()), None)
     if line is None or line.startswith(">") or line.strip().startswith("```"):
         return None
     match = _STATUS_LINE.fullmatch(line)
@@ -124,7 +124,8 @@ def outcome_line(text: Any) -> dict[str, Any] | None:
     if match:
         return {"type": "verdict", "value": match.group(1), "high": int(match.group(2)),
                 "medium": int(match.group(3)), "low": int(match.group(4))}
-    if _OUTCOME_PREFIX.match(line):
+    # Drift such as markdown emphasis, backticks, a heading mark or indentation is a near miss, never a result.
+    if _OUTCOME_PREFIX.match(line.lstrip(" \t*`#_")):
         return {"type": "near_miss", "value": None, "high": None, "medium": None, "low": None}
     return None
 
