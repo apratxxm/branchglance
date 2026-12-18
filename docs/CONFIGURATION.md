@@ -22,6 +22,8 @@ Under **Status line** in Settings › Resets, Claude and history, use **Connect*
 
 Off by default. Turn on **Track usage by work** in Settings › Resets, Claude and history to save usage locally. `TOKEN_TRACKER_LEDGER` overrides the saved setting; explicit `0` disables it. Delete a provider's saved history on the same page.
 
+When a brief to an agent starts with a `kind:` line, the ledger also records how that job ended, if the agent's answer starts with `status: done|partial|blocked` or `verdict: no_material_issues|changes_needed|blocked findings: H/M/L`. Only those words and counts are saved, never the text.
+
 ## Reset actions and greetings
 
 Off by default. A greeting runs the provider's own CLI to send a short message after a verified reset. Greetings recur while enabled, and for Claude may send a first greeting to establish a window; this keeps the 5-hour window rolling. A `continue` for selected Codex chats is one-shot.

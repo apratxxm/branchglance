@@ -4,6 +4,10 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- With usage history on, the ledger records how each tagged agent job ended: a worker's `status:` line, or a reviewer's verdict and findings counts. Only those words and counts are saved. The app doesn't show them yet.
+
 ## [0.3.1] - 2026-12-16
 
 ### Changed

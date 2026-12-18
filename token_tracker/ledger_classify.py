@@ -97,6 +97,38 @@ def kind_tag(text: Any) -> str | None:
     return None
 
 
+_STATUS_LINE = re.compile(r"status: (done|partial|blocked)")
+_VERDICT_LINE = re.compile(r"verdict: (no_material_issues|changes_needed|blocked) findings: ([0-9]{1,3})/([0-9]{1,3})/([0-9]{1,3})")
+_OUTCOME_PREFIX = re.compile(r"(?:status|verdict):", re.IGNORECASE)
+OUTCOME_TYPES = ("status", "verdict", "near_miss")
+OUTCOME_VALUES = ("done", "partial", "blocked", "no_material_issues", "changes_needed")
+
+
+def outcome_line(text: Any) -> dict[str, Any] | None:
+    """The outcome a worker or reviewer result states, or None.
+
+    Only the first non-blank line of the message's first text block counts, and not when it
+    is quoted (leading `>`) or fenced. A line that starts with `status:` or `verdict:` but is
+    not an exact result line is a near miss: it returns the type only, with no value. The text
+    is parsed in memory and never stored.
+    """
+    if not isinstance(text, str) or not text:
+        return None
+    line = next((raw.rstrip("\r") for raw in text.splitlines()[:200] if raw.strip()), None)
+    if line is None or line.startswith(">") or line.strip().startswith("```"):
+        return None
+    match = _STATUS_LINE.fullmatch(line)
+    if match:
+        return {"type": "status", "value": match.group(1), "high": None, "medium": None, "low": None}
+    match = _VERDICT_LINE.fullmatch(line)
+    if match:
+        return {"type": "verdict", "value": match.group(1), "high": int(match.group(2)),
+                "medium": int(match.group(3)), "low": int(match.group(4))}
+    if _OUTCOME_PREFIX.match(line):
+        return {"type": "near_miss", "value": None, "high": None, "medium": None, "low": None}
+    return None
+
+
 def title_has_review(text: Any) -> bool:
     """Whether a prompt says review. Only this flag is kept, never the text."""
     return isinstance(text, str) and bool(_REVIEW_TITLE.search(text.lower()))
