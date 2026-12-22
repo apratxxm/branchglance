@@ -286,7 +286,8 @@ class Ledger:
                 continue
             group = groups.setdefault((provider, model, kind), {
                 "sums": {column: 0 for column in _COUNT_COLUMNS}, "rules": set(), "known": 0.0,
-                "priced": False, "unpriced": 0, "missingCost": False})
+                "priced": False, "unpriced": 0,
+                "missingCost": ledger_model.providers.base_rate_only(provider, model)})
             sums = {column: int(record[column] or 0) for column in _COUNT_COLUMNS}
             for column in _COUNT_COLUMNS:
                 group["sums"][column] += sums[column]

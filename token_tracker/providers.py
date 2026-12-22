@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 from copy import deepcopy
 from collections import OrderedDict, defaultdict
 from contextlib import closing, contextmanager
@@ -26,6 +27,7 @@ from .claude_statusline import merge_usage
 
 CLAUDE_DISPLAY_USAGE_AGE_SECONDS = 600  # matches the widget's quota freshness (app.js resetView)
 from .provider_policy import POLICIES, policy_for, public_policies
+from .other_models import OTHER_ALIASES, OTHER_MODELS, OTHER_LOW
 
 # Full transcript collection is intentionally limited to providers listed here.
 # Claude is full-collected (hook-sourced sessions) only when its policy allows
@@ -408,19 +410,21 @@ def _walk(value: Any) -> Iterable[tuple[str, Any]]:
 
 CLAUDE_PRICING = {
     # USD per 1M tokens: (input, cache hit/refresh, 5m cache write, 1h cache write, output).
-    # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-11-02).
-    # Cache hits are 0.1x input except: Fable 5.1/Mythos 5.1 0.025x, Opus 5.5/Sonnet 5.5 0.05x.
+    # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-22).
+    # Cache hits are 0.1x input except: Fable 5.1/Mythos 5.1 0.025x, Opus 5.5/5.6 and Sonnet 5.5/5.6 0.05x.
     # 1M context is standard price on 4.6+ except Haiku 5.5 (see HAIKU_5_5_LONG_PROMPT below).
     "fable-5": (10, 1, 12.5, 20, 50),        # Claude Fable 5 (Mythos 5 shares this row)
     "fable-5.1": (10, .25, 12.5, 20, 50),    # Claude Fable 5.1 (Mythos 5.1 shares this row)
-    "fable-5.2": (8, .2, 10, 16, 40),        # Claude Fable 5.2 (platform.claude.com/docs/en/about-claude/pricing, checked 2026-11-21)
+    "fable-5.2": (8, .2, 10, 16, 40),        # Claude Fable 5.2 (Mythos 5.2 shares this row)
     "opus-5": (5, .5, 6.25, 10, 25),         # Claude Opus 5
+    "opus-5.6": (4, .2, 5, 8, 20),           # Claude Opus 5.6
     "opus-5.5": (4, .2, 5, 8, 20),           # Claude Opus 5.5
     "opus-4.8": (5, .5, 6.25, 10, 25),       # Claude Opus 4.8
     "opus-4.7": (5, .5, 6.25, 10, 25),       # Claude Opus 4.7
     "opus-4.6": (5, .5, 6.25, 10, 25),       # Claude Opus 4.6
     "opus-4.5": (5, .5, 6.25, 10, 25),       # Claude Opus 4.5
     "sonnet-5": (2, .2, 2.5, 4, 10),         # Claude Sonnet 5 ($2/$10 is the standard price since 2026-09-01)
+    "sonnet-5.6": (2, .1, 2.5, 4, 10),       # Claude Sonnet 5.6
     "sonnet-5.5": (2, .1, 2.5, 4, 10),       # Claude Sonnet 5.5
     "sonnet-4.6": (3, .3, 3.75, 6, 15),      # Claude Sonnet 4.6
     "sonnet-4.5": (3, .3, 3.75, 6, 15),      # Claude Sonnet 4.5
@@ -431,22 +435,32 @@ CLAUDE_PRICING = {
 HAIKU_5_5_LONG_PROMPT = (.5, .05, .625, 1, 2.5)
 CODEX_PRICING = {
     # USD per 1M tokens: (input, cached input, output).
-    # Source: https://developers.openai.com/api/docs/pricing (checked 2026-11-02, official OpenAI page).
+    # Source: https://developers.openai.com/api/docs/pricing (all rows checked 2026-12-22).
+    # The -pro rows list no cached price, so cached input costs the input price. OpenAI also charges for
+    # cache writes on GPT-5.6 and later; Codex logs don't say which tokens were writes, so they aren't added.
+    "gpt-6.3-astra": (8, .4, 40),
     "gpt-6-astra": (10, 1, 50),
-    "gpt-6.2-astra": (8, .4, 40),  # checked 2026-11-22 on the same page (Codex's recommended model)
-    "gpt-6.2-sol": (2, .1, 10),  # checked 2026-11-21 on the same page
+    "gpt-6.2-astra": (8, .4, 40),
+    "gpt-6.2-sol": (2, .1, 10),
     "gpt-6.1-sol": (2, .1, 10), "gpt-6.1-terra": (1, .05, 5), "gpt-6-luna": (.1, .01, .5),
     "gpt-6-sol": (2, .2, 10),
-    "gpt-5.6-sol": (4, .4, 20), "gpt-5.6-terra": (2, .2, 12), "gpt-5.6-luna": (.2, .02, 1.2),
+    "gpt-5.6-sol": (5, .5, 30), "gpt-5.6-terra": (2, .2, 12), "gpt-5.6-luna": (.2, .02, 1.2),
     "gpt-5.5": (5, .5, 30), "gpt-5.4": (2.5, .25, 15), "gpt-5.4-mini": (.75, .075, 4.5),
+    "gpt-5.5-pro": (30, 30, 180), "gpt-5.4-pro": (30, 30, 180), "gpt-5.4-nano": (.2, .02, 1.25),
     "gpt-5.3-codex": (1.75, .175, 14),
+    "gpt-5.2": (1.75, .175, 14), "gpt-5.2-pro": (21, 21, 168), "gpt-5.1": (1.25, .125, 10),
+    "gpt-4.1": (2, .5, 8), "gpt-4.1-mini": (.4, .1, 1.6),
+    "gpt-4o": (2.5, 1.25, 10), "gpt-4o-mini": (.15, .075, .6),
+    "gpt-6.2-cyber": (40, 2, 200), "gpt-6-cyber": (20, 2, 100),
+    "gpt-5.6-cyber": (12.5, 1.25, 75), "gpt-5.5-cyber-preview": (12.5, 1.25, 75),
 }
-# Standard-tier long-prompt rule (official OpenAI pricing page, checked 2026-11-02): a request whose
+# Standard-tier long-prompt rule (official OpenAI pricing page, checked 2026-12-22): a request whose
 # input exceeds 272K tokens is priced at the input/cache multiplier and output multiplier for the
 # whole request. Rows with no long-context tier listed on that page are absent here.
 CODEX_LONG_CONTEXT = {name: (272_000, 2.0, 1.5) for name in
-                      ("gpt-6-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol",
-                       "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4")}
+                      ("gpt-6.3-astra", "gpt-6-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol",
+                       "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4",
+                       "gpt-5.5-pro", "gpt-5.4-pro", "gpt-6.2-cyber", "gpt-6-cyber")}
 LONG_CONTEXT_SUFFIX = "|long-context"
 PRICE_BASIS = "Standard-tier list prices; Batch, Flex, Fast and data-residency billing are not recorded locally"
 
@@ -457,10 +471,10 @@ PRICE_MODEL_ALIASES = {
     "gpt-5.6": "gpt-5.6-sol",  # OpenAI routes the bare alias to Sol (developers.openai.com/api/docs/models/gpt-5.6-sol, checked 2026-11-02)
     "claude-fable-5": "fable-5", "claude-mythos-5": "fable-5",
     "claude-fable-5-1": "fable-5.1", "claude-mythos-5-1": "fable-5.1",
-    "claude-fable-5-2": "fable-5.2",
-    "claude-opus-5": "opus-5", "claude-opus-5-5": "opus-5.5", "claude-opus-4-8": "opus-4.8",
+    "claude-fable-5-2": "fable-5.2", "claude-mythos-5-2": "fable-5.2",
+    "claude-opus-5": "opus-5", "claude-opus-5-6": "opus-5.6", "claude-opus-5-5": "opus-5.5", "claude-opus-4-8": "opus-4.8",
     "claude-opus-4-7": "opus-4.7", "claude-opus-4-6": "opus-4.6", "claude-opus-4-5": "opus-4.5",
-    "claude-sonnet-5": "sonnet-5", "claude-sonnet-5-5": "sonnet-5.5",
+    "claude-sonnet-5": "sonnet-5", "claude-sonnet-5-6": "sonnet-5.6", "claude-sonnet-5-5": "sonnet-5.5",
     "claude-sonnet-4-6": "sonnet-4.6", "claude-sonnet-4-5": "sonnet-4.5",
     "claude-haiku-5-5": "haiku-5.5", "claude-haiku-4-5": "haiku-4.5",
 }
@@ -3078,6 +3092,9 @@ def _reduce_session_insights(result: dict[str, Any], item: Any, now_epoch: float
                        "workspace": payload.get("cwd"),
                        "contextWindow": _positive_int(payload.get("context_window")),
                        "contextWindowId": (payload.get("context_window") or {}).get("window_id") if isinstance(payload.get("context_window"), dict) else None})
+        git = payload.get("git")
+        if isinstance(git, dict) and "branch" in git:
+            result["branch"] = public_branch(git["branch"])  # as of the session's start
     if kind == "turn_context":
         result["model"] = payload.get("model") or result.get("model")
         reasoning = payload.get("reasoning") or {}
@@ -3353,6 +3370,45 @@ def _price_for(model: str | None, table: dict[str, tuple[float, ...]]) -> tuple[
     return next((rates for key, rates in table.items() if key.lower() == price_key), None)
 
 
+def _other_model_id(model: str | None) -> str | None:
+    """The canonical id in the other-vendor table, else None."""
+    canonical = _normalise_model_id(model)
+    canonical = OTHER_ALIASES.get(canonical, canonical)
+    return canonical if canonical in OTHER_MODELS else None
+
+
+def _openai_model_id(model: str | None) -> str | None:
+    """The CODEX_PRICING key for a gpt-* id, else None."""
+    canonical = _normalise_model_id(model)
+    key = PRICE_MODEL_ALIASES.get(canonical, canonical)
+    return key if key.startswith("gpt-") and key in CODEX_PRICING else None
+
+
+def _other_rates(provider: str, model: str | None) -> tuple[float, ...] | None:
+    """Rates for a model outside the provider's own table, in that table's shape."""
+    other = _other_model_id(model)
+    if other is not None:
+        rates = OTHER_MODELS[other][2]
+        if rates is None or provider == "Claude":
+            return rates
+        return (rates[0], rates[1], rates[4])
+    openai = _openai_model_id(model) if provider == "Claude" else None
+    if openai is None:
+        return None
+    base, cached, output = CODEX_PRICING[openai]
+    return (base, cached, base, base, output)  # cache writes at the input rate
+
+
+def rates_for(provider: str, model: str | None) -> tuple[float, ...] | None:
+    """A provider's own price row first, then other models.
+
+    Claude rows are (input, cache hit, 5m write, 1h write, output); Codex rows are
+    (input, cached input, output).
+    """
+    own = CLAUDE_PRICING if provider == "Claude" else CODEX_PRICING
+    return _price_for(model, own) or _other_rates(provider, model)
+
+
 def _model_unpriced(model: str | None, table: dict[str, tuple[float, ...]]) -> bool:
     """True when the id has no row in the table; the UI shows "no price" rather than a dash."""
     return _price_for(model, table) is None
@@ -3362,8 +3418,21 @@ def _model_unpriced(model: str | None, table: dict[str, tuple[float, ...]]) -> b
 PRICE_ESTIMATE_LOW = {"haiku-5.5"}
 
 
-def _price_estimate(model: str | None, usage: dict[str, int] | None = None) -> str | None:
+def base_rate_only(provider: str | None, model: str | None) -> bool:
+    """True when every cost for this model is a lower bound, whatever request sizes are known.
+
+    Other models with prompt-length tiers or a discount that ends, and gpt-* run through Claude Code,
+    are always priced at the base rate.
+    """
+    return (_other_model_id(model) in OTHER_LOW
+            or provider == "Claude" and _openai_model_id(model) in CODEX_LONG_CONTEXT)
+
+
+def _price_estimate(model: str | None, usage: dict[str, int] | None = None,
+                    provider: str | None = None) -> str | None:
     """"low" when the price row is an under-estimate for part of that model's usage, else None."""
+    if base_rate_only(provider, model):
+        return "low"
     canonical = _normalise_model_id(model)
     price_key = PRICE_MODEL_ALIASES.get(canonical, canonical)
     if price_key not in PRICE_ESTIMATE_LOW:
@@ -3389,7 +3458,8 @@ def _claude_request_size_known(usage: dict[str, Any]) -> bool:
 
 def _claude_request_pricing_fields(model: str, usage: dict[str, int], *, size_known: bool = True) -> dict[str, int]:
     """Retain additive tier totals, so day/hour aggregates preserve request pricing."""
-    if _price_estimate(model) != "low" or not size_known:
+    canonical = _normalise_model_id(model)
+    if PRICE_MODEL_ALIASES.get(canonical, canonical) not in PRICE_ESTIMATE_LOW or not size_known:
         return {}
     fields = ("input_tokens", "cached_tokens", "cache_5m_tokens", "cache_1h_tokens", "output_tokens")
     result = {"sized_total_tokens": usage["total_tokens"]}
@@ -3398,12 +3468,20 @@ def _claude_request_pricing_fields(model: str, usage: dict[str, int], *, size_kn
     return result
 
 
+def _other_window(model: str | None) -> int | None:
+    other = _other_model_id(model)
+    return OTHER_MODELS[other][1] if other else None
+
+
 def _claude_context_window(model: str | None) -> int | None:
     """Context window for Claude models. Codex reports its own window per sample, so no table is needed there.
 
     Every priced Claude family must resolve here (see tests/test_claude_widget_names.py).
     """
     # Exact provider IDs that share a priced row (e.g. mythos-5 -> fable-5) share its window.
+    other = _other_model_id(model)
+    if other is not None:
+        return OTHER_MODELS[other][1]
     canonical = _normalise_model_id(model)
     aliased = PRICE_MODEL_ALIASES.get(canonical, canonical)
     value = "".join(char for char in (aliased or "").lower() if char.isalnum())
@@ -3411,6 +3489,21 @@ def _claude_context_window(model: str | None) -> int | None:
     if any(key in value for key in ("fable5", "opus5", "opus48", "opus47", "opus46", "sonnet5", "sonnet46", "haiku5")): return 1_000_000
     if any(key in value for key in ("opus45", "sonnet45", "haiku45")): return 200_000
     return None
+
+
+_BRANCH_FORBIDDEN = frozenset("\\~^:?*[")
+
+
+def public_branch(value: Any) -> str | None:
+    """A branch name safe to show, else None. A detached or non-git "HEAD" is no branch."""
+    if not isinstance(value, str) or not 0 < len(value) <= 120 or value == "HEAD":
+        return None
+    for char in value:
+        # Cs (lone surrogates) would break UTF-8 encoding of the payload.
+        if (char in _BRANCH_FORBIDDEN or char.isspace()
+                or unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"}):
+            return None
+    return value
 
 
 def _timestamp_epoch(value: Any) -> float | None:
@@ -3430,7 +3523,7 @@ def _costs(totals: dict[str, int], model_totals: dict[str, dict[str, int]], tabl
     for model_key, usage in model_totals.items():
         model = (model_key[:-len(LONG_CONTEXT_SUFFIX)]
                  if model_key.endswith(LONG_CONTEXT_SUFFIX) else model_key)
-        rates = _price_for(model, table)
+        rates = _price_for(model, table) or _other_rates("Claude" if claude else "Codex", model)
         amount = int(usage.get("total_tokens") or 0)
         if not rates:
             unpriced[model] += amount
@@ -3446,7 +3539,8 @@ def _costs(totals: dict[str, int], model_totals: dict[str, dict[str, int]], tabl
             write_5m = int(usage.get("cache_5m_tokens") or 0); write_1h = int(usage.get("cache_1h_tokens") or 0)
             cost += (input_tokens * rates[0] + cached * rates[1] + write_5m * rates[2] + write_1h * rates[3] + output * rates[4]) / 1_000_000
             savings += (cached * (rates[0] - rates[1]) - write_5m * (rates[2] - rates[0]) - write_1h * (rates[3] - rates[0])) / 1_000_000
-            if _price_estimate(model) == "low":
+            price_key = _normalise_model_id(model)
+            if PRICE_MODEL_ALIASES.get(price_key, price_key) in PRICE_ESTIMATE_LOW:
                 long = [int(usage.get("long_prompt_" + key) or 0) for key in
                         ("input_tokens", "cached_tokens", "cache_5m_tokens", "cache_1h_tokens", "output_tokens")]
                 diff = [high - base for high, base in zip(HAIKU_5_5_LONG_PROMPT, rates)]
@@ -4448,6 +4542,8 @@ class CodexProvider:
         last_usage = token_event.get("last_token_usage") or {}
         context_valid = _current_context_sample_valid(token_event, status, run_stats)
         context_window = _positive_int(token_event.get("model_context_window")) if context_valid else None
+        if context_valid and context_window is None:
+            context_window = _other_window(token_event.get("model"))
         last_tokens = _nonnegative_int(last_usage.get("total_tokens") if isinstance(last_usage, dict) else None) if context_valid else None
         context_model = token_event.get("model") if context_valid else None
         if context_valid and model and model != "Codex" and model != context_model:
@@ -4527,6 +4623,7 @@ class CodexProvider:
             "lastTool": insights.get("lastTool"),
             "workspace": workspace,
             **({"workspaceKind": workspace_kind} if workspace_kind else {}),
+            **({"branch": insights["branch"]} if "branch" in insights else {}),
             "latestRequest": insights.get("latestRequest"),
             "latestRequestAt": insights.get("latestRequestAt"),
             "latestMessageAt": insights.get("latestMessageAt"),
@@ -4981,6 +5078,9 @@ class CodexProvider:
                         ):
                             if chat.get(field) is None and prior.get(field) is not None:
                                 chat[field] = prior[field]
+                        # A null branch was read (cleared); only an unread one is carried.
+                        if "branch" not in chat and "branch" in prior:
+                            chat["branch"] = prior["branch"]
                         chat.update(status="unavailable", previousStatus=previous_status,
                                     telemetryUnavailable=True, statusSource="unavailable", lastValidAt=prior.get("lastValidAt"))
                 rows_by_id[identity] = chat
@@ -5464,6 +5564,8 @@ def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: s
                     "executionObservedAt", "executionSince", "executionCompactionStartedAt",
                     "executionTerminalAt", "executionActivity",
                 )}
+                # Absent means unread or not this provider's field, so never written as null.
+                entry.update({field: chat[field] for field in ("branch", "cacheTtlSeconds") if field in chat})
                 if chat.get("parentId") and chat.get("linkSource") != "process":
                     entry["linkSource"] = "native"
                 elif prior.get("linkSource") == "process":
@@ -5486,6 +5588,8 @@ def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: s
                         if (field in {"parentLinkMethod", "linkSource", "parentIncarnation", "childRunIdentity"}
                                 and prior.get("linkSource") != "process"):
                             continue
+                        if field == "branch" and field in entry:
+                            continue  # read this time; null clears
                         current = entry.get(field)
                         empty_request = field == "lastRequest" and isinstance(current, dict) and not any(
                             value is not None for value in current.values()
@@ -5558,6 +5662,9 @@ def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: s
                         )
                         if (current is None or empty_request) and entry.get(field) is not None:
                             chat[field] = entry[field]
+                    for field in ("branch", "cacheTtlSeconds"):
+                        if field not in chat and field in entry:
+                            chat[field] = entry[field]
                 index[key] = entry
                 chat["lastValidAt"] = entry["lastValidAt"]
         if provider.get("name") == "Codex" and provider_stale:
@@ -5592,6 +5699,7 @@ def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: s
                     "executionCompactionStartedAt": None, "executionTerminalAt": None,
                     "executionActivity": None,
                     "lastValidAt": prior.get("lastValidAt"),
+                    **{field: prior[field] for field in ("branch", "cacheTtlSeconds") if field in prior},
                 })
             provider["chats"] = [
                 chat for chat in provider.get("chats") or []
@@ -5669,6 +5777,7 @@ def _deferred_live_row(key: str, indexed: dict[str, Any], modified: float) -> di
         "workspace": indexed.get("identityWorkspace") or indexed.get("workspace"),
         "source": indexed.get("identitySource") or indexed.get("source"),
         "agentName": indexed.get("identityAgentName") or indexed.get("agentName"),
+        **{field: indexed[field] for field in ("branch", "cacheTtlSeconds") if field in indexed},
     }
 
 
@@ -5723,7 +5832,7 @@ def live_state(budget_seconds: float | None = None) -> dict[str, Any]:
                     # Refresh identity and lineage without replacing observations
                     # retained from a detailed read of this same transcript.
                     for field in ("id", "path", "parentId", "title", "workspace",
-                                  "agentName", "recordSource", "resumable"):
+                                  "agentName", "recordSource", "resumable", "branch", "cacheTtlSeconds"):
                         prior[field] = record.get(field)
                     prior["parentProvider"] = None
         for record in persisted:
@@ -5948,6 +6057,8 @@ def live_state(budget_seconds: float | None = None) -> dict[str, Any]:
                 "agentName": insights.get("agentName") or indexed.get("agentName") or indexed.get("identityAgentName"),
                 "agentRole": indexed.get("agentRole"),
                 "workspace": insights.get("workspace") or indexed.get("workspace") or indexed.get("identityWorkspace"),
+                **({"branch": insights["branch"]} if "branch" in insights
+                   else {"branch": indexed["branch"]} if "branch" in indexed else {}),
                 "source": insights.get("source") or indexed.get("source") or indexed.get("identitySource"),
             })
             if insights.get("parentId") or indexed.get("identityParentId"):
@@ -5965,6 +6076,8 @@ def live_state(budget_seconds: float | None = None) -> dict[str, Any]:
                 row["model"] = model
             context_valid = _current_context_sample_valid(event, effective_status, run_stats)
             window = _positive_int(event.get("model_context_window")) if context_valid else None
+            if context_valid and window is None:
+                window = _other_window(event.get("model"))
             context_tokens = _nonnegative_int(last.get("total_tokens")) if context_valid else None
             context_model = event.get("model") if context_valid else None
             if context_valid and model and model != "Codex" and model != context_model:
@@ -6032,6 +6145,7 @@ def live_state(budget_seconds: float | None = None) -> dict[str, Any]:
                            latestMessageTargetId=None, latestUpdate=None, latestUpdateAt=None,
                            trackerUpdate=None, trackerUpdateAt=None)
                 row.pop("model", None)
+                row.pop("branch", None)
                 previous_status = indexed.get("status") if indexed.get("status") != "unavailable" else indexed.get("previousStatus")
                 if previous_status:
                     row["previousStatus"] = previous_status
@@ -6206,7 +6320,7 @@ def trim_chats(snapshot: dict[str, Any], limit: int = 15, pinned: Iterable[str] 
                 "error": "failed", "inactive": "idle"}.get(value, value)
     def matches(chat):
         overlay_title = overlay_titles.get(f"{row_providers.get(id(chat))}:{chat.get('id')}")
-        text = " ".join([str(overlay_title or ""), *(str(chat.get(k) or "") for k in ("title", "model", "agentName", "reasoningEffort", "workspace", "latestRequest"))]).casefold()
+        text = " ".join([str(overlay_title or ""), *(str(chat.get(k) or "") for k in ("title", "model", "agentName", "reasoningEffort", "workspace", "branch", "latestRequest"))]).casefold()
         state = status(chat)
         return (not query or query in text) and (
             status_filter == "all" or status_filter == "running" and state == "running"

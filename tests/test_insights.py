@@ -101,7 +101,7 @@ def test_insights_period_totals_cost_models_sessions_cache_and_limits(tmp_path):
     assert codex["totals"]["tokens"] == 130
     assert codex["totals"]["cacheHitRate"] == 20.0
     assert codex["totals"]["sessions"] == 1 and codex["totals"]["subagentsActive"] == 1
-    assert codex["totals"]["apiEquivalentCost"] == 0.0005
+    assert codex["totals"]["apiEquivalentCost"] == 0.0007
 
 
 def test_insights_24h_uses_hour_series_and_all_is_bounded_to_31_days(tmp_path):
@@ -167,6 +167,19 @@ def test_mixed_priced_and_unpriced_claude_models_sum_priced_and_flag_partial(tmp
     assert next(row for row in claude["models"] if row["name"] == "claude-opus-5")["apiEquivalentCost"] is not None
 
 
+def test_base_rate_only_model_cost_is_a_lower_bound_but_not_unpriced(tmp_path):
+    snapshot, now = _fixture()
+    today = now.date().isoformat()
+    snapshot["providers"][0]["_insightsData"]["dailyModels"][today]["gemini-3.6-flash"] = _unpriced_row()
+    claude = insights.build_insights(snapshot, "30d", now=now, peak_store=_quiet_store(tmp_path))["providers"][0]
+    assert claude["totals"]["costPartial"] is True and "unpricedModels" not in claude["totals"]
+    assert next(row for row in claude["series"] if row["date"] == today)["costPartial"] is True
+    rows = {row["name"]: row for row in claude["models"]}
+    assert rows["gemini-3.6-flash"]["lowerBound"] is True and rows["gemini-3.6-flash"]["unpriced"] is False
+    assert rows["gemini-3.6-flash"]["apiEquivalentCost"] is not None
+    assert "lowerBound" not in rows["claude-opus-5"]
+
+
 def test_unpublished_claude_model_remains_unpriced_without_a_price_row(tmp_path):
     # Was test_fable_5_2_remains_unpriced_without_a_published_price_row; Fable 5.2's price was
     # published (checked 2026-11-21), so the unpriced path is pinned with a still-unlisted id.
@@ -192,7 +205,7 @@ def test_mixed_priced_and_unpriced_codex_models_in_range(tmp_path):
     codex = snapshot["providers"][1]
     codex["_insightsData"]["dailyModels"][now.date().isoformat()]["gpt-6.1-terra-preview"] = _unpriced_row(10)
     provider = insights.build_insights(snapshot, "7d", now=now, peak_store=_quiet_store(tmp_path))["providers"][1]
-    assert provider["totals"]["apiEquivalentCost"] == 0.0005
+    assert provider["totals"]["apiEquivalentCost"] == 0.0007
     assert provider["totals"]["costPartial"] is True
     assert provider["totals"]["unpricedModels"] == ["gpt-6.1-terra-preview"]
     models = {row["name"]: row["apiEquivalentCost"] for row in provider["models"]}

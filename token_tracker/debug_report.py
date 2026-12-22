@@ -58,7 +58,7 @@ MODULES = ("agent_links", "bg_codex", "claude_cache", "claude_collection", "clau
            "claude_hook_install", "claude_identity", "claude_provider", "claude_statusline", "claude_usage_api",
            "codex_client", "debug_report", "features", "insights", "ledger", "ledger_classify",
            "ledger_ingest", "ledger_model", "ledger_service", "ledger_store", "limit_reset", "macos_process",
-           "macos_server", "product", "provider_policy", "providers", "reset_actions", "reset_delivery", "server",
+           "macos_server", "other_models", "product", "provider_policy", "providers", "reset_actions", "reset_delivery", "server",
            "statusline_connect", "widget")
 COMPONENTS = frozenset(f"token_tracker.{name}" for name in MODULES)
 _LEVELS = frozenset({"WARNING", "ERROR", "CRITICAL"})
@@ -226,16 +226,19 @@ def _public_model(target: str) -> str:
     if target in providers.CLAUDE_PRICING:
         family, _, version = target.partition("-")
         return f"Claude {family.capitalize()} {version}"
-    match = re.fullmatch(r"gpt-([0-9.]+)(?:-(.+))?", target)
+    match = re.fullmatch(r"gpt-([0-9.]+o?)(?:-(.+))?", target)
     if not match:
         return "custom/unknown"
-    suffix = f" {match.group(2).capitalize()}" if match.group(2) else ""
+    suffix = f" {match.group(2).replace("-", " ").title()}" if match.group(2) else ""
     return f"GPT-{match.group(1)}{suffix}"
 
 
 def _model(value) -> str:
     if not isinstance(value, str) or not 0 < len(value) <= 100:
         return "custom/unknown"
+    other = providers._other_model_id(value)
+    if other:
+        return providers.OTHER_MODELS[other][0]
     canonical = providers._normalise_model_id(value)
     target = providers.PRICE_MODEL_ALIASES.get(canonical, canonical)
     if target in providers.CLAUDE_PRICING or target in providers.CODEX_PRICING:
@@ -516,7 +519,8 @@ def _wire_enum(value, allowed) -> str:
 
 
 def _public_models() -> frozenset:
-    return frozenset({"custom/unknown", *(_public_model(t) for t in providers.CLAUDE_PRICING),
+    return frozenset({"custom/unknown", *(row[0] for row in providers.OTHER_MODELS.values()),
+                      *(_public_model(t) for t in providers.CLAUDE_PRICING),
                       *(_public_model(t) for t in providers.CODEX_PRICING)})
 
 

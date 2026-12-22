@@ -4,6 +4,26 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
+### Added
+
+- Prices and names for Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, and current models from Alibaba, DeepSeek, Google, Meta, MiniMax, Mistral, Moonshot AI, StepFun, xAI, Xiaomi and Z.ai when they run through Claude Code. A model whose vendor lists no price gets its name but no cost. Usage already saved as an unknown model stays unknown.
+- Cost warnings on Claude rows: a Haiku 5.5 chat nearing or past the 100K-token price jump, and a main chat past 200K tokens.
+- A finished Claude chat of 100K tokens or more comes back into the list for the last ten minutes before its one-hour cache expires, with a countdown.
+
+### Changed
+
+- Rows show the git branch instead of the drive and folder. The folder is still in the tooltip, and shows when there is no branch.
+- Search also matches branch names and model names as shown.
+
+### Fixed
+
+- GPT-5.6 Sol was priced too low. It now uses OpenAI's current list price.
+- A folder name longer than 48 characters left the row's folder blank. It is now shortened.
+- Temporary T3 Code folders show as `scratch` instead of a cut-off date.
+- A compacting chat no longer shows a cache percentage without its token count.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
@@ -191,7 +211,8 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/apratxxm/branchglance/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apratxxm/branchglance/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/apratxxm/branchglance/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/apratxxm/branchglance/compare/v0.2.1...v0.3.0

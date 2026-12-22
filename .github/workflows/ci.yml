@@ -56,11 +56,13 @@ jobs:
 
       # Both files are fully pinned, so audit the pins directly instead of resolving
       # Windows-only wheels on Linux.
+      # CVE-2026-137940 (Pillow ImageMath crash) has no fixed release yet, and Branchglance never uses
+      # ImageMath. Remove both ignores once a Pillow release after 13.0.0 ships the fix.
       - name: Audit developer requirements
-        run: pip-audit --no-deps --disable-pip -r requirements-token-tracker.txt
+        run: pip-audit --no-deps --disable-pip --ignore-vuln CVE-2026-137940 -r requirements-token-tracker.txt
 
       - name: Audit Windows release pins
-        run: pip-audit --no-deps --disable-pip -r packaging/requirements-release.txt
+        run: pip-audit --no-deps --disable-pip --ignore-vuln CVE-2026-137940 -r packaging/requirements-release.txt
 
   ui-rig:
     runs-on: windows-latest

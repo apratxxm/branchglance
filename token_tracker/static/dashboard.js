@@ -62,7 +62,7 @@
     const chartKey=costHero&&seriesByKey.apiEquivalentCost.some(row=>allProviders.some(p=>finite(row[p.name])!=null))?"apiEquivalentCost":"tokens";
     const heroKey=costHero?"apiEquivalentCost":totals.tokens!=null?"tokens":totals.apiEquivalentCost!=null?"apiEquivalentCost":null;
     const modelMap=new Map();
-    if(!windowed)for(const p of allProviders)for(const row of p.models||[]){const raw=String(row?.name||"");if(!raw)continue;const label=modelName(raw)||raw,longContext=/\s*·\s*long context$/i.test(label),name=label.replace(/\s*·\s*long context$/i,""),item=modelMap.get(name)||{name,raw,tokens:null,apiEquivalentCost:null,longContext:false,partial:false};item.longContext=item.longContext||longContext;item.partial=item.partial||(row.unpriced===true&&finite(row.apiEquivalentCost)!=null)||(finite(row.tokens)>0&&finite(row.apiEquivalentCost)==null);for(const k of ["tokens","apiEquivalentCost"]){const value=finite(row[k]);if(value!=null)item[k]=(item[k]??0)+value;}modelMap.set(name,item);}
+    if(!windowed)for(const p of allProviders)for(const row of p.models||[]){const raw=String(row?.name||"");if(!raw)continue;const label=modelName(raw)||raw,longContext=/\s*·\s*long context$/i.test(label),name=label.replace(/\s*·\s*long context$/i,""),item=modelMap.get(name)||{name,raw,tokens:null,apiEquivalentCost:null,longContext:false,partial:false};item.longContext=item.longContext||longContext;item.partial=item.partial||((row.unpriced===true||row.lowerBound===true)&&finite(row.apiEquivalentCost)!=null)||(finite(row.tokens)>0&&finite(row.apiEquivalentCost)==null);for(const k of ["tokens","apiEquivalentCost"]){const value=finite(row[k]);if(value!=null)item[k]=(item[k]??0)+value;}modelMap.set(name,item);}
     const sortKey=heroKey||"tokens";
     const models=[...modelMap.values()].filter(row=>row.tokens!=null||row.apiEquivalentCost!=null).sort((a,b)=>(b[sortKey]||0)-(a[sortKey]||0));
     const costPartial=allProviders.some(p=>p.totals?.costPartial===true||finite(p.totals?.apiEquivalentCost)==null);
@@ -171,7 +171,7 @@
     const priced=rows.filter(row=>planPrice(row.name)!=null);
     if(!priced.length)return `<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="${esc(rows[0].name)}" aria-label="Set ${esc(rows[0].name)} monthly plan price">Set</button>`;
     const cost=priced.reduce((sum,row)=>sum+row.cost,0),price=priced.reduce((sum,row)=>sum+planPrice(row.name),0),lower=priced.some(row=>row.unpriced);
-    return `<span title="${esc(`${joinNames(priced.map(row=>row.name))}: the last 30 days at API prices ÷ ${money(price)} a month${lower?"; some usage has no published price, so the real figure is higher":""}`)}">${lower?"≥":""}${esc(planMultiple(cost/price,lower))}×</span>`;
+    return `<span title="${esc(`${joinNames(priced.map(row=>row.name))}: the last 30 days at API prices ÷ ${money(price)} a month${lower?"; some usage has no exact price, so the real figure can be higher":""}`)}">${lower?"≥":""}${esc(planMultiple(cost/price,lower))}×</span>`;
   }
   function emptyHTML(){return `<section class="dash-empty-state"><p>No recorded usage in this range</p></section>`;}
   // Clock-format time of day for a payload stamp ("2:41 PM" or "14:41"); empty when the stamp is missing.
@@ -217,7 +217,7 @@
     // The unit line names any shown provider that has no published price, so the total is read as a partial figure.
     const unpricedShown=data.providers.filter(p=>finite(p.scoped.apiEquivalentCost)==null).map(p=>p.name);
     // The unit line names a shown provider with no published price, and says when some priced models are partial.
-    const unitLine=["estimated",...(unpricedShown.length?[`excl. ${joinNames(unpricedShown)}`]:[]),...(data.partialModels?["partly unpriced"]:[])].join(", ");
+    const unitLine=["estimated",...(unpricedShown.length?[`excl. ${joinNames(unpricedShown)}`]:[]),...(data.partialModels?[data.unpricedModels.length?"partly unpriced":"lower bound"]:[])].join(", ");
     const figure=cost?`<strong class="dash-hero-number">${esc(headlineMoney(value))}</strong><span class="dash-hero-unit">${esc(unitLine)}</span>`:`${tokenHero(value)}<span class="dash-hero-unit" aria-hidden="true">tokens</span>`;
     const missing=v=>finite(v)==null,plan=planStat();
     const stats=[[data.totals.sessions,v=>number(v),"sessions"],[data.totals.subagentsActive,v=>number(v),"subagents"],[data.totals.activeHours,v=>`${number(v)}h`,"active"],[data.totals.cacheHitRate,v=>`${Math.round(v)}%`,"from cache"]].filter(([v])=>!missing(v)).map(([v,format,label])=>`<div><dt>${label}</dt><dd>${esc(format(v))}</dd></div>`);
@@ -278,7 +278,7 @@
     });
   }
   const shareText=(value,total)=>{const share=100*value/total;return share>0&&share<1?"<1%":`${Math.round(share)}%`;};
-  const costText=row=>finite(row.cost)==null?'<span class="dash-none" role="img" aria-label="No published price">—</span>':row.partial?`<span title="Some usage has no published price"><span aria-hidden="true">≥</span><span class="sr-only">At least </span>${esc(lowerMoney(row.cost))}</span>`:esc(compactMoney(row.cost));
+  const costText=row=>finite(row.cost)==null?'<span class="dash-none" role="img" aria-label="No published price">—</span>':row.partial?`<span title="Some usage has no exact price, so the real figure can be higher"><span aria-hidden="true">≥</span><span class="sr-only">At least </span>${esc(lowerMoney(row.cost))}</span>`:esc(compactMoney(row.cost));
   // A ring, its list, and the selected slice's own split. Pointing at a slice or a row selects it.
   function ringHTML(id,slices){
     const total=slices.reduce((sum,row)=>sum+row.value,0),most=Math.max(...slices.map(row=>row.value));
