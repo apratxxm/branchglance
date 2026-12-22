@@ -263,6 +263,19 @@ def test_workspace_label_is_drive_and_leaf():
     assert claude_hook.workspace_label("/home/dev/proj") == "proj"
 
 
+def test_workspace_label_long_and_scratch_folders():
+    # A long name is shortened, never dropped to a bare drive (which shows as a blank cell).
+    assert claude_hook.workspace_label("D:\\work\\" + "a" * 60) == "D:/" + "a" * 48
+    assert claude_hook.workspace_label("D:\\work\\" + "a" * 47 + " tail") == "D:/" + "a" * 47
+    # Cutting must not hide a rejected character further along.
+    assert claude_hook.workspace_label("D:\\work\\" + "a" * 50 + "$(x)") == "D:"
+    # T3 scratch folders carry the chat's first words, so only the kind is reported.
+    assert claude_hook.workspace_label("C:\\Users\\dev\\.t3\\scratch\\2026-01-02-some-private-first-words-1a2b") == "C:/scratch"
+    assert claude_hook.workspace_label("/home/dev/.t3/scratch/2026-01-02-hello") == "scratch"
+    # A project opened inside a scratch folder keeps its own name.
+    assert claude_hook.workspace_label("C:\\Users\\dev\\.t3\\scratch\\x\\my-app") == "C:/my-app"
+
+
 # --------------------------------------------------------------- reducer
 
 def test_running_until_stop_then_new_prompt(tmp_path):

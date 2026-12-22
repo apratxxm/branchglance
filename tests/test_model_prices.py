@@ -2,13 +2,16 @@ import pytest
 
 from token_tracker import providers
 
-# Models the user runs or can select (official pricing pages checked 2026-11-02).
+# Models the user runs or can select (official pricing pages checked 2026-12-22).
 KNOWN_CLAUDE = [
-    "claude-fable-5-1", "claude-fable-5", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8",
-    "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5", "claude-sonnet-5-5", "claude-sonnet-5",
+    "claude-fable-5-2", "claude-mythos-5-2",
+    "claude-fable-5-1", "claude-fable-5", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8",
+    "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5",
     "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-5-5", "claude-haiku-4-5",
 ]
 KNOWN_CODEX = [
+    "gpt-6.3-astra", "gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.4-nano", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1",
+    "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini",
     "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra",
     "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini",
     "gpt-5.3-codex",
@@ -42,7 +45,7 @@ def test_codex_id_variants_resolve_to_the_same_row(model):
 
 
 @pytest.mark.parametrize("unknown", ["claude-opus-6", "claude-haiku-3-5", "claude-sonnet-5-5-preview",
-                                     "gpt-6.1-terra-preview", "gpt-5.5-pro", "gpt-6.1-sol-unlisted"])
+                                     "gpt-6.1-terra-preview", "gpt-5.5-ultra", "gpt-6.1-sol-unlisted"])
 def test_unknown_or_unlisted_models_are_flagged_unpriced(unknown):
     table = providers.CLAUDE_PRICING if unknown.startswith("claude") else providers.CODEX_PRICING
     assert providers._model_unpriced(unknown, table)
@@ -64,6 +67,10 @@ def test_price_rows_have_the_expected_shape():
 def test_verified_claude_rows_match_the_official_table():
     # Sonnet 5.5 cache hits are 0.05x input ($0.10/MTok), not 0.1x.
     assert providers._price_for("claude-sonnet-5-5", providers.CLAUDE_PRICING) == (2, .1, 2.5, 4, 10)
+    # Opus 5.6 / Sonnet 5.6 (checked 2026-12-22): cache hits are 0.05x input, like 5.5.
+    assert providers._price_for("claude-opus-5-6", providers.CLAUDE_PRICING) == (4, .2, 5, 8, 20)
+    assert providers._price_for("claude-sonnet-5-6", providers.CLAUDE_PRICING) == (2, .1, 2.5, 4, 10)
+    assert providers._price_for("claude-opus-5-6[1m]", providers.CLAUDE_PRICING) == (4, .2, 5, 8, 20)
     # Haiku 5.5 base row covers prompts up to 100K tokens.
     assert providers._price_for("claude-haiku-5-5", providers.CLAUDE_PRICING) == (.1, .01, .125, .2, .5)
     assert providers.HAIKU_5_5_LONG_PROMPT == (.5, .05, .625, 1, 2.5)
@@ -78,6 +85,10 @@ def test_haiku_unsized_aggregate_remains_low_estimate():
 def test_verified_codex_rows_match_the_official_table():
     assert providers._price_for("gpt-6.1-terra", providers.CODEX_PRICING) == (1, .05, 5)
     assert providers._price_for("gpt-5.4", providers.CODEX_PRICING) == (2.5, .25, 15)
+    # Checked 2026-12-22 on developers.openai.com/api/docs/pricing and each model's own page.
+    assert providers._price_for("gpt-5.6-sol", providers.CODEX_PRICING) == (5, .5, 30)
+    assert providers._price_for("gpt-6.3-astra", providers.CODEX_PRICING) == (8, .4, 40)
+    assert providers.CODEX_LONG_CONTEXT["gpt-6.3-astra"] == (272_000, 2.0, 1.5)
     assert providers.CODEX_LONG_CONTEXT["gpt-5.6-terra"] == (272_000, 2.0, 1.5)
     assert "gpt-5.4-mini" not in providers.CODEX_LONG_CONTEXT
 

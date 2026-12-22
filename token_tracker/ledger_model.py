@@ -42,7 +42,14 @@ def count(value: Any) -> int | None:
 
 
 def raw_model(value: Any) -> str:
-    """Model ids are kept verbatim, but only when they look like an id (no free text)."""
+    """Model ids are kept verbatim, but only when they look like an id (no free text).
+
+    An id in the other-vendor table (e.g. "org/model") is stored as that table's id.
+    """
+    if isinstance(value, str) and len(value) <= 100:
+        known = providers._other_model_id(value)
+        if known:
+            return known
     if isinstance(value, str) and 0 < len(value) <= 64 and all(char in _MODEL_TEXT for char in value):
         return value
     return "unknown"
@@ -134,7 +141,7 @@ def price_usd(provider: str, model: str, tier: str, sums: Mapping[str, int]) -> 
     completeness is reported separately.
     """
     if provider == CLAUDE:
-        rates = providers._price_for(model, providers.CLAUDE_PRICING)
+        rates = providers.rates_for("Claude", model)
         if not rates:
             return None
         if tier == LONG_CONTEXT_TIER and any(providers._price_for(model, {key: ()}) is not None
@@ -145,7 +152,7 @@ def price_usd(provider: str, model: str, tier: str, sums: Mapping[str, int]) -> 
         uncached = sums["input_total"] - cached - write_5m - write_1h - write_unknown
         return (uncached * rates[0] + cached * rates[1] + (write_5m + write_unknown) * rates[2]
                 + write_1h * rates[3] + sums["output_total"] * rates[4]) / 1_000_000
-    rates = providers._price_for(model, providers.CODEX_PRICING)
+    rates = providers.rates_for("Codex", model)
     if not rates:
         return None
     if tier == LONG_CONTEXT_TIER:
@@ -164,5 +171,7 @@ def pricing_version() -> str:
         "codexLongContext": providers.CODEX_LONG_CONTEXT, "aliases": providers.PRICE_MODEL_ALIASES,
         "haikuLongPrompt": providers.HAIKU_5_5_LONG_PROMPT,
         "priceEstimateLow": providers.PRICE_ESTIMATE_LOW,
-    }, sort_keys=True, default=list)
+        "other": {model: row[2] for model, row in providers.OTHER_MODELS.items()},
+        "otherAliases": providers.OTHER_ALIASES, "otherTiered": providers.OTHER_TIERED,
+    }, sort_keys=True, default=sorted)
     return "p-" + hashlib.blake2b(payload.encode("utf-8"), digest_size=6).hexdigest()

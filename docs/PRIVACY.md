@@ -12,7 +12,7 @@ Branchglance runs on your machine. A local loopback HTTP server serves its UI. T
 | The usage cache Claude Code keeps in `~/.claude.json` | Only after you turn on Claude tracking |
 | Claude Code's OAuth token in `.credentials.json` (see below) | Only when both Claude tracking and live usage are enabled, and only while Claude Code is signed in |
 
-Complete transcript files are never copied or uploaded. Branchglance does keep a snapshot cache of what it displays, which can include chat titles and short prompt or update excerpts, even without the ledger (see [What it stores](#what-it-stores)). Hook events carry allowlisted metadata only: identifiers, model and tool categories, state, and the workspace drive and final folder name. They never include prompts, tool inputs or outputs, full paths or chat titles.
+Complete transcript files are never copied or uploaded. Branchglance does keep a snapshot cache of what it displays, which can include chat titles, git branch names and short prompt or update excerpts, even without the ledger (see [What it stores](#what-it-stores)). Hook events carry allowlisted metadata only: identifiers, model and tool categories, state, and the workspace drive and final folder name (shortened when long). Hook events never include prompts, tool inputs or outputs, full paths or chat titles. Branch names come from the providers' own local session files, not from hooks.
 
 ## What it sends
 

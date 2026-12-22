@@ -46,7 +46,7 @@ PUBLIC_FIELDS = frozenset({
     "activityUnavailable", "pendingQuestion", "pendingOptions", "pendingQuestionAt", "pendingQuestionId",
     "contextTokens", "contextWindow", "contextPercent", "contextObservedAt", "contextModel",
     "lastRequest", "tokens", "turns", "usageUpdatedAt", "parentId", "agentName", "updatedAt",
-    "recordSource", "lastValidAt", "resumable", "silentSince",
+    "recordSource", "lastValidAt", "resumable", "silentSince", "branch", "cacheTtlSeconds",
 })
 # A working chat with no events for longer than this has gone quiet for good.
 QUIET_MAX_SECONDS = 30 * 60
@@ -64,8 +64,20 @@ _PATHLIKE = re.compile(r"""(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\.{0,2}/)\S*|\S*[\\/]\S
 
 
 def public_model(value: Any) -> str | None:
-    """A model id in Claude's fixed format, else nothing (no free text or paths)."""
-    return value if isinstance(value, str) and claude_hook._MODEL.fullmatch(value) else None
+    """A model id in Claude's fixed format or from a known table, else nothing (no free text or paths).
+
+    Other than a Claude id, the result is always the table's own id, never the input.
+    """
+    from . import providers
+    if not isinstance(value, str) or not 0 < len(value) <= 100:
+        return None
+    if claude_hook._MODEL.fullmatch(value):
+        return value
+    lowered = value.strip().lower()
+    if lowered.startswith("anthropic/"):
+        claude = lowered[len("anthropic/"):].removesuffix("[1m]")
+        return claude if claude_hook._MODEL.fullmatch(claude) else None
+    return providers._other_model_id(value) or providers._openai_model_id(value)
 
 
 def public_agent_name(value: Any) -> str | None:
@@ -97,19 +109,22 @@ _PATHS: dict[str, str] = {}
 _PATHS_LOCK = threading.Lock()
 # Claude rewrites a transcript when it compacts, so for a moment the file has
 # no title or model yet. Keep the last ones seen per session/agent.
-_IDENTITY: dict[str, tuple[str | None, str | None]] = {}
+_IDENTITY: dict[str, tuple[str | None, str | None, str | None]] = {}
 _IDENTITY_LOCK = threading.Lock()
 _IDENTITY_MAX = 512
 
 
-def _remembered_identity(key: str, title: str | None, model: str | None) -> tuple[str | None, str | None]:
+def _remembered_identity(key: str, title: str | None, model: str | None,
+                         branch: str | None) -> tuple[str | None, str | None, str | None]:
+    """``branch`` is None when not recorded (keep the last one) and "" when cleared."""
     with _IDENTITY_LOCK:
-        known_title, known_model = _IDENTITY.pop(key, (None, None))
+        known_title, known_model, known_branch = _IDENTITY.pop(key, (None, None, None))
         title, model = title or known_title, model or known_model
-        _IDENTITY[key] = (title, model)
+        branch = known_branch if branch is None else branch
+        _IDENTITY[key] = (title, model, branch)
         while len(_IDENTITY) > _IDENTITY_MAX:
             _IDENTITY.pop(next(iter(_IDENTITY)))
-    return title, model
+    return title, model, branch
 
 
 _AGENT_DESCRIPTION_KIND = "claude-agent-descriptions"
@@ -243,7 +258,7 @@ def _epoch(value: Any) -> float | None:
 def _new_transcript_state() -> dict[str, Any]:
     return {"model": None, "usage": None, "usage_ts": None, "cur_id": None, "cur_total": 0, "tokens": 0,
             "turns": 0, "title": None, "ai_title": None, "workspace": None, "last_conv_ts": None, "asks": {}, "open_asks": {},
-            "explicit": None, "entrypoint": None, "interrupt_ts": None}
+            "explicit": None, "entrypoint": None, "interrupt_ts": None, "branch": None, "cache_ttl": None}
 
 
 _INTERRUPT_MARKER_PREFIX = "[Request interrupted by user"
@@ -265,6 +280,27 @@ def _usage_numbers(usage: Any) -> dict[str, int] | None:
             "creation": creation, "output": number("output_tokens")}
 
 
+def _cache_write_ttl(usage: Any) -> int | None:
+    """Lifetime of the cache this request wrote, in seconds; None when it wrote none."""
+    nested = usage.get("cache_creation") if isinstance(usage, dict) else None
+    if not isinstance(nested, dict):
+        return None
+    for name, seconds in (("ephemeral_1h_input_tokens", 3600), ("ephemeral_5m_input_tokens", 300)):
+        value = nested.get(name)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return seconds
+    return None
+
+
+def _placeholder_record(message: dict[str, Any]) -> bool:
+    """A "<synthetic>" or zero-usage record: no request was made, so it describes nothing."""
+    model = message.get("model")
+    if isinstance(model, str) and model.startswith("<"):
+        return True
+    numbers = _usage_numbers(message.get("usage"))
+    return numbers is not None and not sum(numbers.values())
+
+
 def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
     from . import providers
     if not isinstance(item, dict):
@@ -275,6 +311,10 @@ def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
         state["workspace"] = claude_hook.workspace_label(item["cwd"])
     if state["entrypoint"] is None and isinstance(item.get("entrypoint"), str):
         state["entrypoint"] = item["entrypoint"][:16]
+    message = item.get("message") if isinstance(item.get("message"), dict) else {}
+    placeholder = _placeholder_record(message)
+    if "gitBranch" in item and not placeholder:
+        state["branch"] = providers.public_branch(item["gitBranch"]) or ""  # "" clears
     if kind == "custom-title":
         title = public_title(item.get("customTitle"))
         if title:
@@ -293,7 +333,6 @@ def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
         return
     if stamp is not None:
         state["last_conv_ts"] = stamp if state["last_conv_ts"] is None else max(state["last_conv_ts"], stamp)
-    message = item.get("message") if isinstance(item.get("message"), dict) else {}
     content = message.get("content")
     blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
     if kind == "user":
@@ -322,7 +361,9 @@ def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
             state["turns"] += 1
         else:
             state["cur_total"] = max(state["cur_total"], total)
-        state["usage"], state["usage_ts"] = numbers, stamp
+        if not placeholder:
+            state["usage"], state["usage_ts"] = numbers, stamp
+            state["cache_ttl"] = _cache_write_ttl(message.get("usage")) or state["cache_ttl"]
     for block in blocks:
         if block.get("type") == "tool_use" and block.get("name") in {"AskUserQuestion", "ask_user_question"}:
             tuid = block.get("id")
@@ -439,8 +480,9 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
         # Parent tool_use/tool_result first; the subagent's own meta.json while the result is pending.
         described = (public_title(_agent_descriptions(parent).get(aid))
                      or public_title(_agent_meta_description(parent, aid)))
-    title, model = _remembered_identity(f"{sid}:{aid or ''}", described if aid else row_title(transcript),
-                                        public_model(transcript.get("model")) or public_model(state.get("model")))
+    title, model, branch = _remembered_identity(
+        f"{sid}:{aid or ''}", described if aid else row_title(transcript),
+        public_model(transcript.get("model")) or public_model(state.get("model")), transcript.get("branch"))
     row: dict[str, Any] = {
         "id": sid if not aid else f"{sid}:{aid}",
         "title": title,
@@ -449,6 +491,8 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
         "model": model,
         "workspace": root_state.get("workspace") or transcript.get("workspace"),
         "recordSource": "hook",
+        "branch": branch or None,
+        "cacheTtlSeconds": transcript.get("cache_ttl"),
         "updatedAt": claude_events.iso(max(state["last"] or 0, transcript.get("last_conv_ts") or 0) or None),
         "tokens": (transcript["tokens"] + transcript["cur_total"]) or None,
         "turns": transcript["turns"] or None,
@@ -521,6 +565,7 @@ def _fallback_row(path: Path, sid: str, mtime: float) -> dict[str, Any] | None:
     row: dict[str, Any] = {
         "id": sid, "title": row_title(transcript), "model": public_model(transcript.get("model")),
         "workspace": transcript.get("workspace"), "recordSource": "transcript",
+        "branch": transcript.get("branch") or None, "cacheTtlSeconds": transcript.get("cache_ttl"),
         "updatedAt": claude_events.iso(max(mtime, transcript.get("last_conv_ts") or 0)),
         "tokens": (transcript["tokens"] + transcript["cur_total"]) or None,
         "turns": transcript["turns"] or None,
@@ -868,7 +913,7 @@ def live_row(row: dict[str, Any], indexed: dict[str, Any]) -> dict[str, Any]:
                     metricsUnavailable=False, executionStatus="unavailable", executionSource="unavailable",
                     executionObservedAt=None, executionSince=None, executionCompactionStartedAt=None,
                     executionTerminalAt=None, executionActivity=None, activity=None, activityUnavailable=True,
-                    silentSince=None)
+                    silentSince=None, branch=None, cacheTtlSeconds=None)
         return base
     base.update(public_row(match))
     return base

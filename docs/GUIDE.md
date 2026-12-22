@@ -4,7 +4,7 @@
 
 A guide to every part of Branchglance and how it fits a day of running Codex and Claude Code in parallel. It is written for power users: people who keep several chats going at once, delegate to subagents, and hit usage limits.
 
-Behaviour below matches version 0.4.0. Where Branchglance only reports what it has observed, the guide says so.
+Behaviour below matches version 0.5.0. Where Branchglance only reports what it has observed, the guide says so.
 
 ## The idea
 
@@ -62,14 +62,21 @@ The tray icon menu has **Show / hide**, **Inspection shortcut** (Ctrl+Shift+T, C
 
 ## The chat tree
 
-Each root chat is a row, with its subagents nested beneath it, ordered by recent activity. Large trees scroll within the expanded window, and a stopped chat stays visible for 15 minutes. Rows share column tracks, so title, model, activity, workspace and elapsed time line up down the tree. In the expanded tree, long titles wrap; in tighter layouts they can be shortened.
+Each root chat is a row, with its subagents nested beneath it, ordered by recent activity. Large trees scroll within the expanded window, and a stopped chat stays visible for 15 minutes. Rows share column tracks, so title, model, activity, branch and elapsed time line up down the tree. In the expanded tree, long titles wrap; in tighter layouts they can be shortened.
 
 **What a row shows**
 
 - the title, tidied: brief-style prefixes like `# ` and `[Project]`, and a leading word that just repeats the model name, are dropped, so `# [Orchestrator] Terra · row layout` reads as `row layout`. Other titles are left as written
 - its status, in colour: green is running, yellow is waiting for you
 - the model, current tool activity and time spent in the current state, when available
+- the git branch, or the drive and folder when there is no branch; point at it to see both. Codex records the branch when a session starts, so it can be out of date there
 - context and cache figures from the last observed request
+
+**Cost warnings.** On a Claude row, a short warning takes the cache figure's place when a chat is about to cost more:
+
+- **5x at 100K**, then **5x price**: Haiku 5.5 costs five times more per token once a prompt passes 100K tokens. The first shows from 80K
+- **Past 200K**: a main chat this large is re-read with every message, so compact it or start a new one
+- **Cold in 8m**: a finished chat of 100K tokens or more comes back into the list for the last ten minutes before its one-hour cache expires. After that, the next message re-reads the whole chat at full price. This needs Claude tracking, and never opens the widget by itself
 
 **Status is only what was observed.** Branchglance shows a status only when it has seen evidence for it. Missing or old evidence is shown as unknown, never as "stopped".
 
@@ -124,7 +131,7 @@ Below it are three graphs. Move between them with the arrows, the Left and Right
 Other things to know:
 
 - Choose **24h**, **7d** or **30d**, and **Tokens** or **Cost**.
-- Cost is an estimate at API prices, not a bill. A partial cost shows as a lower bound (≥).
+- Cost is an estimate at API prices, not a bill. A partial cost shows as a lower bound (≥). Prices for other vendors' models used through Claude Code come from each vendor's own page, last checked on 2026-12-22; temporary discounts and off-peak rates can differ.
 - **Plan value** is the last 30 days' cost at API prices over what you pay. Set the price in Settings.
 - More than six models, or five kinds of work, fold into one slice.
 

@@ -159,7 +159,9 @@ _EVENTS = frozenset({
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
 _MODEL = re.compile(r"claude-[a-z0-9.\-]{1,48}")
 _AGENT_TYPE = re.compile(r"[A-Za-z0-9_\-]{1,40}")
-_LEAF = re.compile(r"[A-Za-z0-9 _.+\-]{1,48}")  # folder name: no shell or control characters
+_LEAF_MAX = 48
+_T3_SCRATCH = re.compile(r"/\.t3/scratch/[^/]+$", re.I)
+_LEAF = re.compile(r"[A-Za-z0-9 _.+\-]+")  # folder name: no shell or control characters
 _ENUMS = {
     "source": {"startup", "resume", "clear", "compact", "fork", "other"},
     "reason": {"clear", "resume", "logout", "prompt_input_exit", "bypass_permissions_disabled", "other"},
@@ -346,9 +348,11 @@ def workspace_label(cwd: Any) -> str | None:
     # Only an absolute working directory names a folder; anything else is not a cwd.
     if not (drive and (len(text) == 2 or text[2] == "/")) and not cwd.strip().startswith(("/", "\\")):
         return None
-    leaf = text.rsplit("/", 1)[-1]
+    # T3 names each scratch folder after its chat's first words; that name is no project.
+    leaf = "scratch" if _T3_SCRATCH.search(text) else text.rsplit("/", 1)[-1]
     if not _LEAF.fullmatch(leaf) or leaf in {".", ".."}:
         leaf = ""
+    leaf = leaf[:_LEAF_MAX].rstrip()
     if leaf.endswith(":") and not drive:
         leaf = ""
     label = f"{drive}/{leaf}" if drive and leaf and leaf != drive else (drive or leaf)

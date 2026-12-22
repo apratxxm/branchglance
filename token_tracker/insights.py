@@ -138,7 +138,7 @@ def _cost_for(name: str, models: dict[str, dict[str, int]], *,
     if not total.get("total_tokens"):
         return 0.0, []
     table = providers.CLAUDE_PRICING if name == "Claude" else providers.CODEX_PRICING
-    unpriced = sorted(model for model in models if not providers._price_for(model, table))
+    unpriced = sorted(model for model in models if not providers.rates_for(name, model))
     if len(unpriced) == len(models):
         return None, unpriced
     cost = providers._costs(total, models, table, claude=name == "Claude")
@@ -471,11 +471,11 @@ def build_insights(snapshot: dict[str, Any], range_name: str, *,
         models_out = []
         for model, usage in sorted(daily_models.items(), key=lambda item: -item[1].get("total_tokens", 0)):
             cost, _unpriced = _cost_for(name, {model: usage})
-            table = providers.CLAUDE_PRICING if name == "Claude" else providers.CODEX_PRICING
             row = {"name": model, "tokens": int(usage.get("total_tokens") or 0),
-                   "apiEquivalentCost": cost, "unpriced": providers._model_unpriced(model, table)}
-            if providers._price_estimate(model, usage):
-                row["estimate"] = providers._price_estimate(model, usage)
+                   "apiEquivalentCost": cost, "unpriced": providers.rates_for(name, model) is None}
+            estimate = providers._price_estimate(model, usage, name)
+            if estimate:
+                row["estimate"] = estimate
             models_out.append(row)
         previous = None
         if range_name in {"24h", "7d"}:

@@ -85,7 +85,7 @@ def test_prices_only_registered_ids_and_existing_model_aliases():
     ("gpt-6.1-terra", (1, .05, 5)),
     ("gpt-6-luna", (.1, .01, .5)),
     ("gpt-6-sol", (2, .2, 10)),
-    ("gpt-5.6-sol", (4, .4, 20)),
+    ("gpt-5.6-sol", (5, .5, 30)),
 ])
 def test_current_codex_prices_and_long_context_costs(model, rates, tmp_path):
     assert providers._price_for(model, providers.CODEX_PRICING) == rates

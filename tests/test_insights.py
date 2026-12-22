@@ -101,7 +101,7 @@ def test_insights_period_totals_cost_models_sessions_cache_and_limits(tmp_path):
     assert codex["totals"]["tokens"] == 130
     assert codex["totals"]["cacheHitRate"] == 20.0
     assert codex["totals"]["sessions"] == 1 and codex["totals"]["subagentsActive"] == 1
-    assert codex["totals"]["apiEquivalentCost"] == 0.0005
+    assert codex["totals"]["apiEquivalentCost"] == 0.0007
 
 
 def test_insights_24h_uses_hour_series_and_all_is_bounded_to_31_days(tmp_path):
@@ -192,7 +192,7 @@ def test_mixed_priced_and_unpriced_codex_models_in_range(tmp_path):
     codex = snapshot["providers"][1]
     codex["_insightsData"]["dailyModels"][now.date().isoformat()]["gpt-6.1-terra-preview"] = _unpriced_row(10)
     provider = insights.build_insights(snapshot, "7d", now=now, peak_store=_quiet_store(tmp_path))["providers"][1]
-    assert provider["totals"]["apiEquivalentCost"] == 0.0005
+    assert provider["totals"]["apiEquivalentCost"] == 0.0007
     assert provider["totals"]["costPartial"] is True
     assert provider["totals"]["unpricedModels"] == ["gpt-6.1-terra-preview"]
     models = {row["name"]: row["apiEquivalentCost"] for row in provider["models"]}

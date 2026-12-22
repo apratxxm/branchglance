@@ -3,9 +3,9 @@ import fs from "node:fs";
 
 // Load runwayModelLabel from the shipped app.js without running the rest of the page.
 const source = fs.readFileSync(new URL("../token_tracker/static/app.js", import.meta.url), "utf8");
-const body = source.match(/function runwayModelLabel\(chat\) \{[\s\S]*?\n\}/)?.[0];
+const body = source.match(/const MODEL_NAMES=.*;\r?\nfunction runwayModelLabel\(chat\) \{[\s\S]*?\n\}/)?.[0];
 assert.ok(body, "runwayModelLabel found in app.js");
-const runwayModelLabel = new Function("isAutoReview", body.replace(/^function runwayModelLabel\(chat\)/, "return function runwayModelLabel(chat)") + ";")(() => false);
+const runwayModelLabel = new Function("isAutoReview", body.replace(/^function runwayModelLabel\(chat\)/m, "return function runwayModelLabel(chat)") + ";")(() => false);
 const label = model => runwayModelLabel({model});
 
 // Long-context tier: base model plus a tier note, never "Context" as a family.
@@ -38,5 +38,14 @@ assert.equal(label("claude-opus-4-5-thinking"), "Opus 4.5", "family-first ids al
 assert.equal(label("codex"), "");
 assert.equal(label(""), "");
 assert.equal(label("some-unknown-model"), "some-unknown-model");
+
+// Other vendors: the vendor's own spelling, from the generated table.
+assert.equal(label("glm-5.4"), "GLM-5.4");
+assert.equal(label("minimax-m4"), "MiniMax M4");
+assert.equal(label("Kimi-K3"), "Kimi K3", "lookup ignores case");
+assert.equal(label("gpt-oss-120b"), "gpt-oss-120b", "OpenAI writes this one in lower case");
+assert.equal(label("constructor"), "constructor", "no inherited keys");
+assert.equal(label("gpt-6.3-astra"), "GPT-6.3 Astra");
+assert.equal(label("claude-sonnet-5-6"), "Sonnet 5.6");
 
 console.log("Model label contracts passed");
