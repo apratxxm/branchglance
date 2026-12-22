@@ -3418,14 +3418,20 @@ def _model_unpriced(model: str | None, table: dict[str, tuple[float, ...]]) -> b
 PRICE_ESTIMATE_LOW = {"haiku-5.5"}
 
 
+def base_rate_only(provider: str | None, model: str | None) -> bool:
+    """True when every cost for this model is a lower bound, whatever request sizes are known.
+
+    Other models with prompt-length tiers or a discount that ends, and gpt-* run through Claude Code,
+    are always priced at the base rate.
+    """
+    return (_other_model_id(model) in OTHER_LOW
+            or provider == "Claude" and _openai_model_id(model) in CODEX_LONG_CONTEXT)
+
+
 def _price_estimate(model: str | None, usage: dict[str, int] | None = None,
                     provider: str | None = None) -> str | None:
     """"low" when the price row is an under-estimate for part of that model's usage, else None."""
-    # Other models with prompt-length tiers or a discount that ends, and gpt-* run through Claude Code, are
-    # always priced at the base tier, whatever request sizes are known.
-    if _other_model_id(model) in OTHER_LOW:
-        return "low"
-    if provider == "Claude" and _openai_model_id(model) in CODEX_LONG_CONTEXT:
+    if base_rate_only(provider, model):
         return "low"
     canonical = _normalise_model_id(model)
     price_key = PRICE_MODEL_ALIASES.get(canonical, canonical)

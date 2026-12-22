@@ -674,3 +674,20 @@ def test_staged_long_prompt_moves_tier_too():
     (text,) = conn.execute("SELECT observation FROM provisional_facts").fetchone()
     assert json.loads(text)["price_tier"] == "long-context"
     conn.close()
+
+
+@pytest.mark.parametrize("model,complete", [
+    ("gemini-3.6-flash", False), ("grok-4.5", False), ("gpt-6.2-sol", False), ("glm-5.4", True), ("claude-opus-5-6", True)])
+def test_base_rate_only_models_never_claim_a_complete_cost(tmp_path, model, complete):
+    ledger, claude, _ = open_ledger(tmp_path)
+    item = claude_response(10, "response", output=5,
+                           breakdown={"ephemeral_5m_input_tokens": 20, "ephemeral_1h_input_tokens": 0})
+    item["message"]["model"] = model
+    write_jsonl(claude_file(claude, "chat"), [item])
+    for _ in range(3):
+        ledger.ingest(ALL)
+    summary = ledger.summary(HOUR_START, DAY_END, show=ALL)
+    (row,) = summary["rows"]
+    assert row["knownCostUsd"] is not None and row["unpricedTokens"] == 0
+    assert row["costComplete"] is complete and summary["totals"]["costComplete"] is complete
+    ledger.close()

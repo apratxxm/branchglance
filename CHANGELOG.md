@@ -10,7 +10,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 - Prices and names for Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, and current models from Alibaba, DeepSeek, Google, Meta, MiniMax, Mistral, Moonshot AI, StepFun, xAI, Xiaomi and Z.ai when they run through Claude Code. A model whose vendor lists no price gets its name but no cost. Usage already saved as an unknown model stays unknown.
 - Cost warnings on Claude rows: a Haiku 5.5 chat nearing or past the 100K-token price jump, and a main chat past 200K tokens.
-- A finished Claude chat of 100K tokens or more comes back into the list for the last ten minutes before its cache expires, with a countdown.
+- A finished Claude chat of 100K tokens or more comes back into the list for the last ten minutes before its one-hour cache expires, with a countdown.
 
 ### Changed
 

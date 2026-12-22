@@ -82,6 +82,9 @@ def build(rows: list[dict]) -> str:
         if model in seen:
             raise SystemExit(f"duplicate id {model}")
         seen.add(model)
+        for field in ("vendor", "source_url"):  # both go into comments, so neither may start a new line
+            if not isinstance(row[field], str) or not row[field].isprintable():
+                raise SystemExit(f"{model}: bad {field}")
         label, window = LABELS.get(model, row.get("label")), row.get("context_window")
         if not isinstance(label, str) or not label.isprintable() or not 0 < len(label) <= 60:
             raise SystemExit(f"{model}: bad label")

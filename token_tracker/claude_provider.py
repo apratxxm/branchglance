@@ -349,7 +349,7 @@ def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
                 state["open_asks"].pop(block.get("tool_use_id"), None)
         return
     model = message.get("model")
-    if isinstance(model, str) and model and not model.startswith("<"):
+    if isinstance(model, str) and model and not placeholder:
         if model != state["model"]:
             state["cache_ttl"] = None  # each model keeps its own cache
         state["model"] = model

@@ -145,6 +145,12 @@ def _cost_for(name: str, models: dict[str, dict[str, int]], *,
     return cost.get("apiEquivalentCost"), unpriced
 
 
+def _lower_bound(name: str, models: dict[str, dict[str, int]]) -> bool:
+    """True when a model in ``models`` is only ever priced at its base rate, so the cost is a minimum."""
+    from . import providers
+    return any(usage.get("total_tokens") and providers.base_rate_only(name, model) for model, usage in models.items())
+
+
 def _cache_hit_rate(name: str, totals: dict[str, int]) -> float | None:
     if name == "Claude":
         denominator = sum(totals.get(key, 0) for key in
@@ -461,7 +467,7 @@ def build_insights(snapshot: dict[str, Any], range_name: str, *,
                                             if tokens is not None else (None, []))
             row = {"date": bucket, "tokens": int(tokens) if tokens is not None else None,
                    "apiEquivalentCost": bucket_cost}
-            if bucket_unpriced:
+            if bucket_unpriced or _lower_bound(name, bucket_models):
                 row["costPartial"] = True
             series.append(row)
         sessions, subagents = _sessions_in_window(data, window, window["grain"])
@@ -476,6 +482,8 @@ def build_insights(snapshot: dict[str, Any], range_name: str, *,
             estimate = providers._price_estimate(model, usage, name)
             if estimate:
                 row["estimate"] = estimate
+            if providers.base_rate_only(name, model):
+                row["lowerBound"] = True
             models_out.append(row)
         previous = None
         if range_name in {"24h", "7d"}:
@@ -491,7 +499,7 @@ def build_insights(snapshot: dict[str, Any], range_name: str, *,
                                                 if previous_tokens is not None else (None, []))
             previous = {"tokens": int(previous_tokens) if previous_tokens is not None else None,
                         "apiEquivalentCost": previous_cost}
-            if previous_unpriced:
+            if previous_unpriced or _lower_bound(name, previous_models):
                 previous["costPartial"] = True
         total_cost, total_unpriced = (_cost_for(name, model_usage,
                                                 fallback_tokens=int(totals.get("total_tokens") or 0))
@@ -503,8 +511,9 @@ def build_insights(snapshot: dict[str, Any], range_name: str, *,
             "activeHours": selected_hours,
             "cacheHitRate": _cache_hit_rate(name, totals),
         }
-        if total_unpriced:
+        if total_unpriced or _lower_bound(name, model_usage):
             totals_out["costPartial"] = True
+        if total_unpriced:
             totals_out["unpricedModels"] = total_unpriced
         response_providers.append({
             "name": name,

@@ -112,7 +112,7 @@ assert.doesNotMatch(planCells,/≥|some unpriced/,"fully priced provider has no 
 dashboard.state.month.providers[0].totals.unpricedModels=["claude-haiku-5-5"];
 planCells=dashboard.planStat();
 assert.match(planCells,/≥3\.4×/,"unpriced models make the multiple a lower bound");
-assert.match(planCells,/some usage has no published price/);
+assert.match(planCells,/some usage has no exact price/);
 dashboard.state.month.providers[0].totals.unpricedModels=[];
 values.set("branchglancePlanPrice.Claude","40");
 assert.match(dashboard.planStat(),/>1\.7×</,"the editable plan price is used");
@@ -260,10 +260,14 @@ dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquiv
 const partialHTML=dashboard.insightsHTML();
 assert.match(partialHTML,/estimated, excl\. Codex, partly unpriced/,"the single-line unit note names the excluded provider and partially priced models");
 assert.match(partialHTML,/At least <\/span>\$9\.00/,"a partially priced model row shows a compact lower-bound amount");
-assert.match(partialHTML,/<span title="Some usage has no published price">/,"the partial row title explains the lower bound");
+assert.match(partialHTML,/<span title="Some usage has no exact price, so the real figure can be higher">/,"the partial row title explains the lower bound");
 assert.doesNotMatch(partialHTML,/title="\$[\d.]+ per 1M tokens"|<span class="sr-only">\$[\d.]+ per 1M tokens/,"partial pricing does not show an unqualified per-token rate");
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:10,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true,unpricedModels:["claude-haiku-5-5"]}})]);
 assert.match(dashboard.insightsHTML(),/<span class="dash-hero-unit">estimated, partly unpriced<\/span>/,"partial models alone keep the same meaning in a shorter note");
+dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:10,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true},models:[{name:"gemini-3.6-flash",tokens:1e6,apiEquivalentCost:10,unpriced:false,lowerBound:true}]})]);
+const lowerHTML=dashboard.insightsHTML();
+assert.match(lowerHTML,/dash-hero-unit">estimated, lower bound<\/span>/,"a base-rate-only model is a lower bound, not unpriced");
+assert.match(lowerHTML,/At least <\/span>\$10\.00/,"a base-rate-only model row shows a lower-bound amount");
 dashboard.state.insights=payload([provider("Claude",{totals:{tokens:1e6,apiEquivalentCost:1001.54,sessions:1,subagentsActive:0,activeHours:1,cacheHitRate:null,costPartial:true},models:[{name:"claude-opus-5.5",tokens:1e6,apiEquivalentCost:1001.54,unpriced:true}]})]);
 const largePartialHeadline=dashboard.insightsHTML();
 assert.match(largePartialHeadline,/dash-hero-number">\$1,002<\/strong><span class="dash-hero-unit">estimated/,"a four digit estimated headline drops cents to keep the qualification clear");
@@ -295,7 +299,7 @@ assert.match(otherRow,/data-name="3 more"/,"the three folded model rows sum into
 // Removed: Other's data-tip-html tooltip and its tabindex (the ring list replaced the model rows).
 // Removed: Other tooltip row count (data-tip-html no longer exists).
 assert.match(otherRow,/At least <\/span>\$3\.00/,"an Other row with an unpriced constituent shows a compact lower bound");
-assert.match(otherRow,/<span title="Some usage has no published price">/,"the lower bound says why");
+assert.match(otherRow,/<span title="Some usage has no exact price, so the real figure can be higher">/,"the lower bound says why");
 
 dashboard.state.insights={range:"7d",generatedAt:today.toISOString(),providers:[{name:"Claude",totals:{tokens:0,apiEquivalentCost:0,sessions:0,subagentsActive:0,activeHours:0,cacheHitRate:null},previous:null,series:series(0),models:[],limitPeaks:{fiveHour:null,weekly:null}}]};
 dashboard.state.range="7d";dashboard.state.metric="tokens";

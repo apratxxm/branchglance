@@ -53,6 +53,7 @@ def test_missing_branch_keeps_and_head_or_invalid_clears():
     _assistant(2, "other", model="<synthetic>", usage={"input_tokens": 0, "output_tokens": 0}),
     _assistant(2, "other", model="<synthetic>", _1h=5),
     _assistant(2, "other", usage={"input_tokens": 0, "output_tokens": 0}),
+    _assistant(2, "other", model="claude-haiku-5-5", usage={"input_tokens": 0, "output_tokens": 0}),
 ])
 def test_placeholder_records_change_nothing(placeholder):
     before = _state(_assistant(1, "feature/x", _5m=50))

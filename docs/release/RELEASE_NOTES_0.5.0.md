@@ -5,7 +5,7 @@ The widget now warns you before a chat gets expensive, and rows show the branch 
 ## Highlights
 
 - **Cost warnings.** A Claude row says when Haiku 5.5 is close to or past its 5x price jump at 100K tokens, and when a main chat passes 200K.
-- **Cold in 8m.** A big finished Claude chat comes back into the list for the last ten minutes before its cache expires, so you can reply while it is still cheap. Needs Claude tracking.
+- **Cold in 8m.** A big finished Claude chat comes back into the list for the last ten minutes before its one-hour cache expires, so you can reply while it is still cheap. Needs Claude tracking.
 - **Branch names.** Rows show the git branch instead of the folder. The folder is in the tooltip, and shows when there is no branch.
 - **Current models.** Prices and names for Opus 5.6, Sonnet 5.6, GPT-6.3 Astra, and current models from eleven other vendors when they run through Claude Code.
 - **Fixed prices.** GPT-5.6 Sol was priced too low, so its past cost in Insights goes up.

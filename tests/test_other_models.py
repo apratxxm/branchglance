@@ -188,6 +188,17 @@ def test_generator_reproduces_the_rate_rules(tmp_path):
     assert built["OTHER_LOW"] == frozenset({"model-b"})
 
 
+@pytest.mark.parametrize("field", ["vendor", "source_url"])
+def test_generator_rejects_metadata_that_would_leave_its_comment(tmp_path, field):
+    row = {"vendor": "V", "id": "model-a", "label": "A", "input": 1, "output": 1, "source_url": "https://v/p"}
+    row[field] += "\nraise SystemExit('ran')"
+    source, output = tmp_path / "models.json", tmp_path / "out.py"
+    source.write_text(json.dumps([row]), encoding="utf-8")
+    result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/models/build_other_models.py"), str(source), str(output)],
+                            capture_output=True, text=True)
+    assert result.returncode != 0 and f"bad {field}" in result.stderr and not output.exists()
+
+
 def test_widget_names_match_the_table():
     page = (ROOT / "token_tracker" / "static" / "app.js").read_text(encoding="utf-8")
     line = next(line for line in page.splitlines() if line.startswith("const MODEL_NAMES="))
