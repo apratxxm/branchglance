@@ -87,6 +87,9 @@ const cacheText=markup=>markup.match(/data-runway-slot="cache"[^>]*>([^<]*)</)?.
   // It never opens the list by itself, but hovering reaches it even when nothing else is running.
   assert.equal(T.notch.autoExpanded,false);assert.equal(T.compactModeForState(),'controls');
   T.notch.inspecting=true;assert.equal(T.compactModeForState(),'inspect');T.notch.inspecting=false;
+  // Keep open holds a list that is already open, and still doesn't open one.
+  T.keepOpenState.value=true;assert.equal(T.compactModeForState(),'controls');
+  T.notch.mode='inspect';assert.equal(T.compactModeForState(),'inspect');T.notch.mode='controls';T.keepOpenState.value=false;
   T.state.query='nothing-matches';assert.equal(T.visibleRoots(T.state.forest).length,0,'search still filters it');T.state.query='';
   T.state.hiddenChats.add('Claude:a');assert.equal(T.visibleRoots(T.state.forest).length,0,'a hidden chat stays hidden');T.state.hiddenChats.clear();
   assert.equal(T.render(snapshot([coldChat({usageUpdatedAt:ago(61)})])),true);

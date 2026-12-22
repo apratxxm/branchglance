@@ -25,6 +25,8 @@ _ROOT = Path(__file__).resolve().parents[2] / "token_tracker"
 _OUTPUT = _ROOT / "other_models.py"
 _APP = _ROOT / "static" / "app.js"
 _NAMES = re.compile(r"^const MODEL_NAMES=.*;(?=\r?$)", re.M)
+# Sold at half price until 2026-12-31; the full price is on the same page.
+PROMO = {"gemini-3.6-flash", "gemini-3.8-flash"}
 # Retired ids their vendor now sends to a newer model. Older usage was billed at another price, so
 # they stay unpriced instead of borrowing the new model's name and price.
 RETIRED = {"gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-4-argon"}
@@ -92,7 +94,7 @@ def build(rows: list[dict]) -> str:
                 continue
             if aliases.setdefault(alias, model) != model:
                 raise SystemExit(f"alias {alias} names two models")
-        if row.get("long_prompt"):
+        if row.get("long_prompt") or model in PROMO:
             tiered.append(model)
         sources.setdefault(row["vendor"], set()).add(row["source_url"])
     clashes = seen & set(aliases)
@@ -127,8 +129,8 @@ def build(rows: list[dict]) -> str:
     lines += [
         "}",
         "",
-        "# Long prompts cost more than the rates above. A marker only: costs use the base rates.",
-        "OTHER_TIERED = frozenset({",
+        "# The rates above can be too low: long prompts cost more, or a launch discount ends. A marker only.",
+        "OTHER_LOW = frozenset({",
     ]
     lines += [f"    {json.dumps(model)}," for model in sorted(tiered)]
     lines += ["})", ""]

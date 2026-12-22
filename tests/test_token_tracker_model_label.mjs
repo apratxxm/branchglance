@@ -46,6 +46,9 @@ assert.equal(label("Kimi-K3"), "Kimi K3", "lookup ignores case");
 assert.equal(label("gpt-oss-120b"), "gpt-oss-120b", "OpenAI writes this one in lower case");
 assert.equal(label("constructor"), "constructor", "no inherited keys");
 assert.equal(label("gpt-6.3-astra"), "GPT-6.3 Astra");
+assert.equal(label("gpt-4o"), "GPT-4o");
+assert.equal(label("gpt-4o-mini"), "GPT-4o Mini");
+assert.equal(label("gpt-5.5-cyber-preview"), "GPT-5.5 Cyber Preview");
 assert.equal(label("claude-sonnet-5-6"), "Sonnet 5.6");
 
 console.log("Model label contracts passed");

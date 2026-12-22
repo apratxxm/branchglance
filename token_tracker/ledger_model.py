@@ -172,6 +172,6 @@ def pricing_version() -> str:
         "haikuLongPrompt": providers.HAIKU_5_5_LONG_PROMPT,
         "priceEstimateLow": providers.PRICE_ESTIMATE_LOW,
         "other": {model: row[2] for model, row in providers.OTHER_MODELS.items()},
-        "otherAliases": providers.OTHER_ALIASES, "otherTiered": providers.OTHER_TIERED,
+        "otherAliases": providers.OTHER_ALIASES, "otherLow": providers.OTHER_LOW,
     }, sort_keys=True, default=sorted)
     return "p-" + hashlib.blake2b(payload.encode("utf-8"), digest_size=6).hexdigest()

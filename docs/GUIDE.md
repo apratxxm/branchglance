@@ -131,7 +131,7 @@ Below it are three graphs. Move between them with the arrows, the Left and Right
 Other things to know:
 
 - Choose **24h**, **7d** or **30d**, and **Tokens** or **Cost**.
-- Cost is an estimate at API prices, not a bill. A partial cost shows as a lower bound (≥). Prices for other vendors' models used through Claude Code come from each vendor's own page, last checked on 2026-12-22; temporary discounts and off-peak rates can differ.
+- Cost is an estimate at API prices, not a bill. A partial cost shows as a lower bound (≥). Prices for other vendors' models used through Claude Code come from each vendor's own page, last checked on 2026-12-22; off-peak rates can differ. Gemini 3.6 Flash and 3.8 Flash use the launch discount that ends on 2026-12-31, so their cost shows as a lower bound.
 - **Plan value** is the last 30 days' cost at API prices over what you pay. Set the price in Settings.
 - More than six models, or five kinds of work, fold into one slice.
 

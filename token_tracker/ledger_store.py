@@ -148,6 +148,45 @@ def _migrate_claude_prompt_tiers(conn: sqlite3.Connection) -> None:
     meta_set(conn, "revision", int(meta_value(conn, "revision") or 0) + 1)
 
 
+# Long-context rules that 0.5.0 added. Facts stored before then sit in the standard tier whatever their size.
+_LONG_TIERS_0_5 = ("gpt-6.3-astra", "gpt-5.5-pro", "gpt-5.4-pro", "gpt-6.2-cyber", "gpt-6-cyber")
+_LONG_TIERS_KEY = "codexLongTiers0.5"
+
+
+def _retier_codex_long_prompts(conn: sqlite3.Connection) -> None:
+    """Once per ledger: move those models' stored long prompts to the long-context tier.
+
+    A meta key guards it instead of a schema version, so 0.4.0 can still open the ledger after a rollback.
+    The request's own size wasn't stored; input_total, the counter step it came from, is the estimate.
+    """
+    if meta_value(conn, _LONG_TIERS_KEY) is not None:
+        return
+    def tier_for(model: Any, input_total: Any) -> str:
+        known = isinstance(model, str) and any(
+            model_mod.providers._price_for(model, {name: ()}) is not None for name in _LONG_TIERS_0_5)
+        return model_mod.codex_price_tier(model, input_total) if known else model_mod.STANDARD_TIER
+    changed = False
+    for (model,) in conn.execute("SELECT DISTINCT model FROM facts WHERE provider=?", (model_mod.CODEX,)).fetchall():
+        rule = model_mod.codex_long_rule(model)
+        if rule and tier_for(model, rule[0] + 1) == model_mod.LONG_CONTEXT_TIER:
+            changed |= conn.execute(
+                "UPDATE facts SET price_tier=? WHERE provider=? AND model=? AND price_tier=? AND input_total>?",
+                (model_mod.LONG_CONTEXT_TIER, model_mod.CODEX, model, model_mod.STANDARD_TIER, rule[0])).rowcount > 0
+    for rowid, text in conn.execute("SELECT rowid, observation FROM provisional_facts WHERE provider=?",
+                                    (model_mod.CODEX,)).fetchall():
+        observation = json.loads(text)
+        if (observation.get("price_tier") == model_mod.STANDARD_TIER
+                and tier_for(observation.get("model"), (observation.get("fields") or {}).get("input_total"))
+                == model_mod.LONG_CONTEXT_TIER):
+            observation["price_tier"] = model_mod.LONG_CONTEXT_TIER
+            conn.execute("UPDATE provisional_facts SET observation=? WHERE rowid=?", (json.dumps(observation), rowid))
+            changed = True
+    if changed:
+        rebuild_rollups(conn, load_overrides(conn))
+        meta_set(conn, "revision", int(meta_value(conn, "revision") or 0) + 1)
+    meta_set(conn, _LONG_TIERS_KEY, "done")
+
+
 # A migration step is SQL text or a callable taking the connection (for steps that need Python).
 MIGRATIONS: dict[int, tuple[Any, ...]] = {
     1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: (_clear_codex_ledger,), 4: (_migrate_claude_prompt_tiers,),
@@ -215,6 +254,7 @@ def migrate(conn: sqlite3.Connection) -> int:
                 else:
                     conn.execute(statement)
             meta_set(conn, "schemaVersion", version)
+        _retier_codex_long_prompts(conn)
     return target
 
 

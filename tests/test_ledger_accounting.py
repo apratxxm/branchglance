@@ -625,3 +625,52 @@ def test_staged_duplicate_support_and_transaction_rollback():
         store.purge_provider(conn, "Claude")
     assert store.summary_rows(conn, 0, 3600) == []
     conn.close()
+
+
+@pytest.mark.parametrize("model,size,cost", [
+    ("gpt-6.3-astra", 300_000, 1.3), ("gpt-6.3-astra", 272_000, 0.6888), ("gpt-6.2-sol", 300_000, 0.175)])
+def test_long_prompts_stored_before_their_rule_existed_move_tier_once(tmp_path, monkeypatch, model, size, cost):
+    """0.4.0 had no long-context rule for some models, so it stored every request in the standard tier."""
+    from token_tracker import ledger_store as store
+
+    ledger, _, codex = open_ledger(tmp_path)
+    cached = size - 50_000
+    write_jsonl(codex_file(codex, "rollout-t1"), codex_meta("t1", 10) + [
+        {"type": "turn_context", "timestamp": stamp(20), "payload": {"model": model}},
+        codex_count(60, input_tokens=size, output_tokens=5_000, cached=cached,
+                    last={"input_tokens": size, "cached_input_tokens": cached, "output_tokens": 5_000,
+                          "total_tokens": size + 5_000})])
+    with monkeypatch.context() as old:
+        old.setattr(providers, "CODEX_LONG_CONTEXT", {})
+        for _ in range(3):
+            ledger.ingest(ALL)
+    assert ledger.conn.execute("SELECT DISTINCT price_tier FROM facts").fetchall() == [("standard",)]
+    schema = store.meta_value(ledger.conn, "schemaVersion")
+    with store.transaction(ledger.conn) as conn:
+        conn.execute("DELETE FROM meta WHERE key=?", (store._LONG_TIERS_KEY,))
+    store.migrate(ledger.conn)
+    (row,) = ledger.summary(HOUR_START, DAY_END, show=ALL)["rows"]
+    assert row["knownCostUsd"] == pytest.approx(cost)
+    assert row["requests"] == 1 and row["totalTokens"] == size + 5_000
+    assert store.meta_value(ledger.conn, "schemaVersion") == schema, "0.4.0 must still open this ledger"
+    revision = store.meta_value(ledger.conn, "revision")
+    store.migrate(ledger.conn)
+    assert store.meta_value(ledger.conn, "revision") == revision, "it runs once"
+    ledger.close()
+
+
+def test_staged_long_prompt_moves_tier_too():
+    import json
+    import sqlite3
+    from token_tracker import ledger_store as store
+
+    conn = sqlite3.connect(":memory:", isolation_level=None)
+    store.migrate(conn)
+    with store.transaction(conn):
+        store.stage_observation(conn, "source", 1, 1, {
+            **_staging_fact(5, input_total=300_000, model="gpt-6.3-astra"), "provider": "Codex", "merge": False})
+        conn.execute("DELETE FROM meta WHERE key=?", (store._LONG_TIERS_KEY,))
+    store.migrate(conn)
+    (text,) = conn.execute("SELECT observation FROM provisional_facts").fetchone()
+    assert json.loads(text)["price_tier"] == "long-context"
+    conn.close()

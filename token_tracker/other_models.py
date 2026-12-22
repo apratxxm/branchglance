@@ -183,9 +183,11 @@ OTHER_ALIASES = {
     "muse-spark-open": "muse-spark-open-816b-a42b",
 }
 
-# Long prompts cost more than the rates above. A marker only: costs use the base rates.
-OTHER_TIERED = frozenset({
+# The rates above can be too low: long prompts cost more, or a launch discount ends. A marker only.
+OTHER_LOW = frozenset({
     "gemini-3.1-pro-preview",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
     "grok-4.20-0309-non-reasoning",
     "grok-4.20-0309-reasoning",
     "grok-4.20-multi-agent-0309",

@@ -72,6 +72,9 @@ def test_cache_ttl_from_the_usage_record(creation, expected):
 def test_a_request_without_a_cache_write_keeps_the_previous_ttl():
     assert _state(_assistant(1, _1h=9), _assistant(2))["cache_ttl"] == 3600
     assert _state(_assistant(1, _1h=9), _assistant(2, _5m=9))["cache_ttl"] == 300
+    switched = _assistant(2)
+    switched["message"]["model"] = "glm-5.4"
+    assert _state(_assistant(1, _1h=9), switched)["cache_ttl"] is None  # a new model has no warm cache yet
 
 
 def test_branch_is_remembered_across_a_rewrite_until_cleared():

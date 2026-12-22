@@ -27,7 +27,7 @@ from .claude_statusline import merge_usage
 
 CLAUDE_DISPLAY_USAGE_AGE_SECONDS = 600  # matches the widget's quota freshness (app.js resetView)
 from .provider_policy import POLICIES, policy_for, public_policies
-from .other_models import OTHER_ALIASES, OTHER_MODELS, OTHER_TIERED
+from .other_models import OTHER_ALIASES, OTHER_MODELS, OTHER_LOW
 
 # Full transcript collection is intentionally limited to providers listed here.
 # Claude is full-collected (hook-sourced sessions) only when its policy allows
@@ -3421,9 +3421,9 @@ PRICE_ESTIMATE_LOW = {"haiku-5.5"}
 def _price_estimate(model: str | None, usage: dict[str, int] | None = None,
                     provider: str | None = None) -> str | None:
     """"low" when the price row is an under-estimate for part of that model's usage, else None."""
-    # Other models with prompt-length tiers, and gpt-* run through Claude Code, are
+    # Other models with prompt-length tiers or a discount that ends, and gpt-* run through Claude Code, are
     # always priced at the base tier, whatever request sizes are known.
-    if _other_model_id(model) in OTHER_TIERED:
+    if _other_model_id(model) in OTHER_LOW:
         return "low"
     if provider == "Claude" and _openai_model_id(model) in CODEX_LONG_CONTEXT:
         return "low"

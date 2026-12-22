@@ -226,10 +226,10 @@ def _public_model(target: str) -> str:
     if target in providers.CLAUDE_PRICING:
         family, _, version = target.partition("-")
         return f"Claude {family.capitalize()} {version}"
-    match = re.fullmatch(r"gpt-([0-9.]+)(?:-(.+))?", target)
+    match = re.fullmatch(r"gpt-([0-9.]+o?)(?:-(.+))?", target)
     if not match:
         return "custom/unknown"
-    suffix = f" {match.group(2).capitalize()}" if match.group(2) else ""
+    suffix = f" {match.group(2).replace("-", " ").title()}" if match.group(2) else ""
     return f"GPT-{match.group(1)}{suffix}"
 
 

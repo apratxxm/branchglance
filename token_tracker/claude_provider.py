@@ -350,6 +350,8 @@ def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
         return
     model = message.get("model")
     if isinstance(model, str) and model and not model.startswith("<"):
+        if model != state["model"]:
+            state["cache_ttl"] = None  # each model keeps its own cache
         state["model"] = model
     numbers = _usage_numbers(message.get("usage"))
     if numbers:

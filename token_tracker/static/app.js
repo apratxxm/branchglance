@@ -120,8 +120,8 @@ function compactModeForState(){
   if(dashboardState.restoreMode)return dashboardState.restoreMode;
   const focus=compactHasFocus(),explicit=notch.manual||notch.keyboardInspecting||state.searchOpen||Boolean(state.popover);
   // Keep-open ignores a list holding only stopped runs.
-  // With no active chats there is nothing to show: keep-open, hover and focus stay on the toolbar.
-  if(explicit||(notch.active>0||notch.quiet>0||notch.cold>0)&&(keepOpenState.value&&(notch.active>0||notch.quietHolds||notch.cold>0)||notch.autoExpanded||notch.inspecting||focus))return 'inspect';
+  // With no active chats there is nothing to show: keep-open, hover and focus stay on the toolbar. A chat about to go cold keeps an open list open but never opens it.
+  if(explicit||(notch.active>0||notch.quiet>0||notch.cold>0)&&(keepOpenState.value&&(notch.active>0||notch.quietHolds||notch.cold>0&&notch.mode==='inspect')||notch.autoExpanded||notch.inspecting||focus))return 'inspect';
   return 'controls';
 }
 function blurPointerToolbarFocus(mode){
@@ -939,8 +939,8 @@ function runwayModelLabel(chat) {
   const tier=model.match(/^(.*?)(?:\|long-context|-long-context)$/i);
   if(tier){const base=runwayModelLabel({model:tier[1]});return base?base+" · long context":"";}
   const named=model.toLowerCase();if(Object.hasOwn(MODEL_NAMES,named))return MODEL_NAMES[named];
-  let match=model.match(/^gpt-(\d+(?:\.\d+)?)(?:-(.+))?$/i);
-  if(match){const family=(match[2]||"").split("-").filter(Boolean).at(-1)||"";return "GPT-"+match[1]+(family?" "+family[0].toUpperCase()+family.slice(1).toLowerCase():"");}
+  let match=model.match(/^gpt-(\d+(?:\.\d+)?o?)(?:-(.+))?$/i);
+  if(match){const words=(match[2]||"").toLowerCase().split("-").filter(Boolean).slice(/-preview$/i.test(model)?-2:-1);return "GPT-"+match[1].toLowerCase()+words.map(family=>" "+family[0].toUpperCase()+family.slice(1)).join("");}
   // Current ids put the family first (claude-opus-5-5); legacy ids put it last (claude-3-5-sonnet).
   match=model.match(/^claude-(?:([a-z][a-z0-9]*)-(\d+)(?:[.-](\d+))?|(\d+)(?:[.-](\d+))?-([a-z][a-z0-9]*))(?:-[a-z][a-z0-9-]*)?$/i);
   if(match){const name=match[1]||match[6],major=match[2]||match[4],minor=match[3]||match[5],family=name[0].toUpperCase()+name.slice(1).toLowerCase();return family+" "+major+(minor?"."+minor:"");}

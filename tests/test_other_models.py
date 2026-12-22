@@ -11,7 +11,7 @@ import pytest
 from token_tracker import claude_provider, debug_report, insights, ledger_model, other_models, providers
 
 ROOT = Path(__file__).resolve().parents[1]
-TIERED = sorted(other_models.OTHER_TIERED)
+TIERED = sorted(other_models.OTHER_LOW)
 
 
 def _usage(**fields):
@@ -57,7 +57,7 @@ def test_every_entry_is_a_full_rate_tuple_or_none():
         assert providers._price_for(model, providers.CODEX_PRICING) is None, model
     assert set(other_models.OTHER_ALIASES.values()) <= set(other_models.OTHER_MODELS)
     assert not set(other_models.OTHER_ALIASES) & set(other_models.OTHER_MODELS)
-    assert other_models.OTHER_TIERED <= set(other_models.OTHER_MODELS)
+    assert other_models.OTHER_LOW <= set(other_models.OTHER_MODELS)
 
 
 def test_rates_for_takes_the_table_shape_of_the_provider():
@@ -139,7 +139,7 @@ def test_ledger_stores_the_table_id():
 
 
 @pytest.mark.parametrize("name,value", [
-    ("OTHER_MODELS", {}), ("OTHER_ALIASES", {}), ("OTHER_TIERED", frozenset()),
+    ("OTHER_MODELS", {}), ("OTHER_ALIASES", {}), ("OTHER_LOW", frozenset()),
 ])
 def test_pricing_version_covers_other_model_data(monkeypatch, name, value):
     before = ledger_model.pricing_version()
@@ -185,7 +185,7 @@ def test_generator_reproduces_the_rate_rules(tmp_path):
     exec(output.read_text(encoding="utf-8"), built)
     assert built["OTHER_MODELS"] == {"model-a": ("A", None, None), "model-c": ("C", None, None), "model-b": ("B", None, (2, 2, 2, 2, 6))}
     assert built["OTHER_ALIASES"] == {"b-latest": "model-b"}
-    assert built["OTHER_TIERED"] == frozenset({"model-b"})
+    assert built["OTHER_LOW"] == frozenset({"model-b"})
 
 
 def test_widget_names_match_the_table():
