@@ -822,3 +822,117 @@ def test_the_history_line_is_quiet_focusable_and_explains_what_is_missing(page, 
     expect(page.locator(TIPBOX)).to_contain_text("6 gaps")
     expect(page.locator(TIPBOX)).to_contain_text("13 turns without usage")
     assert not page.evaluate(OVERFLOW)
+
+
+def hover_tip(page, selection):
+    page.locator(f"{ui.INSIGHTS} [data-s='{selection}']").first.dispatch_event("pointerover", {"pointerType": "mouse"})
+    return page.locator(TIPBOX).inner_text()
+
+
+def test_a_chats_share_past_100k_follows_the_selections(page):
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        settle(page)
+    data = response.value.json()
+    at = {name: i for i, name in enumerate(data["columns"])}
+
+    def share(chat, model=None):
+        spent = {True: 0, False: 0}
+        for row in data["rows"]:
+            if data["chats"][row[at["chat"]]]["id"] == chat and model in (None, data["models"][row[at["model"]]][1]):
+                spent[row[at["past"]] == 1] += sum(row[at[part]] or 0 for part in ("costOut", "costNew", "costRead"))
+        total = spent[True] + spent[False]
+        return round(100 * spent[True] / total) if total else None
+
+    names = {"Opus 5.6": "claude-opus-5-6", "Sonnet 5.6": "claude-sonnet-5-6"}
+    listed = page.locator(".li[data-s^='c:']").evaluate_all("els => els.map(e => e.dataset.s)")
+    chats = {s: chat["id"] for s in listed for chat in data["chats"] if chat["id"] and chat["id"] in s}
+    checked = 0
+    for name, model in names.items():
+        click(page, f'.lb[data-s="m:{name}"]')
+        for selection, chat in chats.items():
+            before, after = share(chat), share(chat, model)
+            if after is None or before == after or page.locator(f"{ui.INSIGHTS} .li[data-s='{selection}']").count() == 0:
+                continue
+            said = re.search(r"(\d+)% spent past 100K", hover_tip(page, selection))
+            if said:
+                assert abs(int(said[1]) - after) <= 1, (name, chat, said[1], before, after)
+                checked += 1
+        click(page, f'.lb[data-s="m:{name}"]')
+    assert checked
+
+
+def test_a_kinds_results_follow_a_chosen_line(page):
+    settle(page)
+    ended = r"\d+ done.*|\d+ to fix.*|\d+ blocked.*"
+    lines = page.locator(f"{WORK} g[data-s^='r:']").evaluate_all("els => els.map(e => e.dataset.s)")
+    checked = 0
+    for line in lines:
+        kind = "k:" + line.split("|")[1]
+        if kind in ("k:~", "k:Lead"):
+            continue
+        whole = re.search(ended, hover_tip(page, kind))
+        page.locator(f"{WORK} g[data-s='{line}']").dispatch_event("click")
+        expect(page.locator(CHIPS)).to_have_count(1)
+        part, alone = re.search(ended, hover_tip(page, kind)), sum(1 for other in lines if other.endswith("|" + line.split("|")[1])) == 1
+        if whole and not alone:
+            assert not part or part[0] != whole[0], (line, whole[0])
+            checked += 1
+        page.locator(CHIPS).first.dispatch_event("click")
+        expect(page.locator(CHIPS)).to_have_count(0)
+    assert checked
+
+
+def test_a_provider_with_only_unpriced_usage_chosen_says_unpriced(page):
+    def unprice(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        for row in data["rows"]:
+            if data["models"][row[at["model"]]][1] == "claude-sonnet-5-6":
+                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
+                row[at["flags"]] = 1
+
+    patch_breakdown(page, unprice)
+    settle(page)
+    click(page, '.lb[data-s="m:Sonnet 5.6"]')
+    expect(page.locator(f"{ui.INSIGHTS} .i-pv [data-s='p:Claude'] b")).to_have_text("unpriced")
+    expect(page.locator(f"{ui.INSIGHTS} .i-pv [data-s='p:Codex'] b")).to_have_text("none")
+
+
+def test_a_chosen_midnight_hour_never_turns_into_its_day(browser, server):
+    from conftest import _rig_context
+    # A zone on the whole hour, so midnight starts both an hour and a day.
+    context, page, errors = _rig_context(browser, server, {"width": 720, "height": 608}, timezone_id="Etc/GMT+7")
+    try:
+        page.goto(server + "/runway.html?review=1&capture=tree")
+        page.wait_for_function("window.__tokenTrackerTest && document.querySelector('#dashboard-open')")
+        page.evaluate("() => { const t = window.__tokenTrackerTest; document.addEventListener('click', t.handleClick); document.addEventListener('keydown', t.handleKey); }")
+        settle(page)
+        pick_range(page, "24h")
+        bars = page.locator(f"{ui.INSIGHTS} [data-id=days] g[data-s^='b:']")
+        midnight = [s for s, name in bars.evaluate_all("els => els.map(e => [e.dataset.s, e.getAttribute('aria-label') || ''])") if name.startswith("12 AM")]
+        if not midnight:
+            pytest.skip("no usage in the midnight hour of the sample data")
+        page.locator(f"{ui.INSIGHTS} g[data-s='{midnight[0]}']").first.dispatch_event("click")
+        expect(page.locator(CHIPS)).to_have_count(1)
+        pick_range(page, "7d")
+        expect(page.locator(CHIPS)).to_have_count(0)
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_folded_models_without_a_price_say_so_with_history_off(page):
+    def unprice(route):
+        data = route.fetch().json()
+        claude = next(p for p in data["providers"] if p["name"] == "Claude")
+        claude["models"] = claude["models"][:1] + [{"name": f"claude-extra-{i}", "tokens": 10, "apiEquivalentCost": None, "unpriced": True} for i in range(8)]
+        for other in data["providers"]:
+            if other is not claude:
+                other["models"] = []
+        route.fulfill(json=data)
+
+    page.route("**/api/insights?*", unprice)
+    page.route("**/api/ledger/breakdown?*", lambda route: route.fulfill(json={"available": False, "reason": "Usage history is off"}))
+    page.locator(ui.OPEN).click()
+    pick_metric(page, "cost")
+    fold = page.locator(f"{ui.INSIGHTS} .i-totals > div", has_text="Other models").locator("b")
+    expect(fold).to_have_text("unpriced")

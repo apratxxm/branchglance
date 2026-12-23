@@ -52,7 +52,7 @@ def closed(page, count, limits):
     page.evaluate(ROWS, [count, limits])
     page.wait_for_function("document.body.dataset.notchMode === 'controls'")
     page.wait_for_timeout(500)
-    box(page, 328, page.evaluate("window.__tokenTrackerTest.notchHeight('controls')"))
+    box(page, 600, page.evaluate("window.__tokenTrackerTest.notchHeight('controls')"))
 
 
 def opened(page):
@@ -157,3 +157,22 @@ def test_the_pointer_does_not_drive_the_light(page):
             page.wait_for_timeout(60)
     assert page.evaluate(state) == before
     assert page.locator(".runway-hot, .runway-lit").count() == 0
+
+
+def test_nothing_in_the_header_moves_when_the_list_opens(page):
+    places = """() => Object.fromEntries([...document.querySelectorAll('.compact-toolbar :is(button,svg,.updated-marker,.compact-clock),.rr,.rr *')]
+      .map((el, index) => [index, el.getBoundingClientRect()]).filter(([, box]) => box.width)
+      .map(([index, box]) => [index, [box.x, box.y, box.width, box.height].map(value => Math.round(value * 10) / 10)]))"""
+    closed(page, 5, 2)
+    page.wait_for_timeout(400)
+    before = page.evaluate(places)
+    opened(page)
+    page.wait_for_timeout(400)
+    after = page.evaluate(places)
+    assert len(before) > 10
+    # The weekly limits sit under the list, so they go down with it. Nothing goes sideways or changes size.
+    assert {key: after[key][::2] for key in before} == {key: box[::2] for key, box in before.items()}
+    bar = page.locator(".compact-toolbar").bounding_box()
+    above = [key for key, box in before.items() if box[1] < bar["y"] + bar["height"]]
+    assert len(above) > 10
+    assert {key: after[key] for key in above} == {key: before[key] for key in above}

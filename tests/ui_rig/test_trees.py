@@ -261,7 +261,7 @@ HOST = """keepOpen => {
   api.get_keep_open = async () => ({keepOpen, keepOpenRevision: 1});
   api.set_notch = async (expanded, height, reduced, mode) => {
     window.__sent.push([mode, height]);
-    setTimeout(() => window.tokenTrackerPageBox(mode === 'inspect' ? 600 : 328, height, reduced ? 0 : 200), 0);
+    setTimeout(() => window.tokenTrackerPageBox(600, height, reduced ? 0 : 200), 0);
   };
   document.querySelector('.widget').addEventListener('pointerleave', () => window.__leaves++);
 }"""

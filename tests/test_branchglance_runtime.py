@@ -1090,7 +1090,7 @@ def test_unified_tree_static_assets_have_no_source_switch_and_share_provider_tra
     assert 'parentKey' in app and 'graphValue.edges' in app
     assert 'GPT-' in app and 'family[0].toUpperCase()' in app
     assert 'is-codex-model' in refined and 'is-claude-model' in refined
-    assert 'grid-template-columns:minmax(0,1fr) 112px 92px 72px' in refined
+    assert 'grid-template-columns:minmax(0,1fr) 112px 132px 72px' in refined
     assert '.runway-refined-title>.runway-agent-name{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' in refined
     assert '.runway-refined-title .runway-agent-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' in refined
     assert '.rr.provider-codex .rr-cd' in refined and '.rr.provider-claude .rr-cd' in refined
@@ -1103,7 +1103,7 @@ def test_unified_tree_static_assets_have_no_source_switch_and_share_provider_tra
     assert ".runway-refined-row::after{content:\"\";position:absolute;z-index:0;inset:0;border-radius:0;background:radial-gradient(" in refined
     assert ".chat[data-provider=\"Claude\"]>.row::after{background:radial-gradient(ellipse at 48% 110%,color-mix(in srgb,var(--claude-accent) 22%" in refined
     # A stuck parent is an opaque card face, so agent sheets pass under it.
-    assert "#chat-list .chat>.row{position:sticky;top:-10px;z-index:20;" in refined
+    assert "#chat-list .chat>.row{position:sticky;top:0;z-index:20;" in refined
     assert "background-color:var(--tree-claude-surface)" not in refined
     assert "background-color:var(--tree-codex-surface)" not in refined
     assert "linear-gradient(to bottom,var(--tree-claude-surface)" not in refined

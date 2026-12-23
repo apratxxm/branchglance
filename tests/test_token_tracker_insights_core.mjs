@@ -268,15 +268,17 @@ const val = (f, c) => IC.value(f, c);
   const rows = [R(10, 0, 0, 0), R(11, 1, 0, 0)];
   const ok = IC.decode(payloadFor("30d", { rows }));
   const total = ok.facts.reduce((s, f) => s + f.usd, 0);
-  assert.equal(IC.planMultiple(ok, { Claude: 20, Codex: 30 }), total / 50);
+  assert.deepEqual(IC.planMultiple(ok, { Claude: 20, Codex: 30 }), { times: total / 50, atLeast: false });
   assert.equal(IC.planMultiple(ok, { Claude: 20 }), null, "Codex has usage but no price");
   assert.equal(IC.planMultiple(ok, { Claude: 20, Codex: 0 }), null);
   assert.equal(IC.planMultiple(IC.decode(payloadFor("7d", { rows })), { Claude: 20, Codex: 30 }), null, "not 30d");
-  assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { cost: null, flags: 1 })] })), { Claude: 20 }), null, "unpriced row");
-  assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { flags: 2 })] })), { Claude: 20 }), null, "lower bound");
-  assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows, coverage: { status: "catching-up", observedFrom: "2026-11-01T00:00:00Z", gapCount: 0 } })), { Claude: 20, Codex: 30 }), null, "coverage incomplete");
-  assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows, observed: "2026-12-01T00:00:00Z" })), { Claude: 20, Codex: 30 }), null, "history starts after range");
-  assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0)] })), { Claude: 20 }), 6 / 20);
+  assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { cost: null, flags: 1 })] })), { Claude: 20 }), null, "nothing priced");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0), R(11, 0, 0, 0, { cost: null, flags: 1 })] })), { Claude: 20 }), { times: 6 / 20, atLeast: true }, "unpriced row");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { flags: 2 })] })), { Claude: 20 }), { times: 6 / 20, atLeast: true }, "lower bound");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { flags: 2 })] })), { Claude: 20, Codex: 30 }), { times: 6 / 50, atLeast: true }, "a plan with unread usage still counts");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows, coverage: { status: "catching-up", observedFrom: "2026-11-01T00:00:00Z", gapCount: 0 } })), { Claude: 20, Codex: 30 }), { times: total / 50, atLeast: true }, "coverage incomplete");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows, observed: "2026-12-01T00:00:00Z" })), { Claude: 20, Codex: 30 }), { times: total / 50, atLeast: true }, "history starts after range");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0)] })), { Claude: 20 }), { times: 6 / 20, atLeast: false });
 }
 
 // ---- formatting and small maths

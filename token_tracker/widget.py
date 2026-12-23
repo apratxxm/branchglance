@@ -636,8 +636,8 @@ NOTCH_WIDTH = 680
 NOTCH_COLLAPSED_HEIGHT = 148
 NOTCH_MIN_HEIGHT, NOTCH_DEFAULT_HEIGHT = NOTCH_COLLAPSED_HEIGHT, 560
 COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard", "settings"}
-COMPACT_NOTCH_SIZES = {"idle": (328, 100), "rest": (328, 100),
-                       "controls": (328, 126), "inspect": (600, 114),
+COMPACT_NOTCH_SIZES = {"idle": (600, 100), "rest": (600, 100),
+                       "controls": (600, 126), "inspect": (600, 114),
                        "dashboard": (806, 676), "settings": (540, 470)}
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
 COMPACT_SETTINGS_HEIGHTS = (240, 676)
@@ -1115,6 +1115,9 @@ def _notch_transition_frame(start, target, progress):
     if eased <= 0:
         return tuple(start)
     width, height, y = (start[i] + (target[i] - start[i]) * eased for i in (0, 1, 3))
+    if (start[0], start[2]) == (target[0], target[2]):
+        # Opening and closing the list only change the height: moving the window sideways drags the page with it.
+        return start[0], round(height), start[2], round(y)
     width = round(width / 2) * 2
     centre = (start[2] + start[0] / 2) + ((target[2] + target[0] / 2) - (start[2] + start[0] / 2)) * eased
     return width, round(height), round(centre - width / 2), round(y)

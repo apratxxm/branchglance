@@ -28,6 +28,9 @@ def shot(page, name):
 @pytest.fixture
 def fixed(page):
     page.set_viewport_size(PAGE)
+    # The capture fixture pins the list to its box once the sample data lands; the app never does.
+    page.wait_for_function("document.querySelector('.layout').style.minWidth === '100%'")
+    page.evaluate("() => { for (const name of ['width', 'min-width']) document.querySelector('.layout').style.removeProperty(name); }")
     box(page, 328, 110)
     return page
 

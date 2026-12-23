@@ -258,19 +258,21 @@ function heatLevel(v,sorted){
   const frac=lo/n;
   return HEAT.filter(q=>frac>=q).length;
 }
-// withheld unless the whole month is priced and complete
+// {times,atLeast}: what the month is worth against its plans. With history or prices missing it is a lower
+// bound, so it counts every plan with a price, even one whose usage hasn't been read.
 function planMultiple(M,prices){
-  if(M.range!=='30d'||M.since!=null||!M.coverage||M.coverage.status!=='complete')return null;
-  let total=0;
+  if(M.range!=='30d'||!M.coverage)return null;
+  let total=0,atLeast=M.since!=null||M.coverage.status!=='complete';
   const used=new Set();
   for(const f of M.facts){
-    if((f.flags&15)||f.usd==null)return null;
-    total+=f.usd;
+    if((f.flags&15)||f.usd==null)atLeast=true;
+    total+=f.usd||0;
     if(f.t>0)used.add(f.p);
   }
+  if(atLeast)for(const p in prices||{})if(prices[p]>0)used.add(p);
   let plans=0;
   for(const p of used){const x=prices&&prices[p];if(!(x>0))return null;plans+=x}
-  return plans>0?total/plans:null;
+  return plans>0&&total>0?{times:total/plans,atLeast}:null;
 }
 
 return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
@@ -294,7 +296,7 @@ const InsightsPage=(()=>{
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
   const kindOfSel=s=>s.slice(0,s.indexOf(":")),arg=s=>s.slice(s.indexOf(":")+1);
 
-  let drawn=null,host=null,view=null,root=null,pins=[],stamps=new Map(),panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
+  let drawn=null,host=null,view=null,root=null,pins=[],stamps=new Map(),hourlyPins=false,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
   // others: what "Other models" and "Other work" stand for; folded: what is drawn folded now.
   let others={m:null,k:null},unfolded=false,folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
   let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null;
@@ -422,7 +424,9 @@ const InsightsPage=(()=>{
       say(s){
         const key=arg(s);
         if(chatProvider(key)==="Codex")return "Size not recorded";
-        return `<span class="pe">${C.pct((long.get(key)||0)/(whole.get(key)||1))} ${verb()} past 100K</span>`;
+        // The same rows and selections as the chat's figure.
+        const o=own(s),g=narrowedBy(o.sels),mine=weight(s),past=o.rows.filter(longRow).reduce((a,f)=>a+value(f)*mine(f)*g(f),0);
+        return `<span class="pe">${C.pct(past/(o.v||1))} ${verb()} past 100K</span>`;
       },
       paint(g){
         const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g);
@@ -524,7 +528,7 @@ const InsightsPage=(()=>{
       title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
       say(s){
         const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
-        const other=matches(pins.filter(p=>C.dim(p)!==t&&!(t==="k"&&p[0]==="r"))),mine=weight(s),on=j=>other(j)&&mine(j)>0;
+        const other=matches(own(s).sels),mine=weight(s),on=j=>other(j)&&mine(j)>0;
         const v=found(on),ended=t==="k"?counts(count(arg(s),other)):"";
         return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`:ended&&", "+ended;
       },
@@ -612,7 +616,7 @@ const InsightsPage=(()=>{
   function modelsOff(){
     const list=(M().modelTotals||[]).map(m=>({name:m.name,provider:m.provider,v:cost?m.usd:m.t,partial:m.partial})).filter(m=>m.v==null||m.v>0).sort((a,b)=>(b.v||0)-(a.v||0));
     const folds=list.length>CAP,open=folds&&unfolded,shownRows=open?list.slice():list.slice(0,CAP);
-    if(folds&&!open)shownRows[CAP-1]={fold:true,name:"Other models",provider:null,v:list.slice(CAP-1).reduce((a,m)=>a+(m.v||0),0),partial:list.slice(CAP-1).some(m=>m.partial||m.v==null)};
+    if(folds&&!open)shownRows[CAP-1]={fold:true,name:"Other models",provider:null,v:list.slice(CAP-1).reduce((a,m)=>m.v==null?a:(a||0)+m.v,null),partial:list.slice(CAP-1).some(m=>m.partial||m.v==null)};
     const max=Math.max(...shownRows.map(m=>m.v||0),1e-9);
     const html=`<div class="i-totals">${shownRows.map(m=>`<div><span style="color:${textOf(m.provider)}">${m.fold?'<button type="button" class="i-less" data-i="fold" aria-expanded="false">Other models</button>':esc(m.name)}</span><i><u style="width:${(m.v||0)/max*100}%;--c:${colorOf(m.provider)}"></u></i><b>${m.v==null?"unpriced":(cost&&m.partial?"at least ":"")+fmt(m.v)}</b></div>`).join("")}${open?'<button type="button" class="i-less" data-i="fold" aria-expanded="true">Show fewer</button>':""}</div>`;
     return {title:"Models",cols:1,html,say:()=>"",paint:()=>""};
@@ -630,9 +634,13 @@ const InsightsPage=(()=>{
   function planHTML(){
     if(!cost||view.mode!=="full")return "";
     const month=C.planMultiple(M(),view.prices);
-    if(month!=null)return `<span class="xp"><b>${month<1?C.pct(month):Math.round(month).toLocaleString("en-US")+"×"}</b> ${month<1?"of ":""}${narrow?"your plans":"what your plans cost"}</span>`;
-    const m=M(),t=C.totals(facts,true);
-    if(m.range!=="30d"||m.since||m.coverage?.status!=="complete"||t.missing||t.atLeast||t.incomplete)return "";
+    if(month){
+      const {times,atLeast}=month,least=atLeast?"at least ":"",round=atLeast?Math.floor:Math.round;
+      if(times<1){const part=atLeast?Math.floor(times*100)/100:times;return part||!atLeast?`<span class="xp">${least}<b>${C.pct(part)}</b> of ${narrow?"your plans":"what your plans cost"}</span>`:"";}
+      return `<span class="xp">${least}<b>${round(times).toLocaleString("en-US")}×</b> ${narrow?"your plans":"what your plans cost"}</span>`;
+    }
+    const m=M();
+    if(m.range!=="30d"||!m.coverage)return "";
     const need=[...new Set(facts.filter(f=>f.t>0).map(f=>f.p))].find(p=>PROVIDERS.includes(p)&&!view.prices[p]);
     return need?`<span class="xp"><button type="button" class="i-link" data-dashboard-action="set-plan" data-dashboard-plan-provider="${esc(need)}">Set plan price</button></span>`:"";
   }
@@ -692,7 +700,7 @@ const InsightsPage=(()=>{
     }
     $$("[data-s]",root).forEach(e=>e.classList.toggle("me",me.has(e.dataset.s)));
     const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
-    $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],rows=facts.filter(f=>f.p===p);e.textContent=unpriced(rows)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
+    $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],rows=facts.filter(f=>f.p===p&&w(f)>0);e.textContent=unpriced(rows)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
     const hl=$(".i-hl",root);
     const left=kept?facts.filter(f=>w(f)>0):facts,empty=kept&&!left.length,unknown=kept&&unpriced(left),more=!empty&&!unknown&&floor(mine);
     const part=kept&&more?`<span class="i-part" title="${TIP}">${esc(unit(mine))}</span>`:"",share=empty?"":`<span class="share">${C.pct(total?v/total:0)}</span>`;
@@ -842,15 +850,15 @@ const InsightsPage=(()=>{
     if(box)wave={t:performance.now(),x:box.left+box.width/2,y:box.top+box.height/2};
     paint();wakeLight();relight();
   }
-  // A kept day stays the same day when the data moves under it.
-  function remember(){stamps=new Map(pins.filter(p=>C.dim(p)==="b").map(p=>[p,bucketDate(parseInt(arg(p),10))?.getTime()]));}
+  // A kept day stays the same day when the data moves under it. An hour never turns into a day, nor a day into an hour.
+  function remember(){hourlyPins=M().hourly;stamps=new Map(pins.filter(p=>C.dim(p)==="b").map(p=>[p,bucketDate(parseInt(arg(p),10))?.getTime()]));}
   // After new data, a selection stays unless its item has gone.
   function restorePins(){
     pins=pins.flatMap(p=>{
       const t=kindOfSel(p);let s=p;
       if(t==="t")return [];
       if(t==="b"||t==="s"){
-        const i=M().buckets.findIndex(b=>b.date.getTime()===stamps.get(p));
+        const i=hourlyPins!==M().hourly?-1:M().buckets.findIndex(b=>b.date.getTime()===stamps.get(p));
         if(i<0)return [];
         s=t==="b"?"b:"+i:`s:${i}_${arg(p).split("_")[1]}`;
       }
