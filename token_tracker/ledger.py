@@ -387,6 +387,9 @@ class Ledger:
             verifying = sum(int(store.meta_value(conn, "verifyingBytes:" + name) or 0) for name in allowed)
         verifying = max(verifying, store.verification_debt_bytes(conn, allowed))
         collected = set(json.loads(store.meta_value(conn, "collected") or "[]"))
+        since = store.oldest_debt_epoch(conn, [name for name in allowed if name in collected])
+        failed = [store.meta_value(conn, "lastReadFailureAt:" + name) for name in allowed]
+        failed = [int(value) for value in failed if value is not None]
         selected = allowed + ["*"]
         placeholders = ",".join("?" for _ in selected)
         counts = {name: int(value or 0) for name, value in conn.execute(
@@ -433,7 +436,10 @@ class Ledger:
             "verifyingBytes": verifying,
             "gaps": gaps,
             "gapCount": gap_count,
+            "verifyingSince": _iso(int(since)) if since is not None else None,
+            "omissions": omissions,
             "readFailures": counts.get("readFailures", 0),
+            "lastReadFailureAt": _iso(max(failed)) if failed else None,
             "truncations": counts.get("truncations", 0),
             "replacements": counts.get("replacements", 0),
             "malformedLines": counts.get("malformedLines", 0),
