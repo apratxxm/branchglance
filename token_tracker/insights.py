@@ -363,6 +363,32 @@ class LimitPeakStore:
             except OSError:
                 return
 
+    def days(self, providers: list[str], dates: set[str]) -> list[dict[str, Any]]:
+        """Recorded days inside `dates`, each with whether a limit was hit that day.
+
+        A five-hour peak of 100 is a hit. A weekly 100 stays up until its reset, so it is a hit only when the
+        provider's previous day with a weekly reading (inside or before the range) was below 100, was 7 or
+        more days earlier, or doesn't exist.
+        """
+        with _path_lock(self.path):
+            rows = self._read_locked()
+        result = []
+        previous: dict[str, tuple[date, float]] = {}
+        for (provider, day), values in sorted(rows.items(), key=lambda item: (item[0][1], item[0][0])):
+            if provider not in providers:
+                continue
+            when = date.fromisoformat(day)
+            five, weekly = values.get("fiveHour"), values.get("weekly")
+            hit = five is not None and five >= 100
+            if weekly is not None:
+                before = previous.get(provider)
+                if weekly >= 100 and (before is None or before[1] < 100 or (when - before[0]).days >= 7):
+                    hit = True
+                previous[provider] = (when, weekly)
+            if day in dates:
+                result.append({"date": day, "provider": provider, "fiveHour": five, "weekly": weekly, "hit": hit})
+        return result
+
     def peaks(self, providers: list[str], dates: set[str]) -> dict[str, dict[str, float | None]]:
         result = {name: {"fiveHour": None, "weekly": None} for name in providers}
         if not result:
@@ -420,7 +446,7 @@ def record_limit_peaks(snapshot: dict[str, Any], *, allowed_names: set[str],
 
 def _empty(range_name: str, generated_at: str | None = None) -> dict[str, Any]:
     return {"range": range_name, "generatedAt": generated_at or datetime.now(timezone.utc).isoformat(),
-            "providers": []}
+            "providers": [], "limitDays": []}
 
 
 def build_insights(snapshot: dict[str, Any], range_name: str, *,
@@ -525,7 +551,8 @@ def build_insights(snapshot: dict[str, Any], range_name: str, *,
         })
     return {"range": range_name,
             "generatedAt": snapshot.get("generatedAt") or local_now.astimezone(timezone.utc).isoformat(),
-            "providers": response_providers}
+            "providers": response_providers,
+            "limitDays": store.days([str(item["name"]) for item in visible], peak_dates)}
 
 
 class InsightsCache:
