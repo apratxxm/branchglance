@@ -628,7 +628,7 @@ def _keep_running(rows: list[dict[str, Any]], held: set[str], now: float) -> Non
         while row is not None:
             working[row["id"]] = row
             row = by_id.get(row.get("parentId"))
-    at = claude_events.iso(now)
+    at = claude_events.iso(int(now))  # down, so the age is never below zero
     for row in working.values():
         observed = _epoch(row["executionObservedAt"])
         if row["executionStatus"] != "running" or observed is None or now - observed <= _OPEN_CALL_REFRESH_SECONDS:

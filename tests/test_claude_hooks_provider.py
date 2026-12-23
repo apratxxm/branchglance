@@ -1254,3 +1254,10 @@ def test_parent_keeps_its_own_cap_after_the_child_ends(world):
     rows = waiting_on_agent(world, 600, 300, [ev(NOW - 200, "SubagentStop", agent_id="haiku")])
     assert shows_running(rows[f"{SID}:sonnet"]) and shows_running(rows[SID])
     assert rows[f"{SID}:haiku"]["executionStatus"] != "running"
+
+
+def test_held_row_is_never_observed_after_now(world):
+    now = int(NOW) + 0.9999999  # would round up to the next second
+    quiet_call(world, 300)
+    row = world.rows(now=now)[SID]
+    assert claude_provider._epoch(row["executionObservedAt"]) <= now
