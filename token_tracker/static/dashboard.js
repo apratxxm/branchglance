@@ -394,9 +394,9 @@ const InsightsPage=(()=>{
   }
 
   // ---- Models, work and results: which model did which work, and how that work ended
-  // Each model and kind is a block; fine wires join them, more of them for more spend.
-  const WIRES=7,PULSE_W=180,PULSE_MS=2000,PULSE_A=.9;
-  let pulses=[],hoverWork=false,lightWires=null;
+  // One line per model and kind, as thick as its spend. Names and amounts are plain text at its ends.
+  const LINE=3,LIGHTS=7,LIGHT_MS=2300,LIGHT_GAP=170,TAIL=120;
+  let light=null,lineFrame=0,hoverWork=false,fresh=true,flows=[],span=[0,0];
   function workPanel(w){
     const m=M(),jobs=m.jobs,tagged=m.tagged,results=tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
     const key=f=>modelKeyOf(f)+"|"+kindKeyOf(f),edges=C.group(facts,key,value),byModel=C.group(facts,modelKeyOf,value),byKind=C.group(facts,kindKeyOf,value);
@@ -405,56 +405,58 @@ const InsightsPage=(()=>{
     // By spend; the rows that stand for "everything else" come last.
     const rest=k=>k==="~"||k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
     const mo=order(byModel),ko=order(byKind);
-    const rcol=results&&!nar,pitch=nar?40:27,bh=nar?34:22,H=Math.max(mo.length,ko.length,nar?0:CAP)*pitch;
-    const lw=nar?Math.round(w*.38):168,kw=nar?Math.round(w*.34):136,rw=rcol?104:0,x1=w-kw-(rw?rw+12:0),span=x1-lw;
-    const cy=(list,n)=>list.indexOf(n)*pitch+bh/2;
+    const rcol=results&&!nar,rows=Math.max(mo.length,ko.length),H=nar?rows*40:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
+    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142,rw=rcol?76:0,x1=w-kw-(rw?rw+18:0);
+    // The shorter side sits centred against the longer one.
+    const top=(list,n)=>(H-list.length*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
     const providerOf=n=>n==="~"?null:providerOfModel(n);
-    // Wires leave and arrive evenly spaced, in the order of the block at the other end, so they do not cross at a block.
-    const most=Math.max(...byModel.values(),...byKind.values(),1e-9);
-    const list=[...edges].map(([k,v])=>{const[a,b]=k.split("|");return {k,a,b,v,n:Math.max(1,Math.round(v/most*WIRES)),p:[],q:[]};});
+    // Lines leave and arrive in the order of the row at the other end, so they do not cross at a name.
+    const list=[...edges].filter(e=>e[1]>0).map(([k,v])=>{const[a,b]=k.split("|");return {k,a,b,v,c:providerOf(a)};}).sort((a,b)=>b.v-a.v),big=list[0]?.v||1;
+    const thick=v=>Math.max(.9,v/big*LINE);
     const ports=(end,other,names,far,out)=>{for(const name of names){
-      const own=list.filter(e=>e[end]===name).sort((x,y)=>far.indexOf(x[other])-far.indexOf(y[other])),total=own.reduce((s,e)=>s+e.n,0),gap=Math.min(3,(bh-8)/Math.max(1,total-1));
-      let y=cy(names,name)-gap*(total-1)/2;
-      for(const e of own)for(let i=0;i<e.n;i++){e[out].push(+y.toFixed(2));y+=gap;}
+      const own=list.filter(e=>e[end]===name).sort((x,y)=>far.indexOf(x[other])-far.indexOf(y[other])),sum=own.reduce((s,e)=>s+thick(e.v),0),gap=own.length>1?Math.min(2.6,(bh-sum)/(own.length-1)):0;
+      let y=cy(names,name)-(sum+gap*(own.length-1))/2;
+      for(const e of own){const t=thick(e.v);e[out]=+(y+t/2).toFixed(2);y+=t+gap;}
     }};
     ports("a","b",mo,ko,"p");ports("b","a",ko,mo,"q");
-    const cx=lw+span/2,wires=new Map(list.map(e=>[e.k,{v:e.v,c:providerOf(e.a),d:e.p.map((p,i)=>`M${lw} ${p}C${cx} ${p} ${cx} ${e.q[i]} ${x1} ${e.q[i]}`)}]));
+    span=[lw,x1];
+    const cx=(lw+x1)/2,wires=new Map(list.map(e=>[e.k,{...e,d:`M${lw} ${e.p}C${cx} ${e.p} ${cx} ${e.q} ${x1} ${e.q}`}]));
     const block=(names,t,x,bw)=>names.map(n=>{
-      const y=names.indexOf(n)*pitch,name=t==="m"?modelLabel(n):kindLabelOf(n),max=Math.floor((bw-(nar?16:62))/6.8);
+      const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),max=Math.floor((bw-(nar?0:unpriced(facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n))?72:58))/7.2);
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"><title>${esc(name)}</title><rect x="${x+.5}" y="${y+.5}" width="${bw-1}" height="${bh-1}" rx="5"/><text class="nn" x="${x+8}" y="${y+15}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x+8:x+bw-8}" y="${y+(nar?29:15)}"></text></g>`;
+      return `<g class="lb" data-s="${t}:${esc(n)}"><title>${esc(name)}</title><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw}" y="${y+(nar?32:16)}"></text></g>`;
     }).join("");
-    const bySize=[...wires].sort((a,b)=>b[1].v-a[1].v);
-    const flow=svg(bySize.map(([n,r])=>`<g data-s="r:${esc(n)}"><path class="gh" stroke="${colorOf(r.c)}" d="${r.d.join("")}"/><path class="hit" d="${r.d[r.d.length>>1]}"/><path class="lt rb" data-r="${esc(n)}" stroke="${colorOf(r.c)}"/></g>`).join("")
-      +block(mo,"m",0,lw)+block(ko,"k",x1,kw),w,H);
-    lightWires={wires,x:lw,w:span,h:H};
-    // Results share one scale, so one job looks like one job.
+    // Lines soften into the text at both ends.
+    const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
+    const inks=[null,...PROVIDERS].map((p,i)=>`<linearGradient id="i-ink-${i}" gradientUnits="userSpaceOnUse" x1="${lw}" x2="${x1}" y1="0" y2="0">${[[0,.15],[.16,1],[.84,1],[1,.15]].map(([at,o])=>`<stop offset="${at}" style="stop-color:${p?colorOf(p):"#98a3c7"};stop-opacity:${o}"/>`).join("")}</linearGradient>`).join("");
+    // Small flows are drawn first and fainter, so the big ones read at a glance.
+    const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.42+.58*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
+      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10),w,H);
+    // How each kind's finished jobs split; the head gives the counts.
     const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>jobs.some(j=>kindKeyOf(j)===k)):[],baseCount=new Map(jobKinds.map(k=>[k,count(k,()=>true)]));
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
-    // The words after a bar (the counts, or "N high") share one slot; the longest bar fills what is left of the column.
-    const words=k=>{const c=baseCount.get(k).filter(Boolean);return Math.max(c.join("").length*7+5*(c.length-1),k==="Review"?(String(found(j=>kindKeyOf(j)===k)[0]).length+5)*6.5:0);};
-    const px=(rw-8-Math.max(30,...jobKinds.map(words)))/Math.max(10,...jobKinds.map(k=>tot(baseCount.get(k))));
-    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${ko.indexOf(k)*pitch}px"><div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><u></u></i>`).join("")}</div><span class="tl"><span class="cn">${RESULT.map((_,i)=>`<b style="color:${RESULT_COLOR[i]}"></b>`).join("")}</span>${k==="Review"?'<b class="hi red"></b>':""}</span></div>`).join(""):"";
+    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px"><div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><u></u></i>`).join("")}</div>${k==="Review"?'<b class="hi red"></b>':""}</div>`).join(""):"";
     const matches=s=>{if(!s||kindOfSel(s)==="x")return ()=>true;const g=weight(s);return j=>g(j)>0;};
     const reviewText=(v,short)=>`${short?"":"Found "}<span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`;
-    const light=`<div class="i-wl" aria-hidden="true" style="left:${lw}px;width:${span}px;height:${H}px">${PROVIDERS.map(p=>`<i data-p="${p}" style="--c:${colorOf(p)}"><u></u></i>`).join("")}</div>`;
+    const counts=a=>[[a[0],"grn","done"],[a[1],"yel","to fix"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
     return {
-      title:results?nar?"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${light}${resultRows}</div>`,
+      title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
       say(s){
         const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
-        const v=found(matches(s));
-        return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`:"";
+        const v=found(matches(s)),ended=t==="k"?counts(count(arg(s),()=>true)):"";
+        return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`:ended&&", "+ended;
       },
       paint(g,kept,s){
         const lit=C.group(facts,key,g),mm=C.group(facts,modelKeyOf,g),kk=C.group(facts,kindKeyOf,g);
-        // A partly chosen flow lights that share of its wires.
-        const on_=new Map();
+        // A partly chosen flow lights that share of its thickness.
         for(const e of $$("[data-r]",this.el)){
-          const r=wires.get(e.dataset.r),v=lit.get(e.dataset.r)||0,n=v&&r.v?Math.max(1,Math.round(Math.min(1,v/r.v)*r.d.length)):0,d=r.d.slice(0,n).join("");
-          e.setAttribute("d",d);if(d)on_.set(e.dataset.r,{c:r.c,d});
+          const r=wires.get(e.dataset.r),v=lit.get(e.dataset.r)||0;
+          e.style.strokeWidth=(v?Math.min(thick(r.v),Math.max(.9,thick(r.v)*v/r.v)):0).toFixed(2);
         }
-        mask(this.el,on_);
+        const before=flows.map(r=>r.d).join();
+        flows=C.rank(lit).filter(x=>x[1]>0&&wires.has(x[0])).slice(0,LIGHTS).map(([k])=>({...wires.get(k),w:thick(wires.get(k).v)}));
+        if(hoverWork&&!play&&before!==flows.map(r=>r.d).join())pulse(Infinity);
         for(const e of $$(".lb",this.el)){
           const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,own=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
           e.classList.toggle("no",!v&&(Boolean(s)||!unpriced(own)));
@@ -468,17 +470,13 @@ const InsightsPage=(()=>{
           const k=arg(e.dataset.s),c=count(k,on),b=baseCount.get(k),full=kept&&tot(c)?c:b;
           if(k==="Review"&&(!s||kept)){const high=found(on)[0];$(".hi",e).textContent=high?high+" high":"";}
           e.classList.toggle("no",Boolean(s)&&!tot(c));
-          $$("i",e).forEach((q,i)=>{q.style.width=full[i]*px+"px";$("u",q).style.width=full[i]?c[i]/full[i]*100+"%":"0%";});
-          $$(".cn b",e).forEach((q,i)=>{q.textContent=c[i]||"";});
+          $$("i",e).forEach((q,i)=>{q.style.flexGrow=full[i];q.hidden=!full[i];$("u",q).style.width=full[i]?c[i]/full[i]*100+"%":"0%";});
         }
         const a=C.rank(mm)[0],b=C.rank(kk)[0];
         this.el.style.setProperty("--gl",a&&providerOf(a[0])==="Codex"?"108 114 255":"232 129 63");
         if(!a)return "Nothing";
         if(results&&kept&&s&&"kr".includes(s[0])&&s.endsWith("Review")){const v=found(on);if(tot(v))return reviewText(v,narrow);}
-        if(results){
-          const text=[[ended[0],"grn","done"],[ended[1],"yel","to fix"],[ended[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
-          return text||"No finished jobs";
-        }
+        if(results)return counts(ended)||"No finished jobs";
         if(!b)return "";
         if(s&&s[0]==="m")return `Mostly <b>${esc(kindLabelOf(b[0]))}</b>`;
         if(nar)return `Mostly <b>${esc(modelLabel(a[0]))}</b>`;
@@ -486,29 +484,40 @@ const InsightsPage=(()=>{
         return `Mostly <b>${esc(modelLabel(a[0]))}</b>${doing&&doing!=="Other"&&doing!=="~"?`, on ${esc(kindLabelOf(doing).toLowerCase())}`:""}`;
       }};
   }
-  // ---- the light in the wires: one moving band per provider, seen only through that provider's chosen wires
-  function mask(el,chosen){
-    const at=lightWires;if(!at)return;
-    for(const layer of $$(".i-wl i",el)){
-      const d=[...chosen.values()].filter(r=>r.c===layer.dataset.p).map(r=>r.d).join("");
-      const url=d?`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${at.w}" height="${at.h}" viewBox="${at.x} 0 ${at.w} ${at.h}"><path d="${d}" fill="none" stroke="#000" stroke-width="5" stroke-opacity=".18"/><path d="${d}" fill="none" stroke="#000" stroke-width="1.6"/></svg>`)}")`:"";
-      if(layer.dataset.url!==url){layer.dataset.url=url;layer.style.maskImage=url;layer.style.webkitMaskImage=url;layer.hidden=!url;}
-    }
+  // ---- the light in the lines: a soft streak runs along each of the largest chosen flows, from model to work
+  const lightLayer=()=>panels.work?.el&&$(".i-fl",panels.work.el);
+  // Lines only ever run rightwards, so a gradient window sliding along x follows every curve.
+  function quiet(){light=null;cancelAnimationFrame(lineFrame);lineFrame=0;const layer=lightLayer();if(layer)layer.innerHTML="";}
+  function dress(){
+    const layer=lightLayer();if(!layer||!light)return;
+    layer.innerHTML=flows.map((r,i)=>{
+      const c=colorOf(r.c),hot=`color-mix(in srgb,${c} 22%,#fff)`,stop=(at,color,o)=>`<stop offset="${at}" style="stop-color:${color};stop-opacity:${o}"/>`;
+      return `<linearGradient id="i-run-${i}" gradientUnits="userSpaceOnUse" x1="-1" x2="0" y1="0" y2="0">${stop(0,c,0)+stop(.5,`color-mix(in srgb,${c} 65%,#fff)`,.45)+stop(.82,hot,1)+stop(1,hot,0)}</linearGradient>`
+        +`<g opacity="0">${[[9,.06],[5,.1],[2.4,.16],[.5,1]].map(([wide,o])=>`<path d="${r.d}" stroke="url(#i-run-${i})" stroke-width="${(r.w+wide).toFixed(2)}" stroke-opacity="${o}"/>`).join("")}</g>`;
+    }).join("");
   }
-  function quiet(){for(const a of pulses)a.cancel?.();pulses=[];}
   // Nothing moves unless asked: once on opening or a click, and while the pointer rests on the panel.
-  function pulse(times=1){
+  function pulse(times=1,wait=0){
     quiet();
-    const el=panels.work?.el;
-    if(still()||document.hidden||!el||!lightWires)return;
-    for(const u of $$(".i-wl i:not([hidden]) u",el)){
-      // It fades in and out inside the wires, so no pass starts or ends with a jump.
-      const a=u.animate?.([{transform:`translateX(${-PULSE_W*.6}px)`,opacity:0},{opacity:PULSE_A,offset:.25},{opacity:PULSE_A,offset:.75},{transform:`translateX(${lightWires.w-PULSE_W*.4}px)`,opacity:0}],{duration:PULSE_MS,iterations:times,easing:"ease-in-out"});
-      if(a)pulses.push(a);
-    }
+    if(still()||document.hidden||!lightLayer()||!flows.length||typeof requestAnimationFrame!=="function")return;
+    light={t0:performance.now()+wait,times};dress();lineFrame=requestAnimationFrame(lineStep);
+  }
+  function lineStep(t){
+    lineFrame=0;
+    if(!light||!root?.isConnected)return;
+    let left=false;
+    $$("linearGradient",lightLayer()).forEach((e,i)=>{
+      const x=(t-light.t0-i*LIGHT_GAP)/LIGHT_MS,on=x>=0&&x<light.times,f=x-Math.floor(x);
+      if(x<light.times)left=true;
+      const at=on?span[0]+(f*f*(3-2*f)*.6+f*.4)*(span[1]-span[0]+TAIL):-1;
+      e.setAttribute("x1",(at-TAIL).toFixed(1));e.setAttribute("x2",at.toFixed(1));
+      // It fades in as it leaves the model and out as it reaches the work.
+      e.nextElementSibling.setAttribute("opacity",on?Math.min(1,f*3.5,(1-f)*5).toFixed(2):"0");
+    });
+    if(left)lineFrame=requestAnimationFrame(lineStep);else quiet();
   }
   // Leaving lets the light already on its way arrive.
-  function settle(){for(const a of pulses){const n=a.effect?.getComputedTiming?.().currentIteration;if(n!=null)a.effect.updateTiming({iterations:n+1});}}
+  function settle(){if(light)light.times=Math.max(1,Math.ceil((performance.now()-light.t0)/LIGHT_MS));}
   function watch(on){if(on===hoverWork)return;hoverWork=on;if(on)pulse(Infinity);else settle();}
 
   // ---- history off or starting: day bars stay, chats say how to get them, models show totals only
@@ -814,8 +823,12 @@ const InsightsPage=(()=>{
     const heroEl=$(".i-hero",root);if(heroEl)roving(heroEl);
     lights=$$(".i-p",root).map(el=>({el,x:null,y:0,a:0}));
     paint();
-    if(how){enter(how===2);pulse();}
+    if(how)enter(how===2);
+    // Every opening runs the light once; a redraw with new data lets it carry on.
+    if(how||fresh)pulse(hoverWork?Infinity:1,fresh?450:0);
+    else if(light)dress();
     else if(hoverWork)pulse(Infinity);
+    fresh=false;
     replayButton();wakeLight();
     if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
     else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
@@ -830,7 +843,7 @@ const InsightsPage=(()=>{
   }
   // Closing the page forgets the selection; nothing keeps running behind it.
   function reset(){
-    quiet();hoverWork=false;
+    quiet();hoverWork=false;fresh=true;
     if(play){cancelAnimationFrame(play);play=0;}
     cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);clearTimeout(hoverTimer);
     pin=null;pinAt=null;pointer=null;wave=null;shown=0;

@@ -364,3 +364,74 @@ def test_untrusted_model_and_chat_names_stay_text(page):
         page.keyboard.press("Escape")
     assert hostile[1] in page.locator(f"{ui.INSIGHTS} .li span").first.text_content()
     assert hostile[0] in page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:'] title").first.text_content()
+
+
+WORK = f"{ui.INSIGHTS} [data-id=work]"
+LIGHT = f"{WORK} .i-fl path"
+
+
+def test_lines_join_plain_names_and_follow_the_spend(page):
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        open_insights(page)
+    data = response.value.json()
+    pick_metric(page, "cost")
+    # Names sit on the panel itself: nothing visible is drawn behind them.
+    assert page.locator(f"{WORK} .lb rect").evaluate_all(
+        "els => els.length && els.every(e => { const s = getComputedStyle(e); return [s.fill, s.stroke].every(c => c === 'none' || c === 'rgba(0, 0, 0, 0)'); })")
+    names = page.locator(f"{WORK} .lb").evaluate_all("els => els.map(e => e.dataset.s)")
+    lines = page.locator(f"{WORK} g[data-s^='r:']").evaluate_all(
+        "els => els.map(e => ({pair: e.dataset.s.slice(2), width: +e.querySelector('.gh').getAttribute('stroke-width')}))")
+    assert lines and all({f"m:{line['pair'].split('|')[0]}", f"k:{line['pair'].split('|')[1]}"} <= set(names) for line in lines)
+    at = {name: i for i, name in enumerate(data["columns"])}
+    spend = {}
+    for row in data["rows"]:
+        pair = (row[at["model"]], row[at["kind"]])
+        spend[pair] = spend.get(pair, 0) + sum(row[at[part]] or 0 for part in ("costOut", "costNew", "costRead"))
+    widths = [line["width"] for line in lines]
+    # Drawn smallest first, and the thickest line is the largest flow.
+    assert widths == sorted(widths) and widths[-1] == 3 and min(widths) >= .9
+    assert len(lines) <= sum(value > 0 for value in spend.values())
+
+
+def test_results_split_the_line_and_the_head_counts_them(page):
+    open_insights(page)
+    row, head = page.locator(f"{WORK} .rs[data-s='k:Review']"), page.locator(f"{WORK} .i-a")
+    counts = [int(part.split()[0]) for part in head.locator(".grn, .yel, .red").all_inner_texts()]
+    assert len(counts) == 3 and all(counts), counts
+    shown = [0, 0, 0]
+    for kind in page.locator(f"{WORK} .rs").all():
+        for i, grow in enumerate(kind.locator("i").evaluate_all("els => els.map(e => +e.style.flexGrow)")):
+            shown[i] += grow
+    assert shown == counts
+    rest = head.inner_text()
+    lead = page.locator(f"{WORK} .lb[data-s='k:Lead']")
+    lead.dispatch_event("pointerover", {"pointerType": "mouse"})
+    expect(head).not_to_have_text(rest)
+    expect(head).to_contain_text("Lead")
+    expect(row.locator(".hi")).to_contain_text("high")
+
+
+def test_light_runs_on_opening_pointer_and_click_and_stops_at_rest(page):
+    page.emulate_media(reduced_motion="no-preference")
+    open_insights(page)
+    expect(page.locator(LIGHT).first).to_be_attached()
+    expect(page.locator(LIGHT)).to_have_count(0, timeout=9000)
+    page.locator(f"{WORK} .t").first.hover()
+    expect(page.locator(LIGHT).first).to_be_attached()
+    page.wait_for_timeout(4500)
+    assert page.locator(LIGHT).count(), "the light keeps running while the pointer is on the panel"
+    page.mouse.move(2, 2)
+    expect(page.locator(LIGHT)).to_have_count(0, timeout=9000)
+    click(page, '.lb[data-s="k:Review"]')
+    expect(page.locator(LIGHT).first).to_be_attached()
+    expect(page.locator(LIGHT)).to_have_count(0, timeout=9000)
+
+
+def test_light_never_runs_under_reduced_motion(page):
+    page.emulate_media(reduced_motion="reduce")
+    open_insights(page)
+    page.locator(f"{WORK} .t").first.hover()
+    click(page, '.lb[data-s="k:Review"]')
+    for _ in range(6):
+        assert page.locator(LIGHT).count() == 0
+        page.wait_for_timeout(150)
