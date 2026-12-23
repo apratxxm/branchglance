@@ -91,6 +91,22 @@ Branchglance shows the Codex thread name, or the first prompt line when there's 
 
 **Best practice:** make the first line of a brief the task itself in a few words (`Perf attribution`). Put the goal on the next line. Don't repeat the project or model name, since the row already shows workspace and model.
 
+## Insights breakdown
+
+`GET /api/ledger/breakdown?range=24h|7d|30d` returns the usage ledger split by hour, model, kind of work and chat, plus one row per tagged job. It reads the ledger only and changes nothing. It answers 400 for any other or repeated `range`, 503 `Ledger is off.` or `Ledger is starting.` like `/api/ledger`, and 403 to a request that isn't same-origin on a local host.
+
+- `rows` and `jobs` are arrays; `columns` and `jobColumns` name their fields. `model`, `kind` and `chat` index into `models`, `kinds` and `chats`. `h` counts whole hours from `range.start` (epoch seconds, floored to the hour; `range.localStart` is the local boundary).
+- `tokOut`, `tokNew` and `tokRead` are output, uncached input and cache-read tokens. `costOut`, `costNew` and `costRead` are whole micro-USD at list prices, or null for a model with no price.
+- `past` is 1 or 0 for a Claude request above or within 100,000 prompt tokens, and -1 when unknown (Codex doesn't record it).
+- `flags` bits: 1 unpriced, 2 the price is a lower bound, 4 a cache field is missing, 8 the cache-write lifetime is unknown, 16 the prompt size is unknown. Bits 1 to 8 make the cost incomplete.
+- `chats[0]` holds everything beyond the 1,000 largest chats by cost and by tokens. Subagents count under their chat. A subagent whose chat can't be found goes to its provider's `"group": "agents"` entry. A chat without a title keeps its id.
+
+Chat titles come from the last full scan, so they are null just after a start. Claude titles have path-like text removed and are at most 80 characters; Codex titles are at most 72. Archived Codex chats aren't titled. Paths, working folders, branches and message text are never included.
+
+To recognise a Codex subagent after its transcript is deleted, each full scan runs one extra bounded read of the desktop thread index for subagent threads, archived ones included.
+
+`/api/insights` also returns `limitDays`: the recorded daily five-hour and weekly peaks in the range, and whether a limit was hit that day.
+
 ## Use bg-codex
 
 Branchglance installs `bg-codex.exe` in `%LOCALAPPDATA%\Programs\Branchglance` beside the app. Add that folder to your user PATH, or call the executable by its full path. Setup does not change PATH.
