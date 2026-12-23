@@ -13,7 +13,7 @@
 :root {
   color-scheme:dark; --paper:#080808; --card:#161616; --ink:#fafafa; --muted:#b4b4b4;
   --quiet:#999; --line:#282828; --blue:#425df6; --blue-soft:#171d34;
-  --orange:#ffb454; --orange-soft:#211a10; --red:#ff3b30; --red-soft:#251313;
+  --orange:#ffb454; --orange-soft:#211a10; --red:#ff3e33; --red-soft:#251313;
   --green:#85d6a8; --source-accent:#425df6; --source-accent-soft:#171d34; --source-hover:#172638; --source-focus:#9bb0ff;
   --source-muted:#8490ad; --source-glow-primary:var(--codex); --source-glow-secondary:#425df6;
   --focus:var(--source-focus); --gutter:12px; --ease-standard:cubic-bezier(.16,1,.3,1);

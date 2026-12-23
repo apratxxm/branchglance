@@ -2292,7 +2292,7 @@ function analyticsHTML(snapshot) {
   return html;
 }
 function renderAnalytics(snapshot) { const node=$("#analytics");if(node&&!node.hidden){const html=analyticsHTML(snapshot);if(node.innerHTML!==html)node.innerHTML=html;} }
-function syncCompactClock(){const localTime=compactClockFormatter.format(new Date());for(const node of [$('#compact-clock'),$('#toolbar-clock')])if(node&&node.textContent!==localTime)node.textContent=localTime;}
+function syncCompactClock(){const now=new Date(),localTime=compactClockFormatter.format(now),short=compactClockFormatter.formatToParts(now).filter(part=>part.type!=='dayPeriod').map(part=>part.value).join('').trim();for(const node of [$('#compact-clock'),$('#toolbar-clock')]){if(!node)continue;if(node.textContent!==localTime)node.textContent=localTime;if(node.dataset&&node.dataset.short!==short)node.dataset.short=short;}}
 window.TokenTrackerSetClockFormat=value=>{if(!['12','24'].includes(String(value)))return false;try{localStorage.setItem('branchglanceClockFormat',String(value));}catch{}compactClockFormatter=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hourCycle:String(value)==='24'?'h23':'h12'});syncCompactClock();return true;};
 const SNAPSHOT_FAILURE_CATEGORIES=new Set(['timeout','io_error','invalid_snapshot','worker_start_failed','build_failed']);
 function isoObservationTime(value,now=Date.now()){
