@@ -611,7 +611,12 @@ window.tokenTrackerPageBox=(width,height,ms)=>{
   if(dashboardState.open){
     set('--dash-w',pageBox.width+'px');set('--dash-h',pageBox.height+'px');set('--dash-zoom',pageBox.width>=800?DASHBOARD_ZOOM:1);
   }
-  if(!pageBox.fixed){pageBox.fixed=true;root.classList?.add?.('fixed-page');}
+  if(!pageBox.fixed){
+    pageBox.fixed=true;root.classList?.add?.('fixed-page');
+    // A width measured from the page, or about to be, was the window's only until now.
+    clearInspectLayoutTimer();correctedInspectWidths.clear();
+    writeInspectLayoutWidth(predictedInspectLayoutWidth(monitorState.current)??INSPECT_FALLBACK_WIDTH);
+  }
   if(notch.mode==='inspect'&&pageBox.width>400&&Math.abs(pageBox.width-INSPECT_WIDTH_INSET-inspectLayoutWidth)>1){
     correctedInspectWidths.set(inspectWidthCacheKey,pageBox.width-INSPECT_WIDTH_INSET);writeInspectLayoutWidth(pageBox.width-INSPECT_WIDTH_INSET);
   }

@@ -153,7 +153,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="branchglance-screenshots-") as profile:
             if args.routing:
-                captures = [(f"tree&routing={kind}", f"routing-{kind}.png", 560, 420, args.output_dir) for kind in args.routing]
+                captures = [(f"tree&routing={kind}", f"routing-{kind}.png", 600, 420, args.output_dir) for kind in args.routing]
             elif args.insights_only:
                 captures = [(f"insights-{item}", f"insights-{item}.png", 720, 608, args.output_dir) for item in ranges]
                 captures.append(("insights-30d-work", "insights-30d-work.png", 720, 608, args.output_dir))

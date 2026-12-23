@@ -42,6 +42,18 @@ def test_collapsed_box_is_centred_and_contains_its_controls(fixed):
     shot(fixed, "controls")
 
 
+@pytest.mark.parametrize("wait", [0, 60, 150, 400])
+def test_a_width_measured_before_the_page_was_fixed_never_reaches_the_list(page, wait):
+    page.set_viewport_size(PAGE)
+    page.wait_for_function("document.querySelector('.layout').style.minWidth === '100%'")
+    page.evaluate("() => { for (const name of ['width', 'min-width']) document.querySelector('.layout').style.removeProperty(name); }")
+    page.evaluate("window.tokenTrackerInspect()")
+    page.wait_for_timeout(wait)
+    box(page, 600, 431)
+    page.wait_for_timeout(400)  # the measurement waits 180 ms
+    assert page.locator(".layout").bounding_box()["width"] == 596
+
+
 def test_opening_moves_nothing_sideways_in_the_list(fixed):
     assert fixed.evaluate("window.tokenTrackerInspect()")
     fixed.wait_for_function("document.body.dataset.notchMode === 'inspect'")

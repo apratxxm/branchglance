@@ -227,13 +227,13 @@ def widget(browser, base, stats):
     def shoot():
         return rounded(opened(page.screenshot(clip=page.locator(".widget").bounding_box())))
 
-    box(328, 110)
+    box(600, 126)
     update(SESSION[0])
     page.evaluate("window.tokenTrackerInspect()")
     page.wait_for_timeout(600)
     for _ in range(3):
         # The widget asks for a height, and may ask again once it has it.
-        box(560, page.evaluate("window.__sent.filter(a => a[3] === 'inspect').at(-1)[1]"))
+        box(600, page.evaluate("window.__sent.filter(a => a[3] === 'inspect').at(-1)[1]"))
     shots = []
     for index, row in enumerate(SESSION):
         update(row)
@@ -252,7 +252,7 @@ def widget(browser, base, stats):
 
 def widget_film(shots, empty, alert, edges, icon):
     """The icon opens into the tree, a chat asks for an answer, and the widget closes into the icon again."""
-    wide, tall = 560, round(shots[0].height / SCALE)
+    wide, tall = 600, round(shots[0].height / SCALE)
     film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 7.2)
     middle = film.width / 2, film.height / 2
     click, open_at, done, shut = .45, .65, 1.15, 6.0
@@ -295,7 +295,7 @@ def widget_film(shots, empty, alert, edges, icon):
         (open_at + .08, "opacity:0;transform:scale(1.12)"), (shut + .4, "opacity:0;transform:scale(.8)"), (shut + .75, "opacity:1;transform:scale(1)")),
              f'"><g transform="translate({-size / 2} {-size / 2})">{picture(icon)}</g></g></g>')
     rest, home = (middle[0] + 150, middle[1] + 120), (middle[0] + 12, middle[1] + 22)
-    bell, close = (MARGIN + alert[0], MARGIN + alert[1] + 3), (MARGIN + 525, MARGIN + 57)
+    bell, close = (MARGIN + alert[0], MARGIN + alert[1] + 3), (MARGIN + 565, MARGIN + 57)
     film.pointer([(0, *home), (open_at + .5, *home), (open_at + 1.2, *rest), (3.3, *rest), (3.95, *bell), (4.8, *bell), (shut - .55, *close), (shut, *close), (shut + .75, *home)],
                  [(click, *home), (4.1, *bell), (shut - .3, *close)])
     film.save("widget")

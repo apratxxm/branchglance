@@ -17,7 +17,8 @@ HERO_VALUE = f"{ui.INSIGHTS} .i-hl > b"
 SHOW_ALL = f"{ui.INSIGHTS} [data-i=all]"
 RANGE_NAME = {"24h": "24 hours", "7d": "7 days", "30d": "30 days"}
 # One of each kind of selection.
-SELECTIONS = ['.i-pv [data-s^="p:"]', '.i-px [data-s^="x:"]', '[data-id=days] g[data-s^="b:"]',
+# An hour without usage cannot be chosen, and which hours are empty depends on the time of day.
+SELECTIONS = ['.i-pv [data-s^="p:"]', '.i-px [data-s^="x:"]', '[data-id=days] g[data-s^="b:"]:has(.gh rect:not([height="0"]))',
               '[data-id=days] g[data-s^="s:"]', '[data-id=days] g[data-s^="q:"]', '.li[data-s^="c:"]',
               '.lb[data-s^="m:"]', '.lb[data-s^="k:"]', 'g[data-s^="r:"]']
 
@@ -216,6 +217,7 @@ def test_text_fits_every_selection_range_and_metric(page, height):
                 if not page.locator(f"{ui.INSIGHTS} {selection}").count():
                     continue
                 click(page, selection)
+                expect(page.locator(ui.HERO)).to_contain_text("Clear")
                 assert not page.evaluate(OVERFLOW), (range_name, metric, selection)
                 page.keyboard.press("Escape")
 
