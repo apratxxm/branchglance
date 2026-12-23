@@ -705,8 +705,8 @@ def staged_changes(conn: sqlite3.Connection,
     """What the staged observations change in the confirmed facts, as (sign, fact) pairs.
 
     A staged response that is already confirmed yields the confirmed fact with -1 and then the merged
-    one with +1; a new one yields +1 only. Every fact is a copy with its resolved prompt_peak and price
-    tier, so a reader can add `sign` times each one to what the facts table holds.
+    one with +1; a new one yields +1 only. Each fact has its resolved prompt_peak and price tier and is not
+    changed after it is yielded, so a reader can add `sign` times each one to what the facts table holds.
     """
     staged = conn.execute("SELECT provider, fact_key, observation FROM provisional_facts "
                           "ORDER BY provider, fact_key, source_key, generation, epoch").fetchall()
@@ -714,18 +714,16 @@ def staged_changes(conn: sqlite3.Connection,
     for provider, key, payload in staged:
         groups.setdefault((provider, key), []).append(json.loads(payload))
     columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "segment_id")
-
-    def copy_of(fact: Mapping[str, Any]) -> dict[str, Any]:
-        return dict(fact, fields=dict(fact["fields"]))
+    query = f"SELECT {', '.join(columns + FACT_COLUMNS)} FROM facts WHERE provider=? AND fact_key=?"
 
     for (provider, key), observations in groups.items():
-        row = conn.execute(f"SELECT {', '.join(columns + FACT_COLUMNS)} FROM facts WHERE provider=? AND fact_key=?",
-                           (provider, key)).fetchone()
+        row = conn.execute(query, (provider, key)).fetchone()
         effective = None
         if row:
-            effective = dict(zip(columns, row[:len(columns)]))
-            effective.update(provider=provider, fields=dict(zip(FACT_COLUMNS, row[len(columns):])))
-            yield -1, copy_of(effective)
+            confirmed = dict(zip(columns, row), provider=provider,
+                             fields=dict(zip(FACT_COLUMNS, row[len(columns):])))
+            yield -1, confirmed
+            effective = dict(confirmed)  # merging rebinds keys, so the yielded fact stays as it was
         for observation in observations:
             if effective is None:
                 effective = observation
@@ -735,11 +733,10 @@ def staged_changes(conn: sqlite3.Connection,
                             observation.get("prompt_evidence"))
                 effective["prompt_peak"] = max((value for value in evidence if value is not None), default=None)
         if effective is not None:
-            merged = copy_of(effective)
             if provider == model_mod.CLAUDE:
-                merged["prompt_peak"] = effective.get("prompt_peak", effective.get("prompt_evidence"))
-                merged["price_tier"] = model_mod.claude_price_tier(merged["model"], merged["prompt_peak"])
-            yield 1, merged
+                effective["prompt_peak"] = effective.get("prompt_peak", effective.get("prompt_evidence"))
+                effective["price_tier"] = model_mod.claude_price_tier(effective["model"], effective["prompt_peak"])
+            yield 1, effective
 
 
 def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> list[dict[str, Any]]:
@@ -824,15 +821,38 @@ def empty_outcome_group() -> dict[str, Any]:
             "findings": {"high": 0, "medium": 0, "low": 0}}
 
 
+def _outcome_lines(conn: sqlite3.Connection, start_hour: int, end_hour: int,
+                   segments: Mapping[tuple[str, str], Any]) -> tuple[list[tuple[str, str]], dict[tuple[str, str], tuple]]:
+    """The outcome lines of `segments`: the segment of each near miss, and each segment's latest result.
+
+    The latest status or verdict line (max at_epoch, ties by message key) is the result, as
+    (at_epoch, message_key, type, value, high, medium, low).
+    """
+    near: list[tuple[str, str]] = []
+    latest: dict[tuple[str, str], tuple[int, str, str, str | None, int | None, int | None, int | None]] = {}
+    lines = conn.execute(
+        "SELECT o.provider, o.segment_id, o.type, o.value, o.high, o.medium, o.low, o.at_epoch, o.message_key "
+        "FROM outcomes o JOIN segments s ON s.provider=o.provider AND s.segment_id=o.segment_id "
+        "WHERE s.tag_epoch>=? AND s.tag_epoch<?", (start_hour, end_hour)).fetchall()
+    for provider, segment_id, kind_name, value, high, medium, low, at_epoch, message_key in lines:
+        key = (provider, segment_id)
+        if key not in segments:
+            continue
+        if kind_name == "near_miss":
+            near.append(key)
+            continue
+        candidate = (int(at_epoch), message_key, kind_name, value, high, medium, low)
+        if key not in latest or candidate[:2] > latest[key][:2]:
+            latest[key] = candidate
+    return near, latest
+
+
 def segment_results(conn: sqlite3.Connection, start_hour: int, end_hour: int,
                     overrides: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
     """Segments whose tag epoch is in [start_hour, end_hour), keyed by (provider, segment_id).
 
-    Anchored on the segment's tag epoch, so a result written after the range end still counts for a brief
-    inside it. Outcome rows join to segments in range only. Provisional rows count, as provisional facts do.
-    Kind is the segment's tag kind through the thread override. The latest status or verdict line per segment
-    (max at_epoch, ties by message key) is the segment's result, as (type, value, high, medium, low); near
-    misses count separately.
+    The same selection and result rule as outcome_groups, one entry per segment with its result as
+    (type, value, high, medium, low).
     """
     segments: dict[tuple[str, str], dict[str, Any]] = {}
     for provider, segment_id, thread_id, tag_kind, tag_epoch in conn.execute(
@@ -840,38 +860,34 @@ def segment_results(conn: sqlite3.Connection, start_hour: int, end_hour: int,
             "WHERE tag_epoch>=? AND tag_epoch<?", (start_hour, end_hour)):
         kind, _rule = effective_class(overrides, provider, thread_id, tag_kind, "tag")
         segments[(provider, segment_id)] = {"threadId": thread_id, "kind": kind, "tagEpoch": int(tag_epoch),
-                                            "nearMiss": 0, "result": None}
-    latest: dict[tuple[str, str], tuple[int, str]] = {}
-    lines = conn.execute(
-        "SELECT o.provider, o.segment_id, o.type, o.value, o.high, o.medium, o.low, o.at_epoch, o.message_key "
-        "FROM outcomes o JOIN segments s ON s.provider=o.provider AND s.segment_id=o.segment_id "
-        "WHERE s.tag_epoch>=? AND s.tag_epoch<?", (start_hour, end_hour)).fetchall()
-    for provider, segment_id, kind_name, value, high, medium, low, at_epoch, message_key in lines:
-        key = (provider, segment_id)
-        segment = segments.get(key)
-        if segment is None:
-            continue
-        if kind_name == "near_miss":
-            segment["nearMiss"] += 1
-            continue
-        order = (int(at_epoch), message_key)
-        if key not in latest or order > latest[key]:
-            latest[key] = order
-            segment["result"] = (kind_name, value, high, medium, low)
+                                            "result": None}
+    for key, line in _outcome_lines(conn, start_hour, end_hour, segments)[1].items():
+        segments[key]["result"] = line[2:]
     return segments
 
 
 def outcome_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int,
                    overrides: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
-    """Outcome counts per (provider, kind) over segment_results."""
+    """Outcome counts per (provider, kind) for segments whose tag epoch is in [start_hour, end_hour).
+
+    Anchored on the segment's tag epoch, so a result written after the range end still counts for a brief
+    inside it. Outcome rows join to segments in range only. Provisional rows count, as provisional facts do.
+    Kind is the segment's tag kind through the thread override. The latest status or verdict line per segment
+    (max at_epoch, ties by message key) is the segment's result; near misses count separately.
+    """
     groups: dict[tuple[str, str], dict[str, Any]] = {}
-    for (provider, _segment_id), segment in segment_results(conn, start_hour, end_hour, overrides).items():
-        group = groups.setdefault((provider, segment["kind"]), empty_outcome_group())
-        group["segments"] += 1
-        group["nearMiss"] += segment["nearMiss"]
-        if segment["result"] is None:
-            continue
-        kind_name, value, high, medium, low = segment["result"]
+    kind_of: dict[tuple[str, str], str] = {}
+    for provider, segment_id, thread_id, tag_kind in conn.execute(
+            "SELECT provider, segment_id, thread_id, tag_kind FROM segments WHERE tag_epoch>=? AND tag_epoch<?",
+            (start_hour, end_hour)):
+        kind, _rule = effective_class(overrides, provider, thread_id, tag_kind, "tag")
+        kind_of[(provider, segment_id)] = kind
+        groups.setdefault((provider, kind), empty_outcome_group())["segments"] += 1
+    near, latest = _outcome_lines(conn, start_hour, end_hour, kind_of)
+    for key in near:
+        groups[(key[0], kind_of[key])]["nearMiss"] += 1
+    for key, (_at, _message, kind_name, value, high, medium, low) in latest.items():
+        group = groups[(key[0], kind_of[key])]
         group["recorded"] += 1
         if kind_name == "status":
             group["status"][value] += 1
