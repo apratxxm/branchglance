@@ -213,7 +213,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 
 /* Insights: three panels and one selection. Every item is one shape at rest and a lit part of it when picked. */
 #dashboard-insights>.dash-status-line:not(:only-child){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);}
-#dashboard-insights .iw{--cx:var(--d-codex);--cl:var(--d-claude);--ink:#fff;--sub:#d3daee;--line:rgb(206 212 232/.14);--red:#ff3e33;--grn:#b9c8f0;--yel:#d9962e;flex:0 0 auto;color:var(--sub);font:400 14px/20px var(--d-font);font-variant-numeric:tabular-nums;}
+#dashboard-insights .iw{position:relative;--cx:var(--d-codex);--cl:var(--d-claude);--ink:#fff;--sub:#d3daee;--line:rgb(206 212 232/.14);--red:#ff3e33;--grn:#b9c8f0;--yel:#d9962e;flex:0 0 auto;color:var(--sub);font:400 14px/20px var(--d-font);font-variant-numeric:tabular-nums;}
 .iw *{box-sizing:border-box;}
 .iw b{font-weight:600;color:var(--ink);}
 #dashboard-view .iw button{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;}
@@ -234,16 +234,28 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-hl>b{font-size:30px;line-height:40px;letter-spacing:-.3px;}
 .iw .i-hl>span{white-space:nowrap;font-size:12px;}
 .iw .i-hl>.nm{font-size:14px;}
-.iw .i-hl>.i-note,.iw .i-hl>.xp,.iw .i-hl>.i-button{margin-left:auto;}
+.iw .i-hl>.i-note,.iw .i-hl>.xp{margin-left:auto;}
 .iw .i-hl>.i-note~.xp{margin-left:0;}
-.iw .i-hl>.i-sel{display:flex;flex-direction:column;align-self:center;min-width:0;line-height:17px;}
-.iw .i-sel>.nm{font-size:14px;}
+.iw .i-hl>.i-sel{display:flex;flex:1;flex-direction:column;align-self:center;min-width:0;line-height:17px;}
 .iw .i-hl .i-note{min-width:0;overflow:hidden;text-overflow:ellipsis;}
-.iw .i-hl .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#fff;}
+/* What is chosen: two rows fit the line, and any more scroll inside it. */
+.iw .i-hl .nm{display:flex;flex:1;flex-wrap:wrap;align-content:safe center;align-items:center;align-self:center;gap:0 5px;min-width:0;max-height:40px;overflow:hidden auto;color:#fff;font-size:12px;line-height:20px;}
+/* A narrow line cannot hold the names beside the total, so they take their own rows under it. */
+.iw.nar.kept .i-hl{flex-wrap:wrap;height:auto;min-height:40px;row-gap:3px;}
+.iw.nar .i-hl>.i-sel{order:1;flex:1 0 100%;gap:2px;}
+.iw .i-sel .nm{flex:none;align-self:stretch;max-height:none;}
+.iw .nm em{font-style:normal;color:var(--sub);}
+#dashboard-view .iw .i-chip{display:flex;align-items:center;gap:5px;max-width:100%;min-width:0;height:20px;padding:0 7px;border-radius:6px;color:#fff;background:#ffffff1c;}
+.iw .i-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.iw .i-chip::after{content:"\00d7";flex:none;color:var(--sub);}
+#dashboard-view .iw .i-clear{flex:none;align-self:center;height:24px;margin-left:auto;padding:0 4px;color:var(--d-link);font-size:12px;}
 .iw .i-note>span+span{margin-left:6px;}
 .iw .i-pv{grid-area:2/1;display:flex;justify-content:space-between;margin:4px 0 6px;white-space:nowrap;}
 .iw .i-pv div{display:flex;gap:8px;}
 .iw .i-pv .me span{color:#fff;font-weight:600;}
+/* The pointer lights only what it is on. */
+.iw .i-pv [data-s]:hover,.iw .i-px [data-s]:hover,.iw .i-sp [data-s]:hover,.iw .i-sp2 [data-s]:hover,.iw [data-id=days] g[data-s]:hover,.iw .li:hover,.iw .rs:hover{filter:brightness(1.3);}
+.iw g[data-s^="r:"]:hover .rb{opacity:1;}
 .iw .i-sp{grid-area:3/1;display:flex;gap:3px;height:6px;isolation:isolate;}
 .iw .i-sp i{position:relative;border-radius:3px;transition:flex-grow 320ms;}
 .iw .i-sp i::before{content:"";position:absolute;inset:0;border-radius:3px;background:var(--c);opacity:.2;}
@@ -256,12 +268,15 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 /* Each label is sized by its own segment of the bar. */
 .iw .i-px span{font-size:clamp(11px,10cqi,11.5px);}
 .iw .i-px small{font-size:inherit;white-space:pre;}
+.iw .i-px .sh{text-decoration:none;white-space:pre;}
 .iw .i-px .cut1 small,.iw .i-px .cut2 em,.iw .i-px .cut2 small{display:none;}
 .iw .i-px .cut3 span{visibility:hidden;}
 .iw .i-sp2{grid-area:3/2;display:flex;gap:3px;height:6px;}
-.iw .i-sp2 i{position:relative;border-radius:3px;overflow:hidden;}
-.iw .i-sp2 i::before{content:"";position:absolute;inset:0;background:var(--c);opacity:.2;}
-.iw .i-sp2 u{position:absolute;inset:0 auto 0 0;background:var(--c);transition:width 260ms;}
+.iw .i-sp2 i{position:relative;border-radius:3px;}
+.iw .i-sp2 i::before{content:"";position:absolute;inset:0;border-radius:3px;background:var(--c);opacity:.2;}
+.iw .i-sp2 u{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--c);transition:width 260ms;}
+/* The axis break: two slanted edges with a gap, across the part drawn shorter. */
+.iw .i-sp2 .brk{position:absolute;left:50%;top:-4px;width:8px;height:14px;margin-left:-4px;border:solid var(--c);border-width:0 2px;background:#000;text-decoration:none;transform:skewX(-24deg);}
 
 /* Panels. One column line runs through every row, and heights stay put while data arrives. */
 .iw .i-g{display:grid;grid-template-columns:minmax(0,1fr) 256px;gap:8px;}
@@ -333,6 +348,16 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .rs u{position:absolute;inset:0 auto 0 0;background:var(--c);transition:width 260ms;}
 .iw .hi{flex:none;font-size:12px;line-height:14px;white-space:nowrap;font-weight:600;}
 .iw .hi:empty{display:none;}
+
+.iw .i-fold{cursor:pointer;outline:0;}
+.iw .i-fold text{fill:var(--d-link);font-size:12px;}
+.iw .i-fold:focus-visible{outline:2px solid #9bb0ff;}
+#dashboard-view .iw .i-less{justify-self:start;height:24px;color:var(--d-link);}
+
+/* One item's own figures, beside the pointer. */
+.iw .i-tip{position:absolute;z-index:10;display:grid;max-width:240px;width:max-content;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#12151f;box-shadow:0 2px 6px #0008;font-size:12px;line-height:17px;pointer-events:none;}
+.iw .i-tip[hidden]{display:none;}
+.iw .i-tip .fl{margin-top:3px;}
 
 /* Loading, history off and empty. */
 .iw .i-blank{display:block;align-self:center;width:130px;height:30px;border-radius:5px;background:var(--d-track);}

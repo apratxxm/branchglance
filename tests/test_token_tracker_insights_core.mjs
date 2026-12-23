@@ -370,4 +370,35 @@ const val = (f, c) => IC.value(f, c);
 assert.throws(() => IC.decode(payloadFor("30d", { rows: [R(1, 9, 0, 0)] })), /bad model index/);
 assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", start: 0, localStart: 0, end: 1 } }), /unknown range/);
 
+// ---- several selections: same type adds, different types narrow, a second click removes
+{
+  const facts = [{ m: "a", k: "x", p: "Claude", i: 0 }, { m: "b", k: "x", p: "Claude", i: 1 }, { m: "a", k: "y", p: "Codex", i: 1 }];
+  const of = s => f => ({ m: f.m, k: f.k, p: f.p, b: String(f.i), s: f.i + "_0" })[s[0]] === s.slice(2) ? 1 : 0;
+  const lit = sels => facts.map(IC.combine(sels, of));
+  assert.deepEqual(lit([]), [1, 1, 1]);
+  assert.deepEqual(lit(["m:a", "m:b"]), [1, 1, 1]);
+  assert.deepEqual(lit(["m:a", "k:x"]), [1, 0, 0]);
+  assert.deepEqual(lit(["m:a", "m:b", "k:x"]), [1, 1, 0]);
+  assert.deepEqual(lit(["p:Codex", "m:b"]), [0, 0, 0]);
+  assert.deepEqual(lit(["b:0", "s:1_0"]), [1, 1, 1], "days and day parts add together");
+  // parts of an answer are disjoint shares, so two of them sum and never pass the whole
+  const half = IC.combine(["x:0", "x:1", "m:a"], s => s[0] === "x" ? () => (s === "x:0" ? 0.25 : 0.5) : of(s));
+  assert.deepEqual(facts.map(half), [0.75, 0, 0.75]);
+  let sels = IC.toggle([], "m:a");
+  sels = IC.toggle(sels, "k:x");
+  assert.deepEqual(sels, ["m:a", "k:x"]);
+  assert.deepEqual(IC.toggle(sels, "m:a"), ["k:x"]);
+}
+// ---- a part above the cap is drawn at the cap, the others in true proportion
+{
+  const over = IC.drawnShares([6, 4, 90]);
+  assert.equal(over.cut, true);
+  assert.equal(over.widths[2], 0.5);
+  assert.ok(Math.abs(over.widths[0] - 0.3) < 1e-9 && Math.abs(over.widths[1] - 0.2) < 1e-9);
+  assert.deepEqual(IC.drawnShares([30, 30, 40]), { widths: [0.3, 0.3, 0.4], cut: false });
+  assert.deepEqual(IC.drawnShares([25, 25, 50]).cut, false, "exactly at the cap is drawn true");
+  assert.deepEqual(IC.drawnShares([0, 0, 10]), { widths: [0, 0, 1], cut: false }, "nothing else to make room for");
+  assert.deepEqual(IC.drawnShares([0, 0, 0]), { widths: [0, 0, 0], cut: false });
+}
+
 console.log("insights core: ok");
