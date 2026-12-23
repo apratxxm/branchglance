@@ -68,6 +68,36 @@ def test_launch_binding_wins_over_current_provider_and_supports_claude_child():
     assert edges == [(f"Claude:{CHILD}", f"Claude:{PARENT}")]
 
 
+def test_running_child_without_a_recorded_binding_uses_its_own_active_one():
+    # T3 leaves the subagent row's provider_thread_id empty until the child finishes.
+    def running(change=""):
+        db = fixture_db()
+        db.execute(f"UPDATE {P}subagents SET provider_thread_id=NULL")
+        if change:
+            db.execute(change)
+        return read_v2(db, "2026-11-21")[0]
+    assert running() == [(f"Codex:{CHILD}", f"Claude:{PARENT}")]
+    assert running(f"UPDATE {P}threads SET active_provider_thread_id=NULL WHERE thread_id='child'") == []
+    # The active binding must still belong to this child, provider and instance.
+    assert running(f"UPDATE {P}threads SET active_provider_thread_id='launch' WHERE thread_id='child'") == []
+    assert running(f"UPDATE {P}provider_threads SET provider='claudeAgent' WHERE provider_thread_id='child-binding'") == []
+    assert running(f"UPDATE {P}provider_threads SET provider_instance_id='other' WHERE provider_thread_id='child-binding'") == []
+    assert running(f"INSERT INTO {P}run_attempts VALUES ('child','r2','n2','codex','earlier','c','{{}}')") == []
+
+
+def test_running_child_lookup_never_reads_a_denied_binding():
+    db = fixture_db()
+    db.execute(f"UPDATE {P}subagents SET provider_thread_id=NULL, provider='claudeAgent'")
+    seen = []
+    class Traced:
+        def execute(self, sql, args=()):
+            rows = db.execute(sql, args).fetchall()
+            seen.extend(value for row in rows for value in row)
+            return type("Rows", (), {"fetchall": lambda _self: rows, "fetchone": lambda _self: rows[0] if rows else None})()
+    edges, _ = _read_v2(Traced(), "2026-11-21", allowed={"Claude"})
+    assert edges == [] and "child-binding" not in seen
+
+
 def test_missing_native_ambiguous_attempt_and_overflow_fail_closed():
     db = fixture_db()
     assert read_v2(db, "2026-11-21", seed_cap=1) is None

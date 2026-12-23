@@ -477,6 +477,13 @@ def read_v2(db: Any, since: str, *, allowed: frozenset[str] | set[str], seed_cap
             return None
         for parent_thread, run, node, provider, child_key, child_thread, instance in subs:
             check()
+            if child_key is None:
+                # T3 fills this in only when the child finishes. Until then the child
+                # thread's own active binding names the session, under the same checks.
+                active_rows = seek(f"SELECT b.provider_thread_id FROM {t} th JOIN {p} b "
+                                   "ON b.provider_thread_id=th.active_provider_thread_id "
+                                   f"WHERE th.thread_id=? AND b.provider IN ({marks})", (thread, *permitted), 1)
+                child_key = active_rows[0][0] if active_rows else None
             child = binding(child_key)
             if (not isinstance(instance, str) or not instance or not child
                     or child_thread != thread or child[0] != thread or child[1] != provider
