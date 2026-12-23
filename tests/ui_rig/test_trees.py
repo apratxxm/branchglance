@@ -251,3 +251,172 @@ def test_sheets_slide_unless_motion_is_reduced(page):
     assert "0.23s" in full.evaluate("e => getComputedStyle(e).transitionDuration")
     rest(page, A)
     assert "0.38s" in full.evaluate("e => getComputedStyle(e).transitionDuration")
+
+
+# The window follows what the page asks, so a shorter list can pull the widget out from under a still pointer.
+HOST = """keepOpen => {
+  window.__sent = []; window.__leaves = 0;
+  window.runwayMaxNotchHeight = () => 1000;
+  const api = window.pywebview.api;
+  api.get_keep_open = async () => ({keepOpen, keepOpenRevision: 1});
+  api.set_notch = async (expanded, height, reduced, mode) => {
+    window.__sent.push([mode, height]);
+    setTimeout(() => window.tokenTrackerPageBox(mode === 'inspect' ? 560 : 328, height, reduced ? 0 : 200), 0);
+  };
+  document.querySelector('.widget').addEventListener('pointerleave', () => window.__leaves++);
+}"""
+AWAY = (540, 1080)
+
+
+def settle(page, ms=1200):
+    """Fake time for the page's timers beside real time for its CSS transitions and boundary events."""
+    for _ in range(ms // 50):
+        page.clock.run_for(50)
+        page.wait_for_timeout(50)
+
+
+def hosted(page, keep_open=False):
+    # The page load's pop-up timer is a real one, which the fake clock installed next could not clear.
+    page.evaluate("() => { const n = window.__tokenTrackerTest.notch; clearTimeout(n.autoTimer); n.autoTimer = null; }")
+    page.clock.install()
+    page.clock.pause_at(dt.datetime.now() + dt.timedelta(seconds=2))
+    page.set_viewport_size(SIZE)
+    page.emulate_media(reduced_motion="no-preference")
+    page.evaluate(HOST, keep_open)
+    page.evaluate(SETUP.replace("t.setupRunwayTrees(document.querySelector('.widget'));", "t.setupNotch();"), AGENTS)
+    page.evaluate("window.__tokenTrackerTest.notch.manual = false")
+    settle(page)
+    assert sent(page)[-1][0] == "inspect"
+    return sent(page)[-1][1]
+
+
+def sent(page):
+    return page.evaluate("window.__sent")
+
+
+def mode(page):
+    return page.evaluate("window.__tokenTrackerTest.notch.mode")
+
+
+def bottom(page):
+    return page.evaluate("document.querySelector('.widget').getBoundingClientRect().bottom")
+
+
+def leaves(page):
+    return page.evaluate("window.__leaves")
+
+
+def rest_below_a_closing_tree(page):
+    """Open the tall tree, then stop on the last card: the tree closes and the list ends above the pointer."""
+    closed = hosted(page)
+    page.mouse.move(*card(page, A), steps=4)
+    settle(page)
+    assert opened(page) == [A]
+    x, y = card(page, F)
+    assert y > closed + 40
+    page.mouse.move(x, y, steps=4)
+    settle(page)
+    assert opened(page) == []
+    return closed, x, y
+
+
+def assert_held(page, closed, y):
+    assert mode(page) == "inspect"
+    assert leaves(page) == 0
+    assert bottom(page) >= y
+    assert closed < sent(page)[-1][1] <= y + 13
+
+
+def test_a_closing_tree_does_not_leave_a_resting_pointer_outside(page):
+    closed, _, y = rest_below_a_closing_tree(page)
+    assert_held(page, closed, y)
+    page.evaluate("window.__renderTrees()")
+    settle(page)
+    assert_held(page, closed, y)
+
+
+def test_moving_off_the_held_widget_collapses_it(page):
+    _, x, _ = rest_below_a_closing_tree(page)
+    page.mouse.move(x, AWAY[1], steps=6)
+    settle(page)
+    assert leaves(page) == 1
+    assert mode(page) == "controls"
+    assert sent(page)[-1][0] == "controls"
+
+
+def test_moving_up_into_the_list_removes_the_strip(page):
+    closed, _, _ = rest_below_a_closing_tree(page)
+    page.mouse.move(*card(page, C), steps=6)
+    settle(page)
+    assert mode(page) == "inspect"
+    assert sent(page)[-1][1] == closed
+
+
+def test_a_shrink_never_grows_and_moving_in_the_strip_resends_nothing(page):
+    closed, x, y = rest_below_a_closing_tree(page)
+    heights = [height for _, height in sent(page)]
+    top = heights.index(max(heights))
+    assert heights[top:] == sorted(heights[top:], reverse=True)
+    count, held = len(heights), heights[-1]
+    for dx, dy in ((10, -8), (20, -20), (5, 6), (0, -30), (8, 0)):
+        assert y + dy > closed
+        page.mouse.move(x + dx, y + dy, steps=3)
+        settle(page, 300)
+    assert len(sent(page)) == count, sent(page)[count:]
+    assert bottom(page) == held
+
+
+def test_a_pointer_elsewhere_leaves_no_strip(page):
+    closed = hosted(page)
+    page.evaluate("window.__tokenTrackerTest.notch.manual = true")
+    page.evaluate("key => window.__tokenTrackerTest.setTree(key)", A)
+    settle(page)
+    assert sent(page)[-1][1] > closed
+    page.evaluate("window.__tokenTrackerTest.setTree(null)")
+    settle(page)
+    assert sent(page)[-1][1] == closed
+    page.evaluate("window.__trees.chats = window.__trees.chats.filter(c => !['Claude:e', 'Claude:f'].includes(c.key)); window.__renderTrees()")
+    settle(page)
+    assert sent(page)[-1][0] == "inspect"
+    assert sent(page)[-1][1] < closed
+
+
+def test_keep_open_leaves_no_strip(page):
+    closed = hosted(page, keep_open=True)
+    page.mouse.move(*card(page, A), steps=4)
+    settle(page)
+    page.mouse.move(*card(page, F), steps=4)
+    settle(page)
+    assert opened(page) == []
+    assert mode(page) == "inspect"
+    assert sent(page)[-1][1] == closed
+
+
+def test_the_pop_up_closing_its_tree_does_not_collapse_a_resting_pointer(page):
+    closed = hosted(page)
+    born(page, "b2", "b")
+    assert opened(page) == [B]
+    settle(page, 1500)  # the window has finished growing for the tree
+    page.clock.run_for(1400)
+    x, y = card(page, F)
+    assert bottom(page) > y
+    page.mouse.move(x, y)
+    # The pop-up's three seconds end before the pointer's own 200 ms would close the tree.
+    page.clock.run_for(120)
+    assert opened(page) == []
+    settle(page)
+    assert y > closed
+    assert_held(page, closed, y)
+
+
+def test_rows_leaving_do_not_collapse_a_resting_pointer(page):
+    closed = hosted(page)
+    x, y = card(page, F)
+    page.mouse.move(x, y, steps=4)
+    settle(page)
+    page.evaluate("window.__trees.chats = window.__trees.chats.filter(c => c.key === 'Claude:f'); window.__renderTrees()")
+    settle(page)
+    assert sent(page)[-1][1] <= y + 13 < closed
+    assert mode(page) == "inspect"
+    assert leaves(page) == 0
+    assert bottom(page) >= y
