@@ -7,7 +7,9 @@ a PostToolUse may be seen before its PreToolUse.
 
 Nothing here infers that a session is running. "running" requires a
 UserPromptSubmit later than every terminal event, liveness of the recorded
-Claude process, and (at the UI) an event within the single 150 s bound.
+Claude process, and (at the UI) an observation within the single 150 s bound.
+The observation time here is the last event; ``claude_provider`` alone brings
+it up to now while a tool call is still open (15 minutes at most).
 """
 
 from __future__ import annotations
