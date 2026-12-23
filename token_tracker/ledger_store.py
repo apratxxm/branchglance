@@ -700,41 +700,32 @@ def promote_epoch(conn: sqlite3.Connection, provider: str, source_key: str, gene
     return changed
 
 
-def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> list[dict[str, Any]]:
-    columns = ("requests",) + VALUE_COLUMNS
-    sums = ", ".join(f"SUM({column})" for column in columns)
-    rows = conn.execute(
-        f"SELECT provider, model, price_tier, kind, rule, {sums} FROM hourly "
-        "WHERE hour >= ? AND hour < ? GROUP BY provider, model, price_tier, kind, rule",
-        (start_hour, end_hour)).fetchall()
-    buckets = {tuple(row[:5]): dict(zip(columns, row[5:])) for row in rows}
+def staged_changes(conn: sqlite3.Connection,
+                   overrides: Mapping[tuple[str, str], str] | None = None) -> Iterator[tuple[int, dict[str, Any]]]:
+    """What the staged observations change in the confirmed facts, as (sign, fact) pairs.
+
+    A staged response that is already confirmed yields the confirmed fact with -1 and then the merged
+    one with +1; a new one yields +1 only. Every fact is a copy with its resolved prompt_peak and price
+    tier, so a reader can add `sign` times each one to what the facts table holds.
+    """
     staged = conn.execute("SELECT provider, fact_key, observation FROM provisional_facts "
                           "ORDER BY provider, fact_key, source_key, generation, epoch").fetchall()
-    if not staged:
-        return [dict(zip(("provider", "model", "price_tier", "kind", "rule") + columns, row)) for row in rows]
-    overrides = load_overrides(conn)
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for provider, key, payload in staged:
         groups.setdefault((provider, key), []).append(json.loads(payload))
+    columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "segment_id")
 
-    def adjust(fact: Mapping[str, Any], sign: int) -> None:
-        if not start_hour <= fact["hour"] < end_hour:
-            return
-        kind, rule = effective_class(overrides, fact["provider"], fact["thread_id"], fact["kind"], fact["rule"])
-        key = (fact["provider"], fact["model"], fact["price_tier"], kind, rule)
-        target = buckets.setdefault(key, {name: 0 for name in columns})
-        target["requests"] += sign
-        for name, value in vector(fact["fields"]).items():
-            target[name] += sign * value
+    def copy_of(fact: Mapping[str, Any]) -> dict[str, Any]:
+        return dict(fact, fields=dict(fact["fields"]))
 
     for (provider, key), observations in groups.items():
-        row = conn.execute("SELECT thread_id, model, price_tier, hour, kind, rule, prompt_peak, " + ", ".join(FACT_COLUMNS)
-                           + " FROM facts WHERE provider=? AND fact_key=?", (provider, key)).fetchone()
+        row = conn.execute(f"SELECT {', '.join(columns + FACT_COLUMNS)} FROM facts WHERE provider=? AND fact_key=?",
+                           (provider, key)).fetchone()
         effective = None
         if row:
-            effective = dict(zip(("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak"), row[:7]))
-            effective.update(provider=provider, fields=dict(zip(FACT_COLUMNS, row[7:])))
-            adjust(effective, -1)
+            effective = dict(zip(columns, row[:len(columns)]))
+            effective.update(provider=provider, fields=dict(zip(FACT_COLUMNS, row[len(columns):])))
+            yield -1, copy_of(effective)
         for observation in observations:
             if effective is None:
                 effective = observation
@@ -744,12 +735,75 @@ def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> li
                             observation.get("prompt_evidence"))
                 effective["prompt_peak"] = max((value for value in evidence if value is not None), default=None)
         if effective is not None:
+            merged = copy_of(effective)
             if provider == model_mod.CLAUDE:
-                peak = effective.get("prompt_peak", effective.get("prompt_evidence"))
-                effective["price_tier"] = model_mod.claude_price_tier(effective["model"], peak)
-            adjust(effective, 1)
+                merged["prompt_peak"] = effective.get("prompt_peak", effective.get("prompt_evidence"))
+                merged["price_tier"] = model_mod.claude_price_tier(merged["model"], merged["prompt_peak"])
+            yield 1, merged
+
+
+def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> list[dict[str, Any]]:
+    columns = ("requests",) + VALUE_COLUMNS
+    sums = ", ".join(f"SUM({column})" for column in columns)
+    rows = conn.execute(
+        f"SELECT provider, model, price_tier, kind, rule, {sums} FROM hourly "
+        "WHERE hour >= ? AND hour < ? GROUP BY provider, model, price_tier, kind, rule",
+        (start_hour, end_hour)).fetchall()
+    buckets = {tuple(row[:5]): dict(zip(columns, row[5:])) for row in rows}
+    if conn.execute("SELECT 1 FROM provisional_facts LIMIT 1").fetchone() is None:
+        return [dict(zip(("provider", "model", "price_tier", "kind", "rule") + columns, row)) for row in rows]
+    overrides = load_overrides(conn)
+    for sign, fact in staged_changes(conn):
+        if not start_hour <= fact["hour"] < end_hour:
+            continue
+        kind, rule = effective_class(overrides, fact["provider"], fact["thread_id"], fact["kind"], fact["rule"])
+        key = (fact["provider"], fact["model"], fact["price_tier"], kind, rule)
+        target = buckets.setdefault(key, {name: 0 for name in columns})
+        target["requests"] += sign
+        for name, value in vector(fact["fields"]).items():
+            target[name] += sign * value
     return [dict(zip(("provider", "model", "price_tier", "kind", "rule"), key), **values)
             for key, values in buckets.items() if values["requests"]]
+
+
+# A Claude request above this many prompt tokens counts as "past 100K".
+PAST_PROMPT_TOKENS = 100_000
+
+
+def past_flag(provider: str, prompt_peak: int | None) -> int:
+    """1 or 0 for a Claude request with a recorded prompt size, else -1 (unknown, or not recorded for Codex)."""
+    if provider != model_mod.CLAUDE or prompt_peak is None:
+        return -1
+    return 1 if prompt_peak > PAST_PROMPT_TOKENS else 0
+
+
+def breakdown_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> sqlite3.Cursor:
+    """Confirmed facts grouped by (hour, provider, model, tier, kind, thread, past).
+
+    Each row is those seven, then whether any fact was tagged, the request count and VALUE_COLUMNS
+    (token sums and, per nullable field, how many facts lack it).
+    """
+    aggregates = {name: f"SUM({name})" for name in ("input_total", "output_total", "total")}
+    for name, (value_column, miss_column) in NULLABLE_COLUMNS.items():
+        aggregates[value_column] = f"SUM(COALESCE({name}, 0))"
+        aggregates[miss_column] = f"SUM({name} IS NULL)"
+    sums = [aggregates[column] for column in VALUE_COLUMNS]
+    past = (f"CASE WHEN provider='{model_mod.CLAUDE}' AND prompt_peak IS NOT NULL "
+            f"THEN prompt_peak > {PAST_PROMPT_TOKENS} ELSE -1 END")
+    return conn.execute(
+        f"SELECT hour, provider, model, price_tier, kind, thread_id, {past} AS past, MAX(rule='tag'), "
+        f"COUNT(*), {', '.join(sums)} FROM facts WHERE hour >= ? AND hour < ? "
+        "GROUP BY hour, provider, model, price_tier, kind, thread_id, past", (start_hour, end_hour))
+
+
+def segment_model_totals(conn: sqlite3.Connection, start_hour: int) -> dict[tuple[str, str], dict[str, int]]:
+    """Confirmed tokens per model for each segment with facts from start_hour on."""
+    totals: dict[tuple[str, str], dict[str, int]] = {}
+    for provider, segment_id, model, total in conn.execute(
+            "SELECT provider, segment_id, model, SUM(total) FROM facts WHERE hour >= ? AND segment_id IS NOT NULL "
+            "GROUP BY provider, segment_id, model", (start_hour,)):
+        totals.setdefault((provider, segment_id), {})[model] = int(total)
+    return totals
 
 
 def fact_and_rollup_totals(conn: sqlite3.Connection) -> tuple[int, int]:
@@ -770,40 +824,54 @@ def empty_outcome_group() -> dict[str, Any]:
             "findings": {"high": 0, "medium": 0, "low": 0}}
 
 
-def outcome_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int,
-                   overrides: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
-    """Outcome counts per (provider, kind) for segments whose tag epoch is in [start_hour, end_hour).
+def segment_results(conn: sqlite3.Connection, start_hour: int, end_hour: int,
+                    overrides: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
+    """Segments whose tag epoch is in [start_hour, end_hour), keyed by (provider, segment_id).
 
     Anchored on the segment's tag epoch, so a result written after the range end still counts for a brief
     inside it. Outcome rows join to segments in range only. Provisional rows count, as provisional facts do.
     Kind is the segment's tag kind through the thread override. The latest status or verdict line per segment
-    (max at_epoch, ties by message key) is the segment's result; near misses count separately.
+    (max at_epoch, ties by message key) is the segment's result, as (type, value, high, medium, low); near
+    misses count separately.
     """
-    groups: dict[tuple[str, str], dict[str, Any]] = {}
-    kind_of: dict[tuple[str, str], str] = {}
-    for provider, segment_id, thread_id, tag_kind in conn.execute(
-            "SELECT provider, segment_id, thread_id, tag_kind FROM segments WHERE tag_epoch>=? AND tag_epoch<?",
-            (start_hour, end_hour)):
+    segments: dict[tuple[str, str], dict[str, Any]] = {}
+    for provider, segment_id, thread_id, tag_kind, tag_epoch in conn.execute(
+            "SELECT provider, segment_id, thread_id, tag_kind, tag_epoch FROM segments "
+            "WHERE tag_epoch>=? AND tag_epoch<?", (start_hour, end_hour)):
         kind, _rule = effective_class(overrides, provider, thread_id, tag_kind, "tag")
-        kind_of[(provider, segment_id)] = kind
-        groups.setdefault((provider, kind), empty_outcome_group())["segments"] += 1
-    latest: dict[tuple[str, str], tuple[int, str, str, str | None, int | None, int | None, int | None]] = {}
+        segments[(provider, segment_id)] = {"threadId": thread_id, "kind": kind, "tagEpoch": int(tag_epoch),
+                                            "nearMiss": 0, "result": None}
+    latest: dict[tuple[str, str], tuple[int, str]] = {}
     lines = conn.execute(
         "SELECT o.provider, o.segment_id, o.type, o.value, o.high, o.medium, o.low, o.at_epoch, o.message_key "
         "FROM outcomes o JOIN segments s ON s.provider=o.provider AND s.segment_id=o.segment_id "
         "WHERE s.tag_epoch>=? AND s.tag_epoch<?", (start_hour, end_hour)).fetchall()
     for provider, segment_id, kind_name, value, high, medium, low, at_epoch, message_key in lines:
         key = (provider, segment_id)
-        if key not in kind_of:
+        segment = segments.get(key)
+        if segment is None:
             continue
         if kind_name == "near_miss":
-            groups[(provider, kind_of[key])]["nearMiss"] += 1
+            segment["nearMiss"] += 1
             continue
-        candidate = (int(at_epoch), message_key, kind_name, value, high, medium, low)
-        if key not in latest or candidate[:2] > latest[key][:2]:
-            latest[key] = candidate
-    for key, (_at, _message, kind_name, value, high, medium, low) in latest.items():
-        group = groups[(key[0], kind_of[key])]
+        order = (int(at_epoch), message_key)
+        if key not in latest or order > latest[key]:
+            latest[key] = order
+            segment["result"] = (kind_name, value, high, medium, low)
+    return segments
+
+
+def outcome_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int,
+                   overrides: Mapping[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
+    """Outcome counts per (provider, kind) over segment_results."""
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for (provider, _segment_id), segment in segment_results(conn, start_hour, end_hour, overrides).items():
+        group = groups.setdefault((provider, segment["kind"]), empty_outcome_group())
+        group["segments"] += 1
+        group["nearMiss"] += segment["nearMiss"]
+        if segment["result"] is None:
+            continue
+        kind_name, value, high, medium, low = segment["result"]
         group["recorded"] += 1
         if kind_name == "status":
             group["status"][value] += 1
