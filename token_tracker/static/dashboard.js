@@ -133,7 +133,7 @@ function decodeUsage(insights,range,{modelName=String,hidden=new Set()}={}){
     });
   }
   const items=[];
-  for(const p of provs)for(const m of p.models||[])items.push({p:p.name,m});
+  if(!insights.fallback||range==='30d')for(const p of provs)for(const m of p.models||[])items.push({p:p.name,m});
   const mk=modelKeys(items.map(x=>[x.p,x.m.name]),modelName),models=new Map();
   const modelTotals=items.map((x,i)=>({name:mk[i].key,provider:x.p,t:isNum(x.m.tokens)?x.m.tokens:0,
     usd:isNum(x.m.apiEquivalentCost)?x.m.apiEquivalentCost:null,partial:!!(x.m.unpriced||x.m.lowerBound)}));
@@ -992,14 +992,17 @@ const InsightsPage=(()=>{
       const note=history==="paused"?workNote({service:{state:"error"}}):workNote(state.breakdown.value);
       if(note)notes.push(note);
       if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
-    }else notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",title:"These totals come from recent transcripts, not from usage history."});
+    }else{
+      notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",title:"These totals come from recent transcripts, not from usage history."});
+      if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",title:"The daily fallback has no model totals for a shorter window."});
+    }
     const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map();
     return state.lastView={M,mode,range,limits,notes,cost:state.metric==="cost",prices:planPrices()};
   }
   // Unknown cost is never shown as zero, so Cost is offered only when something shown carries a price.
   const usedFacts=()=>(pageView()?.M.facts||[]).filter(fact=>fact.t>0);
   const costAvailable=()=>{const used=usedFacts();return !used.length||used.some(fact=>fact.usd!=null);};
-  const mostlyUnpriced=()=>{let all=0,unknown=0;for(const fact of usedFacts()){all+=fact.t;if(fact.usd==null)unknown+=fact.t;}return all>0&&unknown>all/2;};
+  const mostlyUnpriced=()=>{let all=0,unknown=0;const models=pageView()?.M.modelTotals;for(const fact of models?.length?models:usedFacts()){all+=fact.t;if(fact.usd==null)unknown+=fact.t;}return all>0&&unknown>all/2;};
   function checkMetric(){
     if(state.metric==="cost"&&(!costAvailable()||(!state.metricExplicit&&mostlyUnpriced())))state.metric="tokens";
     if(state.metric!==readPref("branchglanceInsightsMetric",null))writePref("branchglanceInsightsMetric",state.metric);
@@ -1030,12 +1033,10 @@ const InsightsPage=(()=>{
     checkMetric();state.renderKey="";render();
   }
   // Empty ranges have one line to show, so the panel is shorter and the window follows (see windowHeight).
-  const compactPanel=()=>{
-    if(state.tab!=="insights")return false;
-    const view=pageView();
-    return Boolean(view&&view.range===state.range&&!view.M.facts.some(fact=>fact.t>0));
-  };
-  const windowHeight=()=>compactPanel()?COMPACT_DASHBOARD_HEIGHT:DASHBOARD_HEIGHT;
+  const emptyRange=()=>{const view=pageView();return Boolean(view&&view.range===state.range&&!view.M.facts.some(fact=>fact.t>0));};
+  const compactPanel=()=>state.tab==="insights"&&emptyRange();
+  // Opening on Settings with an empty range cached still takes the short window.
+  const windowHeight=()=>emptyRange()?COMPACT_DASHBOARD_HEIGHT:DASHBOARD_HEIGHT;
   // The opening animation plays in full only the first time Insights is opened on a day.
   function drawInsights(){
     const panel=$("#dashboard-insights");if(!panel)return;
