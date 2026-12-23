@@ -355,7 +355,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 #dashboard-view .iw .i-less{justify-self:start;height:24px;color:var(--d-link);}
 
 /* One item's own figures, beside the pointer. */
-.iw .i-tip{position:absolute;z-index:10;display:grid;max-width:240px;width:max-content;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#12151f;box-shadow:0 6px 18px #000a;font-size:12px;line-height:17px;pointer-events:none;}
+.iw .i-tip{position:absolute;z-index:10;display:grid;max-width:240px;width:max-content;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#12151f;box-shadow:0 2px 6px #0008;font-size:12px;line-height:17px;pointer-events:none;}
 .iw .i-tip[hidden]{display:none;}
 .iw .i-tip .fl{margin-top:3px;}
 

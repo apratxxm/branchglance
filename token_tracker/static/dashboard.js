@@ -848,6 +848,8 @@ const InsightsPage=(()=>{
     el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(play?null:event.target.closest("[data-s]"),event.clientX==null?null:{x:event.clientX,y:event.clientY});watch(Boolean(event.target.closest("[data-id=work]")));}});
     el.addEventListener("pointermove",event=>{if(hovered&&event.pointerType!=="touch"){tipAt={x:event.clientX,y:event.clientY};tipPlace();}});
     el.addEventListener("pointerleave",()=>{if(panels.days){over(null);watch(false);}});
+    // Scrolling moves the item away from its tooltip; the browser reports what is under the pointer afterwards.
+    host.addEventListener?.("scroll",()=>{if(panels.days&&hovered)over(null);},{passive:true});
     document.addEventListener?.("visibilitychange",()=>{if(document.hidden&&panels.days)rest();});
     el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible"))over(event.target);});
     el.addEventListener("focusout",()=>{if(panels.days)over(null);});
