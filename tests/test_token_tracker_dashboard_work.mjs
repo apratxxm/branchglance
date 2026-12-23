@@ -12,22 +12,37 @@ let responses=[];
 const context={window,document,Intl,Date,Math,Number,JSON,Map,Set,Array,Promise,localStorage,AbortSignal:{timeout:ms=>({timeout:ms})},location:{origin:"http://127.0.0.1:8765"},cancelAnimationFrame(){},fetch:async()=>responses.shift()||{ok:false,status:503,json:async()=>({})}};
 vm.createContext(context);vm.runInContext(source,context);
 const ui=window.__tokenTrackerDashboardTest;
-// Coverage short of complete is always qualified, with its causes.
-assert.equal(ui.workNote({coverage:{status:"complete"},service:{state:"live"}}),null);
-const catchingUp=ui.workNote({coverage:{status:"catching-up"},service:{}});
+// What the history is doing, what it cannot see, and how far it has read.
+const texts=(coverage,state="live")=>Array.from(ui.workNotes({coverage,service:{state}}),n=>n.text);
+const ago=ms=>new Date(Date.now()-ms).toISOString(),MIN=60000,HOUR=3600000;
+assert.deepEqual(texts({status:"complete"}),[],"nothing to say without a read stamp");
+const catchingUp=ui.workNotes({coverage:{status:"catching-up"},service:{}})[0];
 assert.equal(catchingUp.text,"Catching up");
 assert.equal(catchingUp.title,"Still reading older transcripts; totals will grow.");
+assert.deepEqual(texts({status:"partial",unknownUsageRecords:2},"backfilling"),["Catching up","Some history missing"],"a backfilling service is catching up, ahead of the partial causes");
 const verifyingStamp=new Date("2026-11-14T10:00:00Z"),verifyingAt=verifyingStamp.toISOString();
-const verifying=ui.workNote({coverage:{status:"verifying",lastIngestedAt:verifyingAt},service:{}});
-// Removed: the verifying note no longer shows a clock time, so the 12/24-hour clock assertions no longer apply (see report).
+// A server without verifyingSince keeps the old note.
+const verifying=ui.workNotes({coverage:{status:"verifying",lastIngestedAt:verifyingAt},service:{}})[0];
 assert.equal(verifying.text,"Rechecking","verifying status is named Rechecking");
 assert.equal(verifying.title,`Some recent usage is waiting for its file to be re-checked. Last read ${verifyingStamp.toLocaleString()}.`,"verifying title preserves its meaning and full locale timestamp");
-const paused=ui.workNote({coverage:{status:"complete"},service:{state:"error"}});
+const realNow=Date.now,fixed=Date.parse("2026-12-23T12:00:00Z");Date.now=()=>fixed;
+assert.deepEqual(texts({status:"verifying",verifyingSince:null}),[],"no open re-check");
+assert.deepEqual(texts({status:"verifying",verifyingSince:ago(15*MIN)}),[],"15 minutes is not yet over");
+assert.deepEqual(texts({status:"verifying",verifyingSince:ago(15*MIN+1000)}),["Rechecking"]);
+assert.deepEqual(texts({status:"complete",lastReadFailureAt:ago(24*HOUR),readFailures:1}),["Read failure"],"a failure a day old is still said");
+assert.deepEqual(texts({status:"partial",lastReadFailureAt:ago(24*HOUR+1000),readFailures:1}),[],"an older one is not");
+assert.deepEqual(texts({status:"partial",lastReadFailureAt:null,readFailures:3}),[]);
+Date.now=realNow;
+const paused=ui.workNotes({coverage:{status:"complete"},service:{state:"error"}})[0];
 assert.equal(paused.text,"Usage history paused");
 assert.equal(paused.title,"Usage history hit an error and is retrying; figures are from its last pass.");
-const partial=ui.workNote({coverage:{status:"partial",gapCount:0,unknownUsageRecords:8,readFailures:0,providersNotCollected:[]},service:{}});
-assert.equal(partial.text,"Partial, 8 turns without usage");
-assert.equal(partial.title,"Some usage could not be counted exactly: 8 turns without usage.");
+for(const status of ["complete","partial","verifying","catching-up","empty"])assert.ok(texts({status,verifyingSince:null,providersNotCollected:["Codex"]}).includes("Codex not collected"),status);
+const read=new Date(),time=read.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true}).replace(/\u202f/g," ");
+assert.deepEqual(texts({status:"complete",lastIngestedAt:read.toISOString()}),[`History to ${time}`]);
+const missing=ui.workNotes({coverage:{status:"partial",lastIngestedAt:read.toISOString(),gapCount:6,unknownUsageRecords:13,omissions:1,readFailures:2,providersNotCollected:[]},service:{}})[0];
+assert.equal(missing.text,`History to ${time}, some missing`);
+assert.deepEqual([...missing.tip],["Not counted exactly:","6 gaps","13 turns without usage","1 record left out","2 read failures"]);
+assert.match(ui.workNotes({coverage:{status:"complete",lastIngestedAt:"2026-11-14T10:00:00Z"},service:{}})[0].text,/^History to Nov 14, /,"an older read names its day");
 
 
 // Which data the page is drawn from follows the history state; another range's history is never shown.
@@ -56,4 +71,13 @@ assert.equal(ui.compactPanel(),true);
 ui.state.range="30d";
 responses=[reply(true,breakdown())];await ui.loadBreakdown("30d");
 assert.equal(ui.pageView().range,"7d","a mismatched range is not accepted as the requested one");
+// A page is redrawn for new agents or a re-check that turns old; a newer read stamp alone keeps the decoded page.
+ui.state.range="7d";
+const load=async extra=>{responses=[reply(true,breakdown(extra))];await ui.loadBreakdown("7d");return ui.state.ledgerVersion;};
+const since=new Date(Date.now()-60000).toISOString(),fresh={status:"complete",verifyingSince:since,lastIngestedAt:since};
+const version=await load({coverage:fresh});
+assert.equal(await load({coverage:{...fresh,lastIngestedAt:new Date().toISOString()}}),version,"a newer stamp is not new data");
+assert.equal(ui.state.breakdown.value.coverage.lastIngestedAt>since,true,"but the history line reads it");
+assert.equal(await load({coverage:fresh,agents:[[0,0,0,0,[30]]]}),version+1,"agents are");
+assert.equal(await load({coverage:{...fresh,verifyingSince:new Date(Date.now()-16*60000).toISOString()},agents:[[0,0,0,0,[30]]]}),version+2,"and so is a re-check now over 15 minutes old");
 console.log("dashboard usage history states ok");

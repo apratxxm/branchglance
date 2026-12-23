@@ -236,6 +236,15 @@ def breakdown(range_name="30d", variant="full", now=None):
             row += [round(out * rates[0]), round(new * rates[1]), round(read * rates[2])]
         rows.append(row + [flags])
 
+    # [agent, chat, model, kind, hours]: a chat's lead work is one thread; other kinds run as several agents.
+    threads = {}
+    for h, model, kind, chat, *_ in (row[:4] for row in rows):
+        slot = 0 if BREAKDOWN_KINDS[kind] == "lead" else (h // 7 + model) % 4
+        threads.setdefault((chat, kind, slot), {}).setdefault(model, set()).add(h)
+    agents = [[ordinal, chat, model, kind, sorted(hours)]
+              for ordinal, ((chat, kind, _), models_used) in enumerate(sorted(threads.items()))
+              for model, hours in sorted(models_used.items())]
+
     jobs = []
     if variant not in ("untagged", "empty"):
         for hour, provider, model, kind, chat, result, findings in _jobs(_floor_hour(midnight[29]), end, today, pool):
@@ -252,7 +261,9 @@ def breakdown(range_name="30d", variant="full", now=None):
     else:
         coverage = {"status": "catching-up" if variant == "catching" else "complete",
                     "observedFrom": f"{default_observed.isoformat()}T00:00:00Z", "gapCount": 0}
+    coverage.update(lastIngestedAt=_iso(end - 90), verifyingSince=None, lastReadFailureAt=None, omissions=0)
     return {
+        "agents": agents,
         "schemaVersion": 1,
         "ledgerRevision": 812,
         "generatedAt": _iso(end),

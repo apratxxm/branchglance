@@ -766,3 +766,59 @@ def test_a_large_reread_part_is_drawn_shorter_and_said(page, range_name, times):
     expect(page.locator(f"{ui.INSIGHTS} .i-sp2 .brk")).to_have_count(1 if times > 1 else 0)
     expect(page.locator(f"{ui.INSIGHTS} .i-px .sh")).to_have_count(1 if times > 1 else 0)
     assert not page.evaluate(OVERFLOW)
+
+
+def agents_of(data, kind, keep=lambda model: True):
+    k = data["kinds"].index(kind)
+    ids = {agent for agent, _, model, got, _ in data["agents"] if got == k and keep(data["models"][model][1])}
+    return f"{len(ids)} {'chat' if kind == 'lead' else 'agent'}{'' if len(ids) == 1 else 's'}"
+
+
+def test_each_kind_of_work_says_how_many_agents_did_it(page):
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        settle(page)
+    data = response.value.json()
+    lead, review = (page.locator(f"{WORK} .lb[data-s='k:{name}']") for name in ("Lead", "Review"))
+    expect(lead.locator(".ct")).to_have_text(agents_of(data, "lead"))
+    expect(review.locator(".ct")).to_have_text(agents_of(data, "review"))
+    assert review.locator(".ct").evaluate("e => parseFloat(getComputedStyle(e).fontSize)") >= 12
+    click(page, '.lb[data-s="m:Opus 5.6"]')
+    opus = agents_of(data, "review", lambda model: model == "claude-opus-5-6")
+    expect(review.locator(".ct")).to_have_text(opus)
+    expect(review).to_have_attribute("aria-label", re.compile(f"^Review, {opus}"))
+    review.dispatch_event("pointerover", {"pointerType": "mouse"})
+    expect(page.locator(TIPBOX)).to_contain_text(opus)
+    # A part of an answer has no count.
+    click(page, '.i-px [data-s="x:0"]')
+    expect(review.locator(".ct")).to_have_text("")
+    expect(review).to_have_attribute("aria-label", "Review")
+
+
+def test_a_response_without_agents_shows_no_count(page):
+    patch_breakdown(page, lambda data: data.pop("agents"))
+    settle(page)
+    expect(page.locator(f"{WORK} .lb[data-s='k:Review']")).to_have_count(1)
+    expect(page.locator(f"{WORK} .ct")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [720, 360])
+def test_the_history_line_is_quiet_focusable_and_explains_what_is_missing(page, width):
+    def lasting(data):
+        data["coverage"].update(status="partial", gapCount=6, unknownUsageRecords=13)
+
+    patch_breakdown(page, lasting)
+    open_insights(page)
+    if width == 360:
+        page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+        expect(page.locator(f"{PAGE}.nar")).to_have_count(1)
+    line = page.locator(f"{ui.INSIGHTS} .i-hist")
+    expect(line).to_contain_text(re.compile(r"^History to .*, some missing"))
+    assert line.evaluate("""e => { const a = e.getBoundingClientRect(), b = e.closest('.i-note').getBoundingClientRect(),
+      range = document.createRange(); range.selectNodeContents(e.firstChild);
+      return !e.closest('[role=status]') && range.getBoundingClientRect().right <= b.right + 1 && a.width > 0; }"""), "not clipped"
+    expect(page.locator(TIPBOX)).to_be_hidden()
+    page.keyboard.press("Shift")  # focus from here on counts as keyboard focus
+    line.focus()
+    expect(page.locator(TIPBOX)).to_contain_text("6 gaps")
+    expect(page.locator(TIPBOX)).to_contain_text("13 turns without usage")
+    assert not page.evaluate(OVERFLOW)
