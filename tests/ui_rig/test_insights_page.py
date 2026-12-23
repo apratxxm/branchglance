@@ -897,6 +897,32 @@ def test_a_provider_with_only_unpriced_usage_chosen_says_unpriced(page):
     expect(page.locator(f"{ui.INSIGHTS} .i-pv [data-s='p:Codex'] b")).to_have_text("none")
 
 
+def test_an_unpriced_provider_stays_unpriced_with_a_token_part_chosen(page):
+    def unprice(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        for row in data["rows"]:
+            if data["models"][row[at["model"]]][0] == "Claude":
+                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
+                row[at["flags"]] = 1
+
+    patch_breakdown(page, unprice)
+    settle(page)
+    click(page, '.i-px [data-s="x:0"]')
+    expect(page.locator(f"{ui.INSIGHTS} .i-pv [data-s='p:Claude'] b")).to_have_text("unpriced")
+
+
+def test_the_multiple_names_the_plan_it_counted_when_another_has_no_price(page):
+    def only_claude(data):
+        at = data["columns"].index("model")
+        data["rows"] = [row for row in data["rows"] if data["models"][row[at]][0] == "Claude"]
+        data["coverage"].update(status="partial", gapCount=6)
+
+    page.evaluate("() => localStorage.setItem('branchglancePlanPrice.Claude', '20')")
+    patch_breakdown(page, only_claude)
+    settle(page)
+    expect(page.locator(f"{ui.INSIGHTS} .i-hl .xp")).to_have_text(re.compile(r"^at least [\d,]+× your Claude plan$"))
+
+
 def test_a_chosen_midnight_hour_never_turns_into_its_day(browser, server):
     from conftest import _rig_context
     # A zone on the whole hour, so midnight starts both an hour and a day.

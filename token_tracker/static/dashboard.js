@@ -259,20 +259,23 @@ function heatLevel(v,sorted){
   return HEAT.filter(q=>frac>=q).length;
 }
 // {times,atLeast}: what the month is worth against its plans. With history or prices missing it is a lower
-// bound, so it counts every plan with a price, even one whose usage hasn't been read.
+// bound, so it counts every plan with a price, even one whose usage hasn't been read. A plan without a price
+// can't be counted; only then names the ones that were.
 function planMultiple(M,prices){
   if(M.range!=='30d'||!M.coverage)return null;
   let total=0,atLeast=M.since!=null||M.coverage.status!=='complete';
   const used=new Set();
   for(const f of M.facts){
     if((f.flags&15)||f.usd==null)atLeast=true;
-    total+=f.usd||0;
+    // Without its cached count, Codex input is priced as if none was cached: too high for a lower bound.
+    if(!(f.p==='Codex'&&(f.flags&4)))total+=f.usd||0;
     if(f.t>0)used.add(f.p);
   }
-  if(atLeast)for(const p in prices||{})if(prices[p]>0)used.add(p);
+  let uncounted=false;
+  if(atLeast)for(const p in prices||{})if(prices[p]>0)used.add(p);else if(!used.has(p))uncounted=true;
   let plans=0;
   for(const p of used){const x=prices&&prices[p];if(!(x>0))return null;plans+=x}
-  return plans>0&&total>0?{times:total/plans,atLeast}:null;
+  return plans>0&&total>0?{times:total/plans,atLeast,...(uncounted&&{only:[...used]})}:null;
 }
 
 return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
@@ -635,9 +638,9 @@ const InsightsPage=(()=>{
     if(!cost||view.mode!=="full")return "";
     const month=C.planMultiple(M(),view.prices);
     if(month){
-      const {times,atLeast}=month,least=atLeast?"at least ":"",round=atLeast?Math.floor:Math.round;
-      if(times<1){const part=atLeast?Math.floor(times*100)/100:times;return part||!atLeast?`<span class="xp">${least}<b>${C.pct(part)}</b> of ${narrow?"your plans":"what your plans cost"}</span>`:"";}
-      return `<span class="xp">${least}<b>${round(times).toLocaleString("en-US")}×</b> ${narrow?"your plans":"what your plans cost"}</span>`;
+      const {times,atLeast,only}=month,plans=only?`your ${only.map(esc).join(" and ")} plan${only.length>1?"s":""}`:narrow?"your plans":"what your plans cost",least=atLeast?"at least ":"",round=atLeast?Math.floor:Math.round;
+      if(times<1){const part=atLeast?Math.floor(times*100)/100:times;return part||!atLeast?`<span class="xp">${least}<b>${C.pct(part)}</b> of ${plans}</span>`:"";}
+      return `<span class="xp">${least}<b>${round(times).toLocaleString("en-US")}×</b> ${plans}</span>`;
     }
     const m=M();
     if(m.range!=="30d"||!m.coverage)return "";
@@ -700,7 +703,7 @@ const InsightsPage=(()=>{
     }
     $$("[data-s]",root).forEach(e=>e.classList.toggle("me",me.has(e.dataset.s)));
     const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
-    $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],rows=facts.filter(f=>f.p===p&&w(f)>0);e.textContent=unpriced(rows)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
+    $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],rows=mine.filter(f=>f.p===p);e.textContent=unpriced(rows)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
     const hl=$(".i-hl",root);
     const left=kept?facts.filter(f=>w(f)>0):facts,empty=kept&&!left.length,unknown=kept&&unpriced(left),more=!empty&&!unknown&&floor(mine);
     const part=kept&&more?`<span class="i-part" title="${TIP}">${esc(unit(mine))}</span>`:"",share=empty?"":`<span class="share">${C.pct(total?v/total:0)}</span>`;

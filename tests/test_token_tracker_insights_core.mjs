@@ -275,6 +275,8 @@ const val = (f, c) => IC.value(f, c);
   assert.equal(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { cost: null, flags: 1 })] })), { Claude: 20 }), null, "nothing priced");
   assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0), R(11, 0, 0, 0, { cost: null, flags: 1 })] })), { Claude: 20 }), { times: 6 / 20, atLeast: true }, "unpriced row");
   assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { flags: 2 })] })), { Claude: 20 }), { times: 6 / 20, atLeast: true }, "lower bound");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0), R(11, 1, 0, 0, { flags: 4 })] })), { Claude: 20, Codex: 30 }), { times: 6 / 50, atLeast: true }, "Codex input without its cached count is priced too high to count");
+  assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { flags: 2 })] })), { Claude: 20, Codex: null }), { times: 6 / 20, atLeast: true, only: ["Claude"] }, "a plan without a price is not counted, so the counted one is named");
   assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows: [R(10, 0, 0, 0, { flags: 2 })] })), { Claude: 20, Codex: 30 }), { times: 6 / 50, atLeast: true }, "a plan with unread usage still counts");
   assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows, coverage: { status: "catching-up", observedFrom: "2026-11-01T00:00:00Z", gapCount: 0 } })), { Claude: 20, Codex: 30 }), { times: total / 50, atLeast: true }, "coverage incomplete");
   assert.deepEqual(IC.planMultiple(IC.decode(payloadFor("30d", { rows, observed: "2026-12-01T00:00:00Z" })), { Claude: 20, Codex: 30 }), { times: total / 50, atLeast: true }, "history starts after range");
