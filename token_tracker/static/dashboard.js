@@ -1,9 +1,8 @@
 (() => {
-  const $=selector=>document.querySelector(selector),DAY=86400000;
+  const $=selector=>document.querySelector(selector);
   const RANGE_DAYS={"24h":1,"7d":7,"30d":30,all:31};
   const RANGE_NAME={"24h":"24 hours","7d":"7 days","30d":"30 days",all:"31 days"};
-  const RANGE_PREVIOUS={"24h":"previous day","7d":"previous week","30d":"previous 30 days",all:"previous period"};
-  const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,month:null,monthError:false,monthToken:0,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,focusPlanPrice:false};
+  const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",breakdown:null,history:null,ledgerVersion:0,ledgerKey:"",lastView:null,drawnKey:"",introDue:false,snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,focusPlanPrice:false};
   const esc=value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
   const waitForBridge=(promise,timeoutMs=10000,message="Native action timed out.")=>{if(typeof setTimeout!=="function")return Promise.resolve(promise);let timer,registering=true;const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{if(registering)return;reject(new Error(message));},timeoutMs);});registering=false;return Promise.race([Promise.resolve(promise),timeout]).finally(()=>{if(typeof clearTimeout==="function")clearTimeout(timer);});};
   const finite=value=>typeof value==="number"&&Number.isFinite(value)?value:null;
@@ -14,166 +13,816 @@
   const storedRange=()=>{let value=readPref("branchglanceInsightsRange","30d");if(value==="all"){value="30d";writePref("branchglanceInsightsRange",value);}return isRange(value)?value:"30d";};
   const reducedMotion=()=>window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches===true;
   const nfmt=new Intl.NumberFormat("en",{notation:"compact",minimumSignificantDigits:3,maximumSignificantDigits:3});
-  const usd=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:2});
   const number=value=>finite(value)==null?"":Math.abs(value)>=1000?nfmt.format(value):new Intl.NumberFormat("en",{maximumFractionDigits:3}).format(value);
-  const money=value=>finite(value)==null?"":usd.format(value);
   const localDate=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
   const dayLabel=value=>{const text=String(value||""),stamp=text.includes("T"),date=new Date(stamp?text:`${text}T12:00:00`);if(Number.isNaN(date.getTime()))return text;const clock=stamp?(clockPref()==="24"?{hour:"2-digit",minute:"2-digit",hourCycle:"h23"}:{hour:"numeric",hourCycle:"h12"}):{};return new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",...clock}).format(date);};
-  // Short daily label for up to eight days: "Sat 8".
-  const weekdayLabel=value=>{const date=new Date(`${String(value||"")}T12:00:00`);return Number.isNaN(date.getTime())?dayLabel(value):`${new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(date)} ${date.getDate()}`;};
-  // Range line: "Nov 8 – 14" inside a month, "Oct 28 – Nov 3" across months; stamped hours keep their own labels.
-  const rangeLabel=dates=>{const first=String(dates[0]||""),last=String(dates.at(-1)||"");if(!first)return "";if(first===last)return dayLabel(first);if(first.includes("T"))return `${dayLabel(first)} – ${dayLabel(last)}`;const a=new Date(`${first}T12:00:00`),b=new Date(`${last}T12:00:00`);if(Number.isNaN(a.getTime())||Number.isNaN(b.getTime()))return `${dayLabel(first)} – ${dayLabel(last)}`;const month=new Intl.DateTimeFormat("en-US",{month:"short"});return a.getMonth()===b.getMonth()&&a.getFullYear()===b.getFullYear()?`${month.format(a)} ${a.getDate()} – ${b.getDate()}`:`${month.format(a)} ${a.getDate()} – ${month.format(b)} ${b.getDate()}`;};
-  // Short weekday for chart tips: "Sat".
-  const weekdayOf=value=>{const text=String(value||""),date=new Date(text.includes("T")?text:`${text}T12:00:00`);return Number.isNaN(date.getTime())?"":new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(date);};
   const modelName=raw=>String(window.TokenTrackerFormatModel?.({model:raw})||raw||"");
-  const providerKey=name=>/claude/i.test(String(name||""))?"claude":"codex";
-  const modelKey=raw=>/^gpt-/i.test(String(raw||""))?"codex":"claude";
-  const availableProviders=()=>Array.isArray(state.insights?.providers)?state.insights.providers:[];
-  // Cost is available only when the 31-day or range totals carry a published price; it never comes from a per-day series alone.
-  const costAvailable=()=>insightsData(false).totals.apiEquivalentCost!=null;
-  const setInsights=value=>{state.insights=value;state.version++;if(state.metric==="cost"&&(!costAvailable()||(!state.metricExplicit&&insightsData(false).mostlyUnpriced)))state.metric="tokens";if(state.metric!==readPref("branchglanceInsightsMetric",null))writePref("branchglanceInsightsMetric",state.metric);syncSegments();};
-  // Round scale top for a chart axis: the smallest 1, 2, 4, 6, 8 or 10 times a power of ten at or above the value.
-  function niceCeil(value){if(!(value>0))return 0;const power=10**Math.floor(Math.log10(value));for(const step of [1,1.2,1.5,2,3,4,5,6,8,10])if(step*power>=value*(1-1e-9))return step*power;return value;}
-  function insightsData(requestCost=state.metric==="cost"){
-    const fallback=state.insights?.fallback===true,range=state.resultValue===state.insights?(state.resultRange||state.range):(isRange(state.insights?.range)?state.insights.range:state.range),allProviders=availableProviders().filter(p=>!hiddenProviders.has(p.name));
-    let dates=[...new Set(allProviders.flatMap(p=>(p.series||[]).map(row=>row.date).filter(Boolean)))].sort(),end=dates.at(-1);
-    const days=RANGE_DAYS[range];
-    // 24h comes back as hourly points whose date is the local hour start (an ISO datetime). They are used as they are.
-    const hourly=range==="24h"&&dates.length>1&&dates.every(date=>String(date).includes("T"));
-    if(!hourly&&Number.isFinite(days)&&end)dates=dates.filter(date=>(new Date(`${end}T12:00:00`)-new Date(`${date}T12:00:00`))/DAY<days);
-    if(!hourly&&dates.length>1){const filled=[],cursor=new Date(dates[0]+"T12:00:00"),last=dates.at(-1);while(localDate(cursor)<=last&&filled.length<31){filled.push(localDate(cursor));cursor.setDate(cursor.getDate()+1);}dates=filled;}
-    const inRange=new Set(dates);
-    const sumOf=values=>{const present=values.filter(value=>finite(value)!=null);return present.length?present.reduce((sum,value)=>sum+value,0):null;};
-    const rowsIn=p=>(p.series||[]).filter(row=>inRange.has(row.date));
-    const windowed=fallback&&range!=="30d"&&range!=="all";
-    const providers=allProviders.map(p=>({name:p.name,scoped:windowed?{tokens:sumOf(rowsIn(p).map(row=>finite(row.tokens))),apiEquivalentCost:sumOf(rowsIn(p).map(row=>finite(row.apiEquivalentCost)))}:{tokens:finite(p.totals?.tokens),apiEquivalentCost:finite(p.totals?.apiEquivalentCost)}}));
-    const totals={};
-    for(const k of ["tokens","apiEquivalentCost"])totals[k]=sumOf(providers.map(p=>p.scoped[k]));
-    for(const k of ["sessions","subagentsActive","activeHours"])totals[k]=fallback?null:sumOf(allProviders.map(p=>finite(p.totals?.[k])));
-    const cacheRows=allProviders.filter(p=>finite(p.totals?.cacheHitRate)!=null&&(!fallback||range==="30d"||range==="all"));
-    const cacheWeight=cacheRows.reduce((sum,p)=>sum+(finite(p.totals?.tokens)||1),0);
-    totals.cacheHitRate=cacheRows.length?cacheRows.reduce((sum,p)=>sum+p.totals.cacheHitRate*(finite(p.totals?.tokens)||1),0)/cacheWeight:null;
-    const previous={};
-    for(const k of ["tokens","apiEquivalentCost"]){const rows=!fallback&&(range==="24h"||range==="7d")?allProviders.filter(p=>finite(p.previous?.[k])!=null&&finite(p.totals?.[k])!=null&&(k!=="apiEquivalentCost"||(p.totals?.costPartial!==true&&p.previous?.costPartial!==true&&!(p.totals?.unpricedModels?.length)&&!(p.previous?.unpricedModels?.length)))):[];previous[k]=rows.length&&rows.length===allProviders.length?rows.reduce((sum,p)=>sum+p.previous[k],0):null;}
-    // Stats fallback: a day with no recorded row is zero usage, not missing provider data. Live /api/insights gaps stay null.
-    const seriesFor=key=>dates.map(date=>{const point={date};for(const p of allProviders){const row=(p.series||[]).find(item=>item.date===date);point[p.name]=row?finite(row[key]):(fallback?0:null);point[p.name+"__partial"]=row?.costPartial===true;}return point;});
-    const seriesByKey={tokens:seriesFor("tokens"),apiEquivalentCost:seriesFor("apiEquivalentCost")};
-    const costHero=requestCost&&totals.apiEquivalentCost!=null;
-    const chartKey=costHero&&seriesByKey.apiEquivalentCost.some(row=>allProviders.some(p=>finite(row[p.name])!=null))?"apiEquivalentCost":"tokens";
-    const heroKey=costHero?"apiEquivalentCost":totals.tokens!=null?"tokens":totals.apiEquivalentCost!=null?"apiEquivalentCost":null;
-    const modelMap=new Map();
-    if(!windowed)for(const p of allProviders)for(const row of p.models||[]){const raw=String(row?.name||"");if(!raw)continue;const label=modelName(raw)||raw,longContext=/\s*·\s*long context$/i.test(label),name=label.replace(/\s*·\s*long context$/i,""),item=modelMap.get(name)||{name,raw,tokens:null,apiEquivalentCost:null,longContext:false,partial:false};item.longContext=item.longContext||longContext;item.partial=item.partial||((row.unpriced===true||row.lowerBound===true)&&finite(row.apiEquivalentCost)!=null)||(finite(row.tokens)>0&&finite(row.apiEquivalentCost)==null);for(const k of ["tokens","apiEquivalentCost"]){const value=finite(row[k]);if(value!=null)item[k]=(item[k]??0)+value;}modelMap.set(name,item);}
-    const sortKey=heroKey||"tokens";
-    const models=[...modelMap.values()].filter(row=>row.tokens!=null||row.apiEquivalentCost!=null).sort((a,b)=>(b[sortKey]||0)-(a[sortKey]||0));
-    const costPartial=allProviders.some(p=>p.totals?.costPartial===true||finite(p.totals?.apiEquivalentCost)==null);
-    const unpricedModels=[...new Set(allProviders.flatMap(p=>Array.isArray(p.totals?.unpricedModels)?p.totals.unpricedModels:[]).map(name=>modelName(String(name))||String(name)).filter(Boolean))];
-    const peaks=allProviders.map(p=>({name:p.name,fiveHour:finite(p.limitPeaks?.fiveHour),weekly:finite(p.limitPeaks?.weekly)})).filter(p=>p.fiveHour!=null||p.weekly!=null);
-    const unpricedTokens=models.filter(row=>row.apiEquivalentCost==null&&row.tokens!=null).reduce((sum,row)=>sum+row.tokens,0);
-    const tokenDenominator=finite(totals.tokens)??models.reduce((sum,row)=>sum+(finite(row.tokens)||0),0);
-    const mostlyUnpriced=tokenDenominator>0&&unpricedTokens>tokenDenominator/2;
-    const partialModels=allProviders.some(p=>p.totals?.costPartial===true&&finite(p.totals?.apiEquivalentCost)!=null);return {partialModels,fallback,range,hourly,providers,totals,previous,seriesByKey,series:seriesByKey[chartKey],chartKey,heroKey,costHero,costPartial,unpricedModels,mostlyUnpriced,models,peaks,dates};
-  }
-  const joinNames=names=>names.length<=2?names.join(" and "):`${names.slice(0,-1).join(", ")} and ${names.at(-1)}`;
-  const tokenHero=value=>{const formatted=number(value),match=formatted.match(/^(.*?)([KMBT])$/);return `<strong class="dash-hero-number">${esc(match?match[1]:formatted)}${match?`<span class="dash-hero-mag">${match[2]}</span>`:""}</strong><span class="sr-only"> tokens</span>`;};
-  // Provider chips scope all Insights sections wherever provider identity is available.
-  const hiddenProviders=new Set((()=>{try{const value=JSON.parse(localStorage.getItem("branchglanceHiddenProviders")||"[]");return Array.isArray(value)?value:[];}catch{return [];}})());
-  // At least one provider stays on; the last one cannot be hidden.
-  function toggleProvider(name){
-    if(!name)return;
-    if(hiddenProviders.has(name))hiddenProviders.delete(name);
-    else if(availableProviders().some(p=>p.name!==name&&!hiddenProviders.has(p.name)))hiddenProviders.add(name);
-    else return;
-    writePref("branchglanceHiddenProviders",JSON.stringify([...hiddenProviders]));if(state.metric==="cost"&&state.insights&&!costAvailable())state.metric="tokens";syncSegments();state.renderKey="";render();
-  }
   // Clock format for chart labels: "24" gives 14:00, "12" gives 2 PM. Read live; the Insights key includes it, so a change re-labels the panel.
   const clockPref=()=>readPref("branchglanceClockFormat","12")==="24"?"24":"12";
   const clockLabel=hour=>clockPref()==="24"?`${String(hour).padStart(2,"0")}:00`:`${hour%12===0?12:hour%12} ${hour<12?"AM":"PM"}`;
-  // A hidden provider leaves the split, so it gets a way back; visible ones are hidden by clicking their name there.
-  const hiddenHTML=()=>availableProviders().filter(p=>hiddenProviders.has(p.name)).map(p=>`<button type="button" class="dash-link" data-dashboard-provider="${esc(p.name)}" aria-pressed="false" title="Show ${esc(p.name)} across Insights">Show ${esc(p.name)}</button>`).join("");
-  function seriesChart(data){
-    const key=data.chartKey,cost=key==="apiEquivalentCost",format=value=>cost?compactMoney(value):number(value);
-    // Keep all selected buckets, including leading zeroes and missing values.
-    const rows=data.seriesByKey[key];
-    const candidates=cost?data.providers.filter(p=>rows.some(row=>finite(row[p.name])!=null)):data.providers;
-    const excluded=cost?data.providers.filter(p=>!candidates.includes(p)):[];
-    if(!rows.length||!candidates.length||!rows.some(row=>candidates.some(p=>finite(row[p.name])!=null)))return "";
-    const providers=candidates.filter(p=>!hiddenProviders.has(p.name));
-    if(!providers.length)return `<p class="dash-chart-empty">Every provider is hidden. Click a provider in the split to show it.</p>`;
-    const W=668,H=100,L=0,R=0,T=1,B=1,PW=W-L-R,PH=H-T-B,step=PW/rows.length,bar=step*(rows.length>16?.7:.5);
-    const complete=row=>providers.every(p=>finite(row[p.name])!=null);
-    // A bar stacks every recorded value; a provider with none is left out and the tooltip calls the total a subtotal.
-    const recorded=row=>providers.filter(p=>finite(row[p.name])!=null);
-    const totals=rows.map(row=>recorded(row).length?recorded(row).reduce((sum,p)=>sum+row[p.name],0):null);
-    const peak=Math.max(0,...totals.filter(v=>v!=null));
-    const max=niceCeil(peak)||1;
-    const xAt=index=>L+(index+.5)*step,yAt=value=>T+PH-value/max*PH;
-    const barsAt=(row,i)=>{let sum=0;return recorded(row).map(p=>{const value=row[p.name],top=yAt(sum+value),base=yAt(sum);sum+=value;return value>0?`<rect class="dash-bar ${providerKey(p.name)}" x="${(xAt(i)-bar/2).toFixed(2)}" y="${top.toFixed(2)}" width="${bar.toFixed(2)}" height="${(base-top).toFixed(2)}"/>`:"";}).join("");};
-    const fractions=[1,.5,0];
-    const ticks=fractions.map(fraction=>`<line class="dash-grid" x1="${L}" x2="${W-R}" y1="${yAt(max*fraction).toFixed(1)}" y2="${yAt(max*fraction).toFixed(1)}"/>`).join("");
-    const wholeCostAxis=cost&&fractions.every(fraction=>fraction===0||Number.isInteger(max*fraction));
-    const subCentAxisDigits=cost&&max<=0.01?Math.max(4,Math.ceil(-Math.log10(max/2))):0;
-    const axisFormat=value=>cost?(wholeCostAxis?"$"+Math.round(value).toLocaleString("en-US"):"$"+value.toLocaleString("en-US",{minimumFractionDigits:subCentAxisDigits||2,maximumFractionDigits:subCentAxisDigits||2})):Math.abs(value)>=1000?new Intl.NumberFormat("en",{notation:"compact",maximumSignificantDigits:3}).format(value):number(value);
-    const axis=fractions.map(fraction=>`<span class="dash-axis-value" style="top:${(yAt(max*fraction)/H*100).toFixed(2)}%">${esc(fraction===0?(cost?"$0":"0"):axisFormat(max*fraction))}</span>`).join("");
-    // Date ticks: the first and last day, plus two evenly spaced days between them once the range is long enough to read them.
-    // Hourly (24h): a tick at every sixth local hour and "now" at the end. Daily ranges: first, last and two evenly spaced days.
-    const hourOf=value=>Number(String(value).slice(11,13));
-    let tickLabels;
-    if(data.hourly){
-      const last=rows.length-1,marks=rows.map((row,i)=>i).filter(i=>i<last-2&&hourOf(rows[i].date)%6===0);
-      tickLabels=[...marks.map(i=>[i,clockLabel(hourOf(rows[i].date))]),[last,"now"]];
-    }else{
-      // Up to eight days: every day is labelled. Longer ranges keep four evenly spaced ticks.
-      const every=rows.length<=8,idx=every?rows.map((_,i)=>i):[0,Math.round((rows.length-1)/3),Math.round((rows.length-1)*2/3),rows.length-1];
-      tickLabels=idx.map(i=>[i,every?weekdayLabel(rows[i].date):dayLabel(rows[i].date)]);
+/* insights-core:start */
+const InsightsCore=(()=>{
+const NS={'24h':24,'7d':7,'30d':30};
+const KIND_TAGGED=new Map([['build','Build'],['review','Review'],['check','Check'],['research','Research'],['chore','Chore'],['design','Design'],['explore','Explore'],['lead','Lead']]);
+// untagged ranges: kinds are inferred, so the labels say what the work looks like
+const KIND_UNTAGGED=new Map([['lead','Your chats'],['research','Research'],['check','Check'],['review','Review'],['build','General']]);
+const kindLabel=(id,tagged)=>(tagged?KIND_TAGGED:KIND_UNTAGGED).get(id)||'Other';
+const OTHER={key:'other',name:'Other chats',provider:null,group:'other'};
+const HEAT=[.3,.55,.75,.9,.97];
+const pad2=n=>(n<10?'0':'')+n;
+// local calendar date, so bucket keys follow the browser's zone
+const ymdOf=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
+const MON=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+// "YYYY-MM-DD" is a local midnight; anything else is an instant string
+const parseStamp=s=>{if(/^\d{4}-\d{2}-\d{2}$/.test(s)){const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).getTime()}return Date.parse(s)};
+const colIndex=cols=>Object.fromEntries((cols||[]).map((c,i)=>[c,i]));
+const isNum=x=>typeof x==='number'&&Number.isFinite(x);
+const split=sel=>{const c=sel.indexOf(':');return c<0?[sel,'']:[sel.slice(0,c),sel.slice(c+1)]};
+// key = modelName(id); a name shared by two providers gets " (Provider)"
+function modelKeys(pairs,modelName){
+  const bases=pairs.map(([,id])=>modelName(id)),owners=new Map();
+  bases.forEach((b,i)=>{if(!owners.has(b))owners.set(b,new Set());owners.get(b).add(pairs[i][0])});
+  return bases.map((b,i)=>({key:owners.get(b).size>1?`${b} (${pairs[i][0]})`:b,provider:pairs[i][0]}));
+}
+// hidden chats fold into "other" and keep no name
+function chatEntry(c,hidden){
+  if(!c||c.group==='other'||(c.group!=='agents'&&c.id==null))return OTHER;
+  if(c.group==='agents'){const key='agents:'+c.provider;return hidden.has(key)?OTHER:{key,name:'Older agents',provider:c.provider,group:'agents'}}
+  const key=c.provider+':'+c.id;
+  if(hidden.has(key))return OTHER;
+  const t=c.title;
+  return{key,name:t==null||t===''?null:String(t),provider:c.provider,group:null};
+}
+function perms(n){
+  const out=[],cur=[],used=Array(n).fill(false);
+  const go=()=>{if(cur.length===n){out.push(cur.slice());return}for(let v=0;v<n;v++)if(!used[v]){used[v]=true;cur.push(v);go();cur.pop();used[v]=false}};
+  go();return out;
+}
+
+// ---- payload -> M (page with history on)
+function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
+  const rg=payload.range,name=rg.name,n=NS[name];
+  if(!n)throw new Error('insights-core: unknown range '+name);
+  const hourly=name==='24h',start=+rg.start,ls=+rg.localStart,end=+rg.end,lsMs=ls*1000;
+  let buckets,bucket;
+  if(hourly){
+    // 24 hour buckets ending with the hour that holds end-1; h is whole hours from start
+    const first=Math.floor((end-1-start)/3600)-(n-1);
+    buckets=Array.from({length:n},(_,i)=>({date:new Date(Math.max(start+(first+i)*3600,ls)*1000)}));
+    bucket=h=>Math.min(n-1,Math.max(0,h-first));
+  }else{
+    // one bucket per local date from localStart's date to end-1's date, last n kept
+    const endKey=ymdOf(new Date((end-1)*1000)),s0=new Date(lsMs),days=[];
+    for(let k=0;k<400;k++){const d=new Date(s0.getFullYear(),s0.getMonth(),s0.getDate()+k);if(ymdOf(d)>endKey)break;days.push(d)}
+    const kept=days.slice(-n),at=new Map(kept.map((d,i)=>[ymdOf(d),i])),firstKey=kept[0]?ymdOf(kept[0]):'';
+    buckets=kept.map(d=>({date:d}));
+    bucket=(_,dt)=>{const k=ymdOf(dt);return at.has(k)?at.get(k):k<firstKey?0:Math.max(0,kept.length-1)};
+  }
+  const cols=colIndex(payload.columns),jc=colIndex(payload.jobColumns),kinds=payload.kinds||[],tagged=!!payload.tagged;
+  const mods=modelKeys((payload.models||[]),modelName);
+  const models=new Map(mods.map(m=>[m.key,{key:m.key,provider:m.provider,name:m.key}]));
+  const chatList=(payload.chats||[]).map(c=>chatEntry(c,hiddenChats));
+  const chatOf=idx=>chatList[idx]||OTHER;
+  const seen=new Map();
+  const touch=(info,ms)=>{const e=seen.get(info.key);if(!e)seen.set(info.key,{info,first:ms});else if(ms<e.first)e.first=ms};
+  const facts=[],jobs=[];
+  for(const row of payload.rows||[]){
+    const h=+row[cols.h],ms=Math.max(start+h*3600,ls)*1000,dt=new Date(ms),chat=chatOf(row[cols.chat]),mod=mods[row[cols.model]];
+    if(!mod)throw new Error('insights-core: bad model index');
+    touch(chat,ms);
+    const tok=[row[cols.tokOut],row[cols.tokNew],row[cols.tokRead]].map(x=>Number(x)||0);
+    const raw=[row[cols.costOut],row[cols.costNew],row[cols.costRead]];
+    const cost=raw.every(isNum)?raw.map(x=>x/1e6):null;
+    facts.push({i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,
+      k:kindLabel(kinds[row[cols.kind]],tagged),c:chat.key,tok,cost,t:tok[0]+tok[1]+tok[2],
+      usd:cost?cost[0]+cost[1]+cost[2]:null,past:Number(row[cols.past]),flags:Number(row[cols.flags])||0,req:Number(row[cols.requests])||0});
+  }
+  for(const row of payload.jobs||[]){
+    const h=+row[jc.h],ms=Math.max(start+h*3600,ls)*1000,dt=new Date(ms),chat=chatOf(row[jc.chat]),mi=row[jc.model];
+    const mod=mi==null?null:mods[mi];
+    if(mi!=null&&!mod)throw new Error('insights-core: bad model index');
+    touch(chat,ms);
+    const f=[row[jc.high],row[jc.medium],row[jc.low]];
+    jobs.push({at:start+h*3600,i:bucket(h,dt),h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:row[jc.provider],m:mod?mod.key:null,
+      k:kindLabel(kinds[row[jc.kind]],tagged),c:chat.key,r:row[jc.result]||null,v:f.every(x=>x==null)?null:f.map(x=>x||0)});
+  }
+  const chats=new Map([...seen.values()].map(({info,first})=>{const dt=new Date(first);
+    return[info.key,{key:info.key,name:info.name??'Unnamed, '+MON(dt),provider:info.provider,group:info.group,first:dt}]}));
+  const obs=payload.coverage?payload.coverage.observedFrom:null;
+  const obsMs=obs==null?NaN:typeof obs==='number'?obs*1000:parseStamp(obs);
+  const since=obsMs>lsMs?new Date(obsMs):null;
+  return{range:name,hourly,n,buckets,since,facts,jobs,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+}
+
+// ---- payload-free usage (history off): /api/insights only, day or hour per point
+function decodeUsage(insights,range,{modelName=String,hidden=new Set()}={}){
+  const n=NS[range];
+  if(!n)throw new Error('insights-core: unknown range '+range);
+  const hourly=range==='24h',provs=(insights.providers||[]).filter(p=>!hidden.has(p.name));
+  const stamps=new Set();
+  for(const p of provs)for(const s of p.series||[]){const k=parseStamp(s.date);if(!Number.isNaN(k))stamps.add(k)}
+  const sorted=[...stamps].sort((a,b)=>a-b).slice(-n),buckets=sorted.map(k=>({date:new Date(k)}));
+  const facts=[];
+  for(const p of provs){
+    const pts=new Map((p.series||[]).map(s=>[parseStamp(s.date),s]));
+    sorted.forEach((k,i)=>{
+      const s=pts.get(k);
+      const cost=s&&isNum(s.apiEquivalentCost)?s.apiEquivalentCost:null;
+      facts.push({i,at:null,h:null,q:null,p:p.name,m:null,k:null,c:null,tok:null,cost:null,t:s&&isNum(s.tokens)?s.tokens:0,
+        usd:cost,past:-1,flags:s&&s.costPartial?2:0,req:null});
+    });
+  }
+  const items=[];
+  for(const p of provs)for(const m of p.models||[])items.push({p:p.name,m});
+  const mk=modelKeys(items.map(x=>[x.p,x.m.name]),modelName),models=new Map();
+  const modelTotals=items.map((x,i)=>({name:mk[i].key,provider:x.p,t:isNum(x.m.tokens)?x.m.tokens:0,
+    usd:isNum(x.m.apiEquivalentCost)?x.m.apiEquivalentCost:null,partial:!!(x.m.unpriced||x.m.lowerBound)}));
+  for(const x of mk)models.set(x.key,{key:x.key,provider:x.provider,name:x.key});
+  modelTotals.sort((a,b)=>b.t-a.t);
+  return{range,hourly,n,buckets,since:null,facts,jobs:[],chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
+}
+
+// Map(bucket index -> providers) for recorded limit hits, by local date
+function limitBuckets(limitDays,M){
+  const out=new Map();
+  if(M.hourly||!Array.isArray(limitDays))return out;
+  const at=new Map(M.buckets.map((b,i)=>[ymdOf(b.date),i]));
+  for(const e of limitDays){
+    if(!e||e.hit!==true||!at.has(e.date))continue;
+    const i=at.get(e.date);
+    if(!out.has(i))out.set(i,[]);
+    out.get(i).push(e.provider);
+  }
+  return out;
+}
+
+// ---- selections
+function weight(sel,useCost){
+  if(!sel)return()=>1;
+  const[t,v]=split(sel),yes=b=>b?1:0;
+  switch(t){
+    case 'b':return f=>yes(f.i===+v);
+    case 's':return f=>yes(f.i+'_'+f.q===v);
+    case 'q':return f=>yes(f.q===+v);
+    case 'm':return f=>yes(f.m===v);
+    case 'k':return f=>yes(f.k===v);
+    case 'r':return f=>yes(f.m+'|'+f.k===v);
+    case 'c':return f=>yes(f.c===v);
+    case 'p':return f=>yes(f.p===v);
+    case 'x':{const j=+v;return useCost?f=>(f.cost&&f.usd?f.cost[j]/f.usd:0):f=>(f.t?f.tok[j]/f.t:0)}
+    case 't':return f=>yes(f.at<=+v);
+    default:return()=>0;
+  }
+}
+function selectionValid(M,sel,useCost=false){
+  if(!sel)return M.facts.length>0;
+  const[t]=split(sel);
+  if(M.hourly&&(t==='s'||t==='q'))return false;
+  const w=weight(sel,useCost);
+  return M.facts.some(f=>w(f)>0);
+}
+function jobMatches(job,sel){
+  if(!sel)return true;
+  const[t]=split(sel);
+  return t==='x'||weight(sel,false)(job)>0;
+}
+const value=(f,useCost)=>useCost?(f.usd||0):f.t;
+// missing: a cost total hides some unknown cost; atLeast / incomplete: some row is a lower bound or has a gap
+function totals(facts,useCost){
+  let v=0,missing=false,atLeast=false,incomplete=false;
+  for(const f of facts){
+    v+=value(f,useCost);
+    if(useCost&&(f.usd==null||(f.flags&1)))missing=true;
+    if(f.flags&2)atLeast=true;
+    if(f.flags&12)incomplete=true;
+  }
+  return{value:v,missing,atLeast,incomplete};
+}
+const group=(facts,keyFn,valueFn)=>{const m=new Map();for(const f of facts){const v=valueFn(f);if(!v)continue;const k=keyFn(f);m.set(k,(m.get(k)||0)+v)}return m};
+const rank=m=>[...m].sort((a,b)=>b[1]-a[1]);
+const sum=m=>{let s=0;for(const v of m.values())s+=v;return s};
+
+// ---- formatting
+const usd=v=>v>=10?'$'+Math.round(v).toLocaleString('en-US'):'$'+v.toFixed(2);
+const tokens=v=>v>=1e9?(v/1e9).toFixed(v>=1e10?1:2)+'B':v>=999500?Math.round(v/1e6)+'M':v>=1e3?Math.round(v/1e3)+'K':String(Math.round(v));
+const pct=s=>s<=0?'0%':s<.01?'under 1%':Math.round(s*100)+'%';
+// integers summing to 100; all zeros stay zeros
+function r100(a){
+  const s=a.reduce((x,y)=>x+y,0);
+  if(!(s>0))return a.map(()=>0);
+  const q=a.map(v=>v/s*100),o=q.map(Math.floor);
+  const rest=100-o.reduce((x,y)=>x+y,0);
+  q.map((v,i)=>[v-o[i],i]).sort((x,y)=>y[0]-x[0]).slice(0,Math.max(0,rest)).forEach(([,i])=>o[i]++);
+  return o;
+}
+const nice=v=>{if(!(v>0))return 1;const p=10**Math.floor(Math.log10(v)),m=v/p;return p*([1,1.2,1.6,2,3,4,5,6,8,10].find(x=>x>=m)??10)};
+// 0..5 by quantile of the nonzero values (sorted ascending)
+function heatLevel(v,sorted){
+  const n=sorted.length;
+  if(!n)return 0;
+  let lo=0,hi=n;
+  while(lo<hi){const mid=(lo+hi)>>1;if(sorted[mid]<v)lo=mid+1;else hi=mid}
+  const frac=lo/n;
+  return HEAT.filter(q=>frac>=q).length;
+}
+// withheld unless the whole month is priced and complete
+function planMultiple(M,prices){
+  if(M.range!=='30d'||M.since!=null||!M.coverage||M.coverage.status!=='complete')return null;
+  let total=0;
+  const used=new Set();
+  for(const f of M.facts){
+    if((f.flags&15)||f.usd==null)return null;
+    total+=f.usd;
+    if(f.t>0)used.add(f.p);
+  }
+  let plans=0;
+  for(const p of used){const x=prices&&prices[p];if(!(x>0))return null;plans+=x}
+  return plans>0?total/plans:null;
+}
+
+// ---- row order: fewest crossings between models and kinds (only for short lists)
+function rowOrder(models,kinds,edges,modelValues,total){
+  const input={models:models.slice(),kinds:kinds.slice()};
+  if(!(models.length<6&&kinds.length<6)||!(total>0))return input;
+  const mi=new Map(models.map((m,i)=>[m,i])),ki=new Map(kinds.map((k,i)=>[k,i]));
+  const E=[];
+  for(const[m,k,v]of edges){const a=mi.get(m),b=ki.get(k);if(a===undefined||b===undefined||!(v>0))continue;E.push([a,b,Math.sqrt(v/total)])}
+  const mv=models.map(m=>modelValues.get(m)||0),PM=perms(models.length),PK=perms(kinds.length);
+  let best=1e9,mo=input.models,ko=input.kinds;
+  for(const a of PM)for(const b of PK){
+    let c=0;
+    for(let i=0;i<E.length&&c<best;i++)for(let j=0;j<i;j++)if((a[E[i][0]]-a[E[j][0]])*(b[E[i][1]]-b[E[j][1]])<0)c+=E[i][2]*E[j][2];
+    c+=a.reduce((q,p,i)=>q+p*mv[i]/total,0)*.02;
+    if(c<best){
+      best=c;
+      mo=models.map((m,i)=>[m,a[i]]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);
+      ko=kinds.map((k,i)=>[k,b[i]]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);
     }
-    const short=rows.length<=8;
-    const dates=`<div class="dash-dates">${tickLabels.map(([i,label],n)=>`<span class="dash-date${short?"":n===0&&i===0?" is-first":i===rows.length-1&&n>0?" is-last":""}" style="left:${(n===0&&i===0&&!short?0:i===rows.length-1&&n>0&&!short?100:(i+.5)/rows.length*100).toFixed(2)}%">${esc(label)}</span>`).join("")}</div>`;
-    const pointLabel=date=>data.hourly?`${weekdayOf(date)}, ${clockLabel(hourOf(date))}`:`${weekdayOf(date)}, ${dayLabel(date)}`;
-    const hover=rows.map((row,index)=>{
-      const x=xAt(index),total=totals[index],incomplete=!complete(row),partial=(incomplete&&total!=null)||cost&&(excluded.length>0||providers.some(p=>row[p.name+"__partial"])),unknown=total==null;
-      const totalLabel=unknown?"Total unavailable":(partial?"Recorded subtotal: ":"Total: ")+format(total);
-      const parts=providers.map(p=>`${p.name}: ${finite(row[p.name])==null?"unavailable":format(row[p.name])+(cost&&row[p.name+"__partial"]?" (partial estimate)":"")}`);
-      const excludedLabel=excluded.length?`Excludes ${joinNames(excluded.map(p=>p.name))}: no recorded price`:"";
-      const accessible=`${row.date}. ${totalLabel}. ${parts.join(". ")}${incomplete?". Missing provider data":""}${excludedLabel?". "+excludedLabel:""}`;
-      const tip=JSON.stringify({date:pointLabel(row.date),total:unknown?"No data":(partial?"≥"+(cost?lowerMoney(total):format(total)):format(total)),parts:providers.length>1?providers.filter(p=>finite(row[p.name])!=null).map(p=>[providerKey(p.name),format(row[p.name])]):[]});
-      const left=x-step/2,right=x+step/2;
-      return `<g class="dash-point" tabindex="${index===rows.length-1?"0":"-1"}" data-index="${index}" role="group" aria-label="${esc(accessible)}" data-tip="${esc(tip)}">${barsAt(row,index)}<rect class="dash-hit" x="${left.toFixed(1)}" y="${T}" width="${(right-left).toFixed(1)}" height="${PH}"/><line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${T}" y2="${T+PH}"/></g>`;
+  }
+  return{models:mo,kinds:ko};
+}
+
+return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
+  usd,tokens,pct,r100,nice,planMultiple,heatLevel,rowOrder};
+})();
+/* insights-core:end */
+/* insights-page:start */
+// The Insights page: three panels drawn once per data or size change, then lit by one selection.
+// Motion plays over the finished picture, so the resting page never depends on it and costs nothing.
+const InsightsPage=(()=>{
+  const C=InsightsCore;
+  const EO="cubic-bezier(.2,.8,.2,1)";
+  const PROVIDERS=["Codex","Claude"];
+  const COLOR={Codex:"var(--cx)",Claude:"var(--cl)"},TEXT={Codex:"var(--d-codex-text)",Claude:"var(--d-claude-text)"};
+  const colorOf=p=>COLOR[p]||"var(--sub)",textOf=p=>TEXT[p]||"var(--sub)";
+  const PART=["Writing answers","Reading new text","Re-reading old text"],PART_SHORT=["Writing","New text","Re-reading"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"];
+  const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
+  const RESULT=["ok","mid","bad"],RESULT_COLOR=["#2bbd82","var(--yel)","var(--red)"],CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
+  const still=()=>reducedMotion();
+  const $=(q,r)=>r.querySelector(q),$$=(q,r)=>[...r.querySelectorAll(q)];
+  const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  const kindOfSel=s=>s.slice(0,s.indexOf(":")),arg=s=>s.slice(s.indexOf(":")+1);
+
+  let host=null,view=null,root=null,pin=null,pinAt=null,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
+  let folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hoverTimer=0,hovered=null,drag=0,downX=0;
+  let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null;
+
+  const M=()=>view.M;
+  const value=f=>cost?(f.usd||0):f.t;
+  const fmt=v=>cost?C.usd(v):C.tokens(v);
+  // In cost view a group made only of unpriced rows has no known amount; it is never shown as $0.
+  const unpriced=rows=>cost&&rows.length>0&&rows.every(f=>f.usd==null);
+  const modelKeyOf=f=>folded.m?.has(f.m)?"~":f.m,kindKeyOf=f=>folded.k?.has(f.k)?"~":f.k;
+  const modelLabel=m=>m==="~"?"Other models":m,kindLabelOf=k=>k==="~"?"Other work":k;
+  const providerOfModel=m=>M().models.get(m)?.provider||null;
+  const chatName=key=>M().chats.get(key)?.name||"Other chats",chatProvider=key=>M().chats.get(key)?.provider||null;
+  const bucketDate=i=>M().buckets[i]?.date;
+  const bucketName=i=>{const d=bucketDate(i);return !d?"":M().hourly?clockLabel(d.getHours()):shortDate(d);};
+
+  // A selection as a weight per fact (or job). Folded rows are addressed by "~".
+  function weight(s){
+    if(!s)return ()=>1;
+    const t=kindOfSel(s),v=arg(s);
+    if(t==="m"&&v==="~")return f=>folded.m?.has(f.m)?1:0;
+    if(t==="k"&&v==="~")return f=>folded.k?.has(f.k)?1:0;
+    if(t==="r")return f=>modelKeyOf(f)+"|"+kindKeyOf(f)===v?1:0;
+    return C.weight(s,cost);
+  }
+  function label(s){
+    const t=kindOfSel(s),v=arg(s);
+    if(t==="b")return bucketName(+v);
+    if(t==="s"){const[i,q]=v.split("_");return `${bucketName(+i)}, ${QUARTER[+q].toLowerCase()}`;}
+    if(t==="q")return QUARTER[+v]+"s";
+    if(t==="m")return modelLabel(v);
+    if(t==="k")return kindLabelOf(v);
+    if(t==="r"){const[m,k]=v.split("|");return `${modelLabel(m)}, ${kindLabelOf(k)}`;}
+    if(t==="c")return chatName(v);
+    if(t==="x")return (narrow?PART_SHORT:PART)[+v];
+    if(t==="t"){const d=new Date(+v*1000);return "Up to "+(M().hourly?clockLabel(d.getHours()):shortDate(d));}
+    return v;
+  }
+  const valid=s=>facts.some(f=>weight(s)(f)>0);
+
+  const svg=(inner,w,h)=>`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
+  const axisLabel=v=>cost?"$"+(v%1?v.toFixed(2):v.toLocaleString("en-US")):v>=1e9?+(v/1e9).toFixed(2)+"B":v>=1e6?+(v/1e6).toFixed(2)+"M":+(v/1e3).toFixed(2)+"K";
+
+  // ---- Each day: bars per bucket, and under each day the part of the day it fell in, on one date axis
+  function daysPanel(w){
+    const m=M(),hourly=m.hourly,n=m.buckets.length,rows=hourly||view.mode!=="full"?0:4;
+    const gx=62,rowH=14,h=rows?84:147,ty=h+7,H=rows?ty+rows*rowH+18:h+18,slot=(w-gx)/n,bw=Math.min(slot*.74,34),x=i=>gx+i*slot+(slot-bw)/2;
+    const key=f=>f.i+"|"+f.p,base=C.group(facts,key,value),index=[...Array(n).keys()];
+    const sumAt=i=>providers.reduce((a,p)=>a+(base.get(i+"|"+p)||0),0);
+    const max=C.nice(Math.max(...index.map(sumAt),cost?.01:1)),y=v=>(v||0)/max*(h-9);
+    const limits=view.limits,hit=limits.size,cellKey=f=>f.i+"_"+f.q,cells=rows?C.group(facts,cellKey,value):new Map(),sorted=[...cells.values()].sort((a,b)=>a-b);
+    const busiest=rows?C.rank(C.group(facts,f=>f.q,value))[0]?.[0]:null;
+    let axis="";
+    const step=hourly?6:n>7?7:1;
+    for(let i=hourly||n<=7?0:Math.min(3,n-1);i<n;i+=step){
+      const d=bucketDate(i),text=hourly?clockLabel(d.getHours()):narrow&&n===7&&i&&d.getDate()>1?String(d.getDate()):shortDate(d);
+      axis+=`<text class="x mid" x="${gx+i*slot+slot/2}" y="${H-2}">${esc(text)}</text>`;
+    }
+    const bars=index.map(i=>{
+      let used=0,ghost="",lit="";
+      providers.forEach(p=>{
+        const a=y(base.get(i+"|"+p)),drawn=Math.max(0,a-(used&&a?1.5:0));
+        ghost+=`<rect x="${x(i)}" y="${h-used-a}" width="${bw}" height="${drawn}" rx="2.5" fill="${colorOf(p)}"/>`;
+        lit+=`<rect class="lt" data-b="${i}|${esc(p)}" x="${x(i)}" width="${bw}" rx="2.5" fill="${colorOf(p)}"/>`;
+        used+=a;
+      });
+      const mark=limits.has(i)?`<rect x="${x(i)}" y="${h-used-6}" width="${bw}" height="3" rx="1.5" class="lm"/>`:"";
+      return `<g data-s="b:${i}"><rect x="${gx+i*slot}" width="${slot}" height="${h}" fill="transparent"/><g class="gh">${ghost}</g>${lit}${mark}</g>`;
     }).join("");
-    return `<div class="dash-plot"><div class="dash-axis" aria-hidden="true">${axis}</div><svg class="dash-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="group" aria-label="${data.hourly?"Hourly":"Daily"} ${cost?"API-equivalent cost":"tokens"} by provider">${ticks}${hover}</svg></div>${dates}`;
+    let heat="";
+    for(let q=0;q<rows;q++){
+      heat+=`<g data-s="q:${q}"><rect y="${ty+q*rowH}" width="${gx-6}" height="${rowH}" fill="transparent"/><text class="x${q===busiest?" top":""}" x="0" y="${ty+q*rowH+11}">${QUARTER[q]}</text></g>`;
+      heat+=index.map(i=>`<g data-s="s:${i}_${q}"><rect x="${gx+i*slot}" y="${ty+q*rowH}" width="${slot}" height="${rowH}" fill="transparent"/><rect x="${x(i)}" y="${ty+q*rowH+1}" width="${bw}" height="${rowH-2.5}" rx="2.5" fill="#0d1018"/><rect class="lt" data-c="${i}_${q}" x="${x(i)}" y="${ty+q*rowH+1}" width="${bw}" height="${rowH-2.5}" rx="2.5"/></g>`).join("");
+    }
+    const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
+    const busy=busiest==null?"":QUARTER[busiest]+"s busiest";
+    const limitNote=hit?`<span class="red">${hit} recorded limit ${hit>1?"days":"day"}</span>`:"";
+    return {
+      title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis,w,H),
+      say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?', <span class="red">limit recorded</span>':"",
+      paint(g,kept){
+        const lit=C.group(facts,key,g);
+        const used=new Map(),under=new Map();
+        for(const r of $$("[data-b]",this.el)){
+          const k=r.dataset.b,i=parseInt(k,10),a=y(lit.get(k)),below=used.get(i)||0;
+          r.style.y=(h-below-a)+"px";r.style.height=Math.max(0,a-(under.get(i)&&a?1.5:0))+"px";
+          used.set(i,below+y(base.get(k)));under.set(i,(under.get(i)||0)+y(base.get(k)));
+        }
+        const part=rows?C.group(facts,cellKey,g):new Map();
+        for(const e of $$("[data-c]",this.el)){const v=part.get(e.dataset.c)||0;e.style.fill=HEAT[C.heatLevel(v,sorted)];e.style.opacity=v?1:0;}
+        const top=C.rank(C.group(facts,f=>f.i,g))[0];
+        if(kept)return top?`Most ${hourly?"at":"on"} <b>${esc(bucketName(top[0]))}</b>`:"Nothing";
+        const lead=narrow&&busy?esc(busy):`<b>${fmt(total/n)}</b> ${hourly?"an hour":"a day"}${busy?`<span class="i-busy">, ${busy.toLowerCase()}</span>`:""}`;
+        return lead+(limitNote?", "+limitNote:"");
+      }};
   }
-  // The two numbers people read off a chart: a typical bucket and the biggest one.
-  function chartNote(data){
-    const key=data.chartKey,cost=key==="apiEquivalentCost",names=data.providers.filter(p=>!hiddenProviders.has(p.name)).map(p=>p.name);
-    const totals=data.seriesByKey[key].map(row=>{const values=names.map(name=>finite(row[name])).filter(v=>v!=null);return {date:row.date,value:values.length?values.reduce((a,b)=>a+b,0):null};}).filter(row=>row.value!=null);
-    if(totals.length<2)return "";
-    const format=value=>cost?compactMoney(value):number(value),top=totals.reduce((a,b)=>b.value>a.value?b:a);
-    if(!(top.value>0))return "";
-    const when=data.hourly?clockLabel(Number(String(top.date).slice(11,13))):dayLabel(top.date);
-    return `${format(totals.reduce((sum,row)=>sum+row.value,0)/totals.length)} ${data.hourly?"an hour, most at":"a day on average, most on"} ${when}`;
+
+  // ---- Chats: cost per chat; the pale end is what was spent once that chat was past 100K
+  const longRow=f=>f.p==="Claude"&&f.past===1;
+  function chatsPanel(){
+    const all=C.rank(C.group(facts,f=>f.c,value)),max=all[0]?.[1]||1,whole=new Map(all),long=C.group(facts.filter(longRow),f=>f.c,value),verb=()=>cost?"spent":"used";
+    return {
+      title:"Chats",cols:1,html:"",id:null,
+      say(s){
+        const key=arg(s);
+        if(chatProvider(key)==="Codex")return "Size not recorded";
+        return `<span class="pe">${C.pct((long.get(key)||0)/(whole.get(key)||1))} ${verb()} past 100K</span>`;
+      },
+      paint(g,kept,s){
+        const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g),rerank=kept&&s&&kindOfSel(s)!=="c";
+        const top=(rerank?C.rank(lit):all).slice(0,CAP);
+        if(s&&kindOfSel(s)==="c"&&!top.some(x=>x[0]===arg(s)))top.splice(Math.min(top.length,CAP-1),1,[arg(s),0]);
+        const id=JSON.stringify(top.map(x=>x[0]));
+        if(this.id!==id){
+          this.id=id;
+          const body=$(".i-b",this.el),was=new Map($$(".li",body).map(e=>[e.dataset.s,e.getBoundingClientRect().top]));
+          body.innerHTML=top.map(([key])=>`<div class="li" data-s="c:${esc(key)}"><div><span>${esc(chatName(key))}</span><b></b></div><u style="--c:${colorOf(chatProvider(key))}"><i class="gh"></i><i class="gh"></i><i></i><i></i></u></div>`).join("");
+          roving(this.el);
+          if(was.size&&!still())for(const e of $$(".li",body)){
+            const o=was.get(e.dataset.s),now=e.getBoundingClientRect().top;
+            if(o===undefined)e.animate?.([{opacity:0,transform:"translateY(8px)"},{}],{duration:260,easing:EO});
+            else if(Math.abs(o-now)>1)e.animate?.(o<now?[{transform:`translateY(${o-now}px)`,opacity:1},{opacity:.15,offset:.4},{}]:[{transform:`translateY(${o-now}px)`},{}],{duration:320,easing:EO});
+          }
+        }
+        $$(".li",this.el).forEach((e,i)=>{
+          const key=top[i][0],v=lit.get(key)||0,l=litLong.get(key)||0,v0=whole.get(key)||0,l0=long.get(key)||0,at=n=>n/max*100+"%",bars=$$("u i",e);
+          [[0,v0-l0],[v0-l0,l0],[0,v-l],[v-l,l]].forEach(([a,b],q)=>{bars[q].style.left=at(a);bars[q].style.width=at(b);});
+          e.classList.toggle("no",!v);
+          if(!s||kept)$("b",e).textContent=unpriced(facts.filter(f=>f.c===key))?"unpriced":fmt(v||v0);
+        });
+        const sumOf=(map,keys)=>keys.reduce((a,[key])=>a+(map.get(key)||0),0);
+        const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
+        const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
+        if(base)return `<span class="pe">${C.pct(sumOf(litLong,claude)/base)} ${codexShown?"of Claude":verb()} past 100K</span>`;
+        return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${!s||kindOfSel(s)==="p"?"Codex":"this"} ${cost?"cost":"use"}`;
+      }};
   }
-  // The split: a bar under the total, and one switch per provider that also hides it from Insights.
-  function providersHTML(data){
-    const key=data.heroKey,names=availableProviders().map(p=>p.name);if(names.length<2)return {bar:"",switches:""};
-    const valueOf=name=>finite(data.providers.find(p=>p.name===name)?.scoped[key]),sum=names.reduce((total,name)=>total+Math.max(0,valueOf(name)||0),0);
-    const bar=sum&&data.providers.length>1?`<div class="dash-split" aria-hidden="true">${names.filter(name=>valueOf(name)>0).map(name=>`<span class="${providerKey(name)}-fill" style="flex:${valueOf(name)}"></span>`).join("")}</div>`:"";
-    const switches=names.map(name=>{
-      const hidden=hiddenProviders.has(name),value=valueOf(name),only=!hidden&&data.providers.length===1;
-      const figure=hidden?'<span>hidden</span>':value==null?`<span>${key==="apiEquivalentCost"?"Unpriced":"—"}</span>`:`<b>${esc(key==="apiEquivalentCost"?compactMoney(value):number(value))}</b>${sum&&data.providers.length>1?`<span>${Math.round(100*value/sum)}%</span>`:""}`;
-      return `<button type="button" class="dash-provider ${providerKey(name)}" data-dashboard-provider="${esc(name)}" aria-pressed="${!hidden}"${only?' aria-disabled="true"':""} title="${only?"At least one provider stays shown":`${hidden?"Show":"Hide"} ${esc(name)}`}"><span class="dash-provider-name">${esc(name)}</span>${figure}</button>`;
+
+  // ---- Models, work and results: which model did which work, and how that work ended
+  function workPanel(w){
+    const m=M(),jobs=m.jobs,tagged=m.tagged,results=tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
+    const key=f=>modelKeyOf(f)+"|"+kindKeyOf(f),edges=C.group(facts,key,value),byModel=C.group(facts,modelKeyOf,value),byKind=C.group(facts,kindKeyOf,value);
+    const sum=total||1,order=C.rowOrder([...byModel.keys()],[...byKind.keys()],[...edges].map(([k,v])=>[...k.split("|"),v]),byModel,sum);
+    const mo=order.models,ko=order.kinds,showBars=results&&!nar;
+    const rowH=nar?(results?50:42):27,up=nar&&results?5:0,H=Math.max(mo.length,ko.length,nar?0:CAP)*rowH,NODE=4;
+    const lw=nar?92:146,kw=nar?(tagged?92:98):tagged?128:166,rw=showBars?196:0,x0=lw+12,x1=w-kw-12-(rw?rw+26:0),xa=x0+NODE+2,xb=x1-NODE-2,cx=(xa+xb)/2;
+    const cy=(list,i)=>(i+.5)*H/list.length;
+    const unit=Math.min(nar?78:50,...[[mo,byModel],[ko,byKind]].flatMap(([list,v])=>list.map((n,i)=>1.9*Math.min(cy(list,i),H-cy(list,i))/((v.get(n)||1)/sum))));
+    const thick=v=>Math.max(1.5,v/sum*unit);
+    const lay=(list,side)=>new Map(list.map((n,i)=>{const h=[...edges].filter(([k])=>k.split("|")[side]===n).reduce((a,[,v])=>a+thick(v),0);return [n,{y:cy(list,i)-h/2,h,u:0}];}));
+    const left=lay(mo,0),right=lay(ko,1),ribbons=new Map();
+    const path=(r,t)=>`M${xa} ${r.p}C${cx} ${r.p} ${cx} ${r.q} ${xb} ${r.q}v${t}C${cx} ${r.q+t} ${cx} ${r.p+t} ${xa} ${r.p+t}z`;
+    const providerOf=n=>n==="~"?null:providerOfModel(n);
+    for(const a of mo)for(const b of ko){
+      const v=edges.get(a+"|"+b);if(!v)continue;
+      const t=thick(v),l=left.get(a),r=right.get(b);
+      ribbons.set(a+"|"+b,{p:l.y+l.u,q:r.y+r.u,t,v,c:providerOf(a)});l.u+=t;r.u+=t;
+    }
+    const labels=(list,t,x,x2)=>list.map((n,i)=>{
+      const y=cy(list,i),name=t==="m"?modelLabel(n):kindLabelOf(n),tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
+      return `<g class="lb" data-s="${t}:${esc(n)}"><rect x="${x}" y="${y-rowH/2}" width="${x2-x}" height="${rowH}" fill="transparent"/><text class="nn" x="${x}" y="${y-up+(nar?-4:5)}"${tint}>${esc(name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x2}" y="${y-up+(nar?14:5)}"></text></g>`;
     }).join("");
-    return {bar,switches:`<div class="dash-providers">${switches}</div>`};
+    const nodes=(map,t,x)=>[...map].map(([n,a])=>`<g data-s="${t}:${esc(n)}"><rect class="nd" x="${x}" y="${a.y}" width="${NODE}" height="${a.h}" rx="2" fill="${t==="m"?colorOf(providerOf(n)):"var(--sub)"}"/></g>`).join("");
+    const bySize=[...ribbons].sort((a,b)=>b[1].t-a[1].t);
+    const flow=svg(bySize.map(([n,r])=>`<g data-s="r:${esc(n)}"><path class="gh" fill="${colorOf(r.c)}" d="${path(r,r.t)}"/><path class="hit" d="${path(r,r.t)}"/></g>`).join("")
+      +bySize.map(([n,r])=>`<g data-s="r:${esc(n)}"><path class="lt rb" data-r="${esc(n)}" fill="${colorOf(r.c)}"/></g>`).join("")
+      +nodes(left,"m",x0)+nodes(right,"k",x1-NODE)+labels(mo,"m",0,lw)+labels(ko,"k",x1+12,x1+12+kw),nar?w:x1+12+kw,H);
+    // Results share one scale, so one job looks like one job.
+    const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
+    const jobKinds=results?ko.filter(k=>jobs.some(j=>kindKeyOf(j)===k)):[],baseCount=new Map(jobKinds.map(k=>[k,count(k,()=>true)]));
+    const most=Math.max(10,...jobKinds.map(k=>tot(baseCount.get(k)))),review=baseCount.get("Review");
+    const px=nar?(kw-4)/most:Math.min((rw-4)/most,(rw-57)/Math.max(1,review?tot(review):0));
+    const resultRows=jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${cy(ko,ko.indexOf(k))+(nar?15:-rowH/2)}px;width:${nar?kw:rw}px"><div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><em></em><u><em></em></u></i>`).join("")}</div>${k==="Review"?'<b class="hi red"></b>':""}</div>`).join("");
+    const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
+    const matches=s=>{if(!s||kindOfSel(s)==="x")return ()=>true;const g=weight(s);return j=>g(j)>0;};
+    const reviewText=(v,short)=>`${short?"":"Found "}<span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`;
+    return {
+      title:results?nar?"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
+      say(s){
+        const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
+        const v=found(matches(s));
+        return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`:"";
+      },
+      paint(g,kept,s){
+        const lit=C.group(facts,key,g),mm=C.group(facts,modelKeyOf,g),kk=C.group(facts,kindKeyOf,g);
+        for(const e of $$("[data-r]",this.el)){
+          const r=ribbons.get(e.dataset.r),v=lit.get(e.dataset.r)||0,d=path(r,v?Math.max(v/r.v*r.t,Math.min(r.t,1.5)):0);
+          e.setAttribute("d",d);e.style.d=`path("${d}")`;e.style.opacity=v?1:0;
+        }
+        for(const e of $$(".lb",this.el)){
+          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0;e.classList.toggle("no",!v);
+          if(s&&!kept)continue;
+          const own=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
+          // Siblings of a kept row keep their own amount, dimmed.
+          const sibling=Boolean(s)&&s!==id&&(s[0]===id[0]||(s[0]==="r"&&!arg(s).split("|").includes(n)));
+          $(".v",e).textContent=unpriced(own)?"unpriced":sibling&&!v?fmt((model?byModel:byKind).get(n)||0):v?fmt(v):"none";
+        }
+        for(const e of $$(".nd",this.el)){const id=e.parentNode.dataset.s;e.classList.toggle("off",!(id[0]==="m"?mm:kk).get(arg(id)));}
+        const on=matches(s),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
+        for(const e of $$(".rs",this.el)){
+          const k=arg(e.dataset.s),c=count(k,on),b=baseCount.get(k),full=kept&&tot(c)?c:b,bars=$$("i",e);
+          if(k==="Review"&&(!s||kept)){const high=found(on)[0];$(".hi",e).textContent=high?high+" high":"";}
+          RESULT.forEach((_,i)=>{
+            const q=bars[i];q.style.width=full[i]*px+"px";$("u",q).style.width=full[i]?c[i]/full[i]*100+"%":"0%";
+            if(!s||kept)for(const em of $$("em",q)){em.textContent=!nar&&c[i]&&full[i]*px>11?c[i]:"";em.style.width=full[i]*px+"px";}
+          });
+        }
+        const a=C.rank(mm)[0],b=C.rank(kk)[0];
+        this.el.style.setProperty("--gl",a&&providerOf(a[0])==="Codex"?"108 114 255":"232 129 63");
+        if(!a)return "Nothing";
+        if(results&&kept&&s&&"kr".includes(s[0])&&s.endsWith("Review")){const v=found(on);if(tot(v))return reviewText(v,narrow);}
+        if(results){
+          const text=[[ended[0],"grn","done"],[ended[1],"yel","to fix"],[ended[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
+          return text||"No finished jobs";
+        }
+        if(!b)return "";
+        if(s&&s[0]==="m")return `Mostly <b>${esc(kindLabelOf(b[0]))}</b>`;
+        if(nar)return `Mostly <b>${esc(modelLabel(a[0]))}</b>`;
+        const doing=C.rank(C.group(facts.filter(f=>modelKeyOf(f)===a[0]),kindKeyOf,g))[0]?.[0];
+        return `Mostly <b>${esc(modelLabel(a[0]))}</b>${doing&&doing!=="Other"&&doing!=="~"?`, on ${esc(kindLabelOf(doing).toLowerCase())}`:""}`;
+      }};
   }
-  // What the shown providers' last 30 days would cost at API prices, over what their plans cost.
-  function planStat(){
-    if(state.monthError||!Array.isArray(state.month?.providers))return null;
-    const rows=rollingRows().filter(row=>PLAN_PROVIDERS.includes(row.name)&&!hiddenProviders.has(row.name)&&row.cost!=null&&row.tokens>0);
-    if(!rows.length)return null;
-    const priced=rows.filter(row=>planPrice(row.name)!=null);
-    if(!priced.length)return `<button type="button" class="dash-plan-set" data-dashboard-action="set-plan" data-dashboard-plan-provider="${esc(rows[0].name)}" aria-label="Set ${esc(rows[0].name)} monthly plan price">Set</button>`;
-    const cost=priced.reduce((sum,row)=>sum+row.cost,0),price=priced.reduce((sum,row)=>sum+planPrice(row.name),0),lower=priced.some(row=>row.unpriced);
-    return `<span title="${esc(`${joinNames(priced.map(row=>row.name))}: the last 30 days at API prices ÷ ${money(price)} a month${lower?"; some usage has no exact price, so the real figure can be higher":""}`)}">${lower?"≥":""}${esc(planMultiple(cost/price,lower))}×</span>`;
+
+  // ---- history off or starting: day bars stay, chats say how to get them, models show totals only
+  function chatsOff(){
+    const starting=view.mode==="starting";
+    const html=starting?'<div class="i-offer"><p>Reading history. Your chats appear when it is done.</p></div>'
+      :view.mode==="unavailable"?'<div class="i-offer"><p>Usage history is unavailable right now.</p></div>'
+      :'<div class="i-offer"><p>Usage history adds your chats, what they worked on and when.</p><button type="button" class="i-button" data-dashboard-action="reset-settings-manage">Turn on usage history</button></div>';
+    return {title:"Chats",cols:1,html,say:()=>"",paint:()=>""};
   }
-  function emptyHTML(){return `<section class="dash-empty-state"><p>No recorded usage in this range</p></section>`;}
+  function modelsOff(){
+    const list=(M().modelTotals||[]).map(m=>({name:m.name,provider:m.provider,v:cost?m.usd:m.t,partial:m.partial})).filter(m=>m.v==null||m.v>0).sort((a,b)=>(b.v||0)-(a.v||0));
+    const shownRows=list.slice(0,CAP),rest=list.slice(CAP);
+    if(rest.length)shownRows[CAP-1]={name:"Other models",provider:null,v:list.slice(CAP-1).reduce((a,m)=>a+(m.v||0),0),partial:list.slice(CAP-1).some(m=>m.partial||m.v==null)};
+    const max=Math.max(...shownRows.map(m=>m.v||0),1e-9);
+    const html=`<div class="i-totals">${shownRows.map(m=>`<div><span style="color:${textOf(m.provider)}">${esc(m.name)}</span><i><u style="width:${(m.v||0)/max*100}%;--c:${colorOf(m.provider)}"></u></i><b>${m.v==null?"unpriced":(cost&&m.partial?"at least ":"")+fmt(m.v)}</b></div>`).join("")}</div>`;
+    return {title:"Models",cols:1,html,say:()=>"",paint:()=>""};
+  }
+
+  // ---- hero line
+  const note=()=>view.notes.length?`<span class="i-note" title="${esc(view.notes.map(n=>n.title||n.text).join(" "))}">${view.notes.map(n=>n.fail?`<span class="dash-fail">${esc(n.text)}</span>${n.detail?`<span class="dash-fail-time">${esc(n.detail)}</span>`:""}`:esc(n.text)).join(", ")}</span>`:"";
+  function planHTML(){
+    if(!cost||view.mode!=="full")return "";
+    const month=C.planMultiple(M(),view.prices);
+    if(month!=null)return `<span class="xp"><b>${month<1?C.pct(month):Math.round(month).toLocaleString("en-US")+"×"}</b> ${month<1?"of ":""}${narrow?"your plans":"what your plans cost"}</span>`;
+    const m=M(),t=C.totals(facts,true);
+    if(m.range!=="30d"||m.since||m.coverage?.status!=="complete"||t.missing||t.atLeast||t.incomplete)return "";
+    const need=[...new Set(facts.filter(f=>f.t>0).map(f=>f.p))].find(p=>PROVIDERS.includes(p)&&!view.prices[p]);
+    return need?`<span class="xp"><button type="button" class="i-link" data-dashboard-action="set-plan" data-dashboard-plan-provider="${esc(need)}">Set plan price</button></span>`:"";
+  }
+  // What the total is, said as carefully as the data allows.
+  function unit(rows){
+    if(!cost)return "tokens";
+    const t=C.totals(rows,true);
+    if(t.missing)return narrow?"priced part":"at API prices, priced part only";
+    if(t.atLeast)return "at API prices, or more";
+    return t.incomplete?"at API prices, incomplete":"at API prices";
+  }
+  function count(to){
+    const from=shown,t0=performance.now(),b=$(".i-hl>b",root);cancelAnimationFrame(countFrame);shown=to;
+    if(still()||play||from===to||!b)return;
+    const f=t=>{const x=Math.max(0,Math.min(1,(t-t0)/420)),e=1-(1-x)**3;b.textContent=fmt(from+(to-from)*e);if(x<1)countFrame=requestAnimationFrame(f);};
+    b.textContent=fmt(from);countFrame=requestAnimationFrame(f);
+  }
+
+  // s is what is lit. A kept (clicked) selection moves the numbers too.
+  function paint(s=pin){
+    if(!root||!panels.days)return;
+    const kept=Boolean(pin),w=weight(s),g=s?f=>value(f)*w(f):value,lit=C.group(facts,f=>f.p,g),base=C.group(facts,f=>f.p,value),v=C.sum(lit);
+    root.classList.toggle("sel",Boolean(s));root.classList.toggle("kept",kept);
+    const heads={};
+    for(const id in panels){const head=panels[id].paint(g,kept,s);if(!s||kept)heads[id]=kept&&OWN[kindOfSel(s)]===id?place(s,id):head;}
+    const due=!play||performance.now()-headAt>240;if(due)headAt=performance.now();
+    if(due)for(const id in heads){panels[id].a=heads[id];head(id);}
+    $$(".i-sp i",root).forEach((e,i)=>{$("u",e).style.width=(lit.get(providers[i])||0)/(base.get(providers[i])||1)*100+"%";});
+    const split=view.mode==="full";
+    if(split){
+      const part=PART.map((_,i)=>s&&kindOfSel(s)==="x"?(+arg(s)===i?partBase[i]:0):facts.reduce((a,f)=>a+g(f)*C.weight("x:"+i,cost)(f),0));
+      $$(".i-sp2 i",root).forEach((e,i)=>{$("u",e).style.width=(partBase[i]?part[i]/partBase[i]*100:0)+"%";});
+      if(!s||kept)C.r100(s&&kindOfSel(s)==="x"?partBase:part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});
+      $$(".i-px div",root).forEach((e,i)=>e.classList.toggle("no",!part[i]));
+    }
+    const lifted=s&&kindOfSel(s)==="r"?arg(s).split("|"):null;
+    $$("[data-s]",root).forEach(e=>e.classList.toggle("me",Boolean(s)&&(e.dataset.s===s||Boolean(lifted)&&(e.dataset.s==="m:"+lifted[0]||e.dataset.s==="k:"+lifted[1]))));
+    if(!s||kept){
+      const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
+      $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],own=facts.filter(f=>f.p===p);e.textContent=unpriced(own)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
+      const hl=$(".i-hl",root);
+      const tail=kept
+        ?`<span class="nm">${esc(label(s))}</span><span class="share">${C.pct(total?v/total:0)}</span>${play?"":`<button type="button" class="i-button i-all" data-i="all" aria-label="Show all">${narrow?'<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"/></svg>':"Show all"}</button>`}`
+        :`<span>${esc(unit(facts))}</span>${note()}${planHTML()}`;
+      hl.innerHTML=`<b>${s&&unpriced(facts.filter(f=>w(f)>0))?"unpriced":fmt(v)}</b>`+tail;
+      count(v);
+    }
+  }
+  // A kept item's value is already in the total, so its own panel says where it ranks.
+  function place(s,id){
+    const t=kindOfSel(s),key={b:f=>f.i,c:f=>f.c,s:f=>f.i+"_"+f.q,q:f=>f.q}[t],ranked=C.rank(C.group(facts,key,value));
+    const n=ranked.findIndex(x=>String(x[0])===arg(s))+1;
+    if(!n)return "";
+    const suffix=n%100>10&&n%100<14?"th":["th","st","nd","rd"][n%10]||"th",what={b:M().hourly?" hour":" day",s:" part of a day",c:" chat",q:" part of the day"}[t],word="sq".includes(t)?"busiest":"biggest";
+    const lead=n===1?`<b>${word[0].toUpperCase()+word.slice(1)}</b>`:`<b>${n}${suffix}</b> ${word}`;
+    const extra=panels[id].say?.(s)||"";
+    return lead+what+(t==="c"?narrow?", "+extra.replace("Size","size"):"":extra);
+  }
+  // A head too long for its panel drops the busiest part of the day; the white row label still shows it.
+  const head=(id,html)=>{const el=panels[id]?.el,a=el&&$(".i-a",el);if(!a)return;a.innerHTML=html??panels[id].a??"";if(a.scrollWidth>a.clientWidth)$(".i-busy",a)?.remove();};
+  // The pointer or keyboard preview of one item, in its panel's head.
+  function say(s,id){
+    const g=weight(s),v=facts.reduce((a,f)=>a+value(f)*g(f),0),extra=panels[id].say?.(s)||"",money=unpriced(facts.filter(f=>g(f)>0))?"unpriced":fmt(v);
+    if(id==="chats")return extra;
+    const work=narrow&&id==="work";
+    return `<b>${esc(label(s))}</b> ${money}${work||money==="unpriced"?"":", "+C.pct(total?v/total:0)}${narrow||extra||money==="unpriced"?"":" of total"}${work?"":extra}`;
+  }
+  function roving(el){
+    $$("[data-s]:not(.rs)",el).forEach((e,i)=>{e.setAttribute("tabindex",i?"-1":"0");e.setAttribute("role","button");e.setAttribute("aria-label",label(e.dataset.s));});
+  }
+
+  // ---- motion
+  const animate=(e,from,duration,delay,origin)=>{if(origin)e.style.transformOrigin=origin;e.animate?.([from,{}],{duration,delay,easing:EO,fill:"backwards"});};
+  function enter(open){
+    if(still()||!root)return;
+    const k=open?1:.55,at=id=>open?Object.keys(panels).indexOf(id)*55+90:0,all=(id,q,f)=>panels[id]?.el&&$$(q,panels[id].el).forEach(f),n=M().buckets.length;
+    if(open)$$(".i-p",root).forEach((e,i)=>animate(e,{opacity:0,transform:"translateY(18px) scale(.975)"},520,i*55,"50% 100%"));
+    all("days","[data-b]",(e,i)=>animate(e,{transform:"scaleY(0)"},560*k,at("days")+i*9*k,"50% 100%"));
+    all("days",".lm",(e,i)=>animate(e,{opacity:0,transform:"translateY(-7px)"},260,at("days")+(520+i*45)*k));
+    all("days","[data-c]",(e,i)=>animate(e,{opacity:0,transform:"scale(.3)"},300,at("days")+(200+(i%n)*18*(30/n)+Math.floor(i/n)*50)*k,"50% 50%"));
+    $$(".i-sp u,.i-sp2 u",root).forEach((e,i)=>animate(e,{clipPath:"inset(0 100% 0 0)"},620*k,i*50*k));
+    all("chats",".li>u i:not(.gh)",(e,i)=>animate(e,{clipPath:"inset(0 100% 0 0)"},(i%2?320:360)*k,at("chats")+(Math.floor(i/2)*60+(i%2?200:0))*k));
+    all("work",".rb",(e,i)=>animate(e,{clipPath:"inset(-4px 100% -4px 0)"},760*k,at("work")+i*35*k));
+    all("work",".nd",(e,i)=>animate(e,{transform:"scaleY(0)"},420*k,at("work")+(e.parentNode.dataset.s[0]==="k"?420*k:0),"50% 50%"));
+    all("work",".rs i",(e,i)=>animate(e,{clipPath:"inset(0 100% 0 0)"},360*k,at("work")+(620+i*70)*k));
+  }
+
+  // Replay: the whole page fills in hour by hour, as if every hour up to now were picked.
+  const replayable=()=>Boolean(view&&view.mode==="full"&&facts.length&&total&&!still());
+  const PLAY='<svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2 .8v8.4a.6.6 0 0 0 .9.5l6.6-4.2a.6.6 0 0 0 0-1L2.9.3A.6.6 0 0 0 2 .8z"/></svg>';
+  const STOP='<svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1.5"/></svg>';
+  function replayButton(){
+    const controls=document.querySelector?.(".dashboard-controls");
+    let button=document.getElementById?.("dashboard-replay");
+    if(!button&&controls&&document.createElement){
+      button=document.createElement("button");button.type="button";button.id="dashboard-replay";button.title="Replay this period";
+      button.addEventListener("click",()=>{if(play)stop();else replay();});
+      controls.insertBefore(button,controls.firstChild);
+    }
+    if(!button)return;
+    button.hidden=!replayable();
+    const on=String(Boolean(play));
+    if(button.dataset.on!==on){button.dataset.on=on;button.innerHTML=(play?STOP:PLAY)+`<span>${play?"Stop":"Replay"}</span>`;}
+  }
+  function stop(){
+    if(!play)return;
+    cancelAnimationFrame(play);play=0;root?.classList.remove("play");pin=null;pinAt=null;shown=total;paint();replayButton();
+  }
+  function replay(){
+    if(!replayable())return;
+    const times=facts.map(f=>f.at),first=Math.min(...times),last=Math.max(...times),ms={"30d":7000,"7d":5000,"24h":3500}[M().range];
+    let t0=0,was=null;root.classList.add("play");
+    const frame=t=>{
+      t0=t0||t;const x=(t-t0)/ms;
+      if(x>=1){stop();return;}
+      play=requestAnimationFrame(frame);
+      const hour=first+Math.floor((last-first)/3600*Math.max(0,x))*3600;
+      if(hour!==was){was=hour;pin="t:"+hour;paint();}
+    };
+    pin=null;play=requestAnimationFrame(frame);replayButton();
+  }
+
+  // ---- light: rests on the widest panel, follows the pointer, and stops drawing once it has settled
+  function lightStep(t){
+    lightFrame=0;
+    if(!root?.isConnected)return;
+    const dt=Math.min(.05,(t-lightLast)/1000)||.016,f=1-Math.exp(-dt*6.5);lightLast=t;
+    let moving=false;
+    const scale=host.offsetWidth?host.getBoundingClientRect().width/host.offsetWidth:1;
+    for(const s of lights){
+      const box=s.el.getBoundingClientRect(),rest=s.el.dataset.id==="work";
+      let x=box.width*.5,y=box.height,a=rest?.7:0;
+      const near=p=>[Math.max(box.left,Math.min(p.x,box.right)),Math.max(box.top,Math.min(p.y,box.bottom))];
+      if(pointer&&!still()){const[cx,cy]=near(pointer),k=Math.exp(-Math.hypot(pointer.x-cx,pointer.y-cy)/45);if(k>.2||!rest){x=cx-box.left;y=cy-box.top;a=k;}}
+      if(wave&&!still()){const[cx,cy]=near(wave),q=t-wave.t-Math.hypot(wave.x-cx,wave.y-cy)*.9;if(q>0&&q<260){x=cx-box.left;y=cy-box.top;a=Math.max(a,.85);}if(q<260)moving=true;}
+      x/=scale;y/=scale;
+      if(still()||s.x===null||s.a<.02){s.x=x;s.y=y;}
+      s.x+=(x-s.x)*f;s.y+=(y-s.y)*f;s.a=still()?a:s.a+(a-s.a)*f;
+      if(Math.abs(x-s.x)>.5||Math.abs(y-s.y)>.5||Math.abs(a-s.a)>.004)moving=true;
+      s.el.style.setProperty("--x",s.x.toFixed(1)+"px");s.el.style.setProperty("--y",s.y.toFixed(1)+"px");s.el.style.setProperty("--al",s.a.toFixed(3));
+    }
+    if(!moving){wave=null;return;}
+    wakeLight();
+  }
+  function wakeLight(){if(!lightFrame&&root&&typeof requestAnimationFrame==="function")lightFrame=requestAnimationFrame(lightStep);}
+
+  // ---- input
+  function pick(s,target){
+    if(!valid(s))return;
+    pin=pin===s?null:s;remember();
+    const box=target?.getBoundingClientRect?.();
+    if(box)wave={t:performance.now(),x:box.left+box.width/2,y:box.top+box.height/2};
+    paint();wakeLight();
+  }
+  // A kept day stays the same day when the data moves under it.
+  function remember(){const t=pin&&kindOfSel(pin);pinAt=t==="b"||t==="s"?bucketDate(parseInt(arg(pin),10))?.getTime()??null:null;}
+  function restorePin(){
+    if(!pin)return;
+    const t=kindOfSel(pin);
+    if(t==="t"){pin=null;return;}
+    if(t==="b"||t==="s"){
+      const i=M().buckets.findIndex(b=>b.date.getTime()===pinAt);
+      if(i<0){pin=null;return;}
+      pin=t==="b"?"b:"+i:`s:${i}_${arg(pin).split("_")[1]}`;
+    }
+    if((M().hourly&&(t==="s"||t==="q"))||(view.mode!=="full"&&t!=="b"&&t!=="p")||!valid(pin))pin=null;
+  }
+  const clearPin=()=>{pin=null;pinAt=null;paint();};
+  function over(el){
+    if(el===hovered)return;
+    const previous=hovered?.closest?.(".i-p");hovered=el;
+    if(previous&&panels[previous.dataset.id])head(previous.dataset.id);
+    clearTimeout(hoverTimer);
+    const panel=el?.closest?.(".i-p");
+    if(panel)head(panel.dataset.id,say(el.dataset.s,panel.dataset.id));
+    if(!pin)hoverTimer=setTimeout(()=>{if(pin||!root)return;paint(el?el.dataset.s:null);if(panel&&panels[panel.dataset.id])head(panel.dataset.id,say(el.dataset.s,panel.dataset.id));},el?70:140);
+  }
+  function bind(el){
+    el.addEventListener("click",event=>{
+      if(!root||!panels.days)return;
+      const all=event.target.closest("[data-i=all]"),item=event.target.closest("[data-s]"),other=event.target.closest("button");
+      if(play){stop();if(all||(!other&&!item))return;}
+      if(all){clearPin();return;}
+      if(other)return;
+      if(drag===2){drag=0;return;}
+      if(item){const s=event.pointerType==="touch"&&item.dataset.s[0]==="s"?"b:"+parseInt(arg(item.dataset.s),10):item.dataset.s;pick(s,item);}
+      else if(pin)clearPin();
+    });
+    el.addEventListener("pointerdown",event=>{drag=event.pointerType==="touch"&&event.target.closest("[data-id=days] svg")?1:0;downX=event.clientX;});
+    // Dragging a finger across the days scrubs through them.
+    el.addEventListener("pointermove",event=>{
+      if(!drag||event.pointerType!=="touch"||play||(drag===1&&Math.abs(event.clientX-downX)<8))return;
+      drag=2;
+      const box=$("[data-id=days] svg",root).getBoundingClientRect(),n=M().buckets.length,left=62*(box.width/panels.days.el.querySelector("svg").width.baseVal.value);
+      const s="b:"+Math.max(0,Math.min(n-1,Math.floor((event.clientX-box.left-left)/(box.width-left)*n)));
+      if(s!==pin&&valid(s)){pin=s;remember();paint();}
+    });
+    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days)over(event.target.closest("[data-s]"));});
+    el.addEventListener("pointerleave",()=>{if(panels.days)over(null);});
+    el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible"))over(event.target);});
+    el.addEventListener("focusout",()=>{if(panels.days)over(null);});
+    el.addEventListener("keydown",event=>{
+      const item=event.target.closest("[data-s]");if(!item||!panels.days)return;
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();pick(item.dataset.s,item);return;}
+      const group=item.closest(".i-p,.i-hero"),list=$$("[data-s]:not(.rs)",group),i=list.indexOf(item),up=panels[group.dataset.id]?.cols||1;
+      const step={ArrowRight:1,ArrowLeft:-1,ArrowDown:up,ArrowUp:-up}[event.key];
+      if(!step)return;
+      event.preventDefault();event.stopPropagation();
+      const next=list[i+step];
+      if(next){item.setAttribute("tabindex","-1");next.setAttribute("tabindex","0");next.focus();}
+    });
+    const follow=document.getElementById?.("dashboard-view")||el;
+    follow.addEventListener("pointermove",event=>{if(still()||event.pointerType==="touch")return;pointer={x:event.clientX,y:event.clientY};wakeLight();});
+    follow.addEventListener("pointerleave",()=>{pointer=null;wakeLight();});
+    // Escape clears a selection or ends a replay first; with neither, it is left for the window to close.
+    window.addEventListener("keydown",event=>{
+      if(event.key!=="Escape"||!el.getClientRects?.().length||!panels.days||(!play&&!pin))return;
+      event.preventDefault();event.stopPropagation();
+      if(play)stop();else clearPin();
+    },true);
+    if(typeof ResizeObserver==="function"){
+      observer=new ResizeObserver(()=>{if(view&&el.clientWidth&&el.clientWidth!==lastWidth)draw(0);});
+      observer.observe(el);
+    }
+  }
+
+  // ---- draw
+  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h"><span class="t">${esc(p.title)}</span><span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
+  function skeleton(){
+    const blank=(id,title,full)=>panel(id,{title,html:""},full);
+    return `<div class="iw loading" aria-busy="true"><div class="i-hero dash-hero dash-hero-loading"><div class="i-hl"><b class="i-blank" aria-hidden="true"></b></div></div><div class="i-g">${blank("days","Each day")}${blank("chats","Chats")}${blank("work","Models, work and results",true)}</div></div>`;
+  }
+  function draw(how){
+    if(!host||!view)return;
+    const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i;
+    clearTimeout(hoverTimer);hovered=null;
+    lastWidth=host.clientWidth||0;width=(lastWidth||720)-32;narrow=width<600;panels={};lights=[];
+    if(!view.M){root=null;facts=[];total=0;host.innerHTML=view.loading?skeleton():"";root=host.firstElementChild||null;replayButton();return;}
+    facts=M().facts;total=facts.reduce((a,f)=>a+value(f),0);
+    const byProvider=C.group(facts,f=>f.p,f=>f.t);
+    providers=[...PROVIDERS.filter(p=>byProvider.has(p)),...[...byProvider.keys()].filter(p=>!PROVIDERS.includes(p))];
+    // Past five models or five kinds, the smallest share one row.
+    // Review always keeps its own row: it carries what the reviews found.
+    const fold=key=>{const ranked=C.rank(C.group(facts,key,f=>f.t));if(ranked.length<=CAP)return null;const i=ranked.findIndex(x=>x[0]==="Review");if(i>=CAP-1)ranked.splice(CAP-2,0,...ranked.splice(i,1));return new Set(ranked.slice(CAP-1).map(x=>x[0]));};
+    folded={m:view.mode==="full"?fold(f=>f.m):null,k:view.mode==="full"?fold(f=>f.k):null};
+    restorePin();
+    const state=`iw${narrow?" nar":""}`;
+    if(!facts.some(f=>f.t>0)){
+      pin=null;
+      const more=M().range==="30d"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';
+      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero"><p class="i-empty">No usage in this range.${more}</p>${note()}</div></div>`;
+      root=host.firstElementChild;replayButton();return;
+    }
+    const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
+    panels={days:daysPanel(half),chats:full?chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
+    const values=C.group(facts,f=>f.p,value);
+    partBase=full?PART.map((_,i)=>facts.reduce((a,f)=>a+value(f)*C.weight("x:"+i,cost)(f),0)):[0,0,0];
+    const bar=(cls,s,flex,color)=>`<i ${s?`data-s="${esc(s)}" `:""}style="flex:${flex} 1 0;--c:${color}"><u></u></i>`;
+    const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
+      +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
+      +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
+      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_COLOR[i]}">${PART_SHORT[i]} <b></b>${i||narrow||!cost?"":" of cost"}</div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,partBase[i],PART_COLOR[i])).join("")}</div>`:"")
+      +`</div>`;
+    host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div></div>`;
+    root=host.firstElementChild;
+    if(!root)return;
+    for(const id in panels){panels[id].el=$(`[data-id=${id}]`,root);if(panels[id].el)roving(panels[id].el);}
+    const heroEl=$(".i-hero",root);if(heroEl)roving(heroEl);
+    lights=$$(".i-p",root).map(el=>({el,x:null,y:0,a:0}));
+    paint();
+    if(how){enter(how===2);}
+    replayButton();wakeLight();
+    if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
+    else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
+  }
+  function render(el,next,how=0){
+    if(play){cancelAnimationFrame(play);play=0;pin=null;}
+    if(host!==el){host=el;observer?.disconnect?.();bind(el);}
+    const metricChanged=cost!==next.cost;
+    view=next;cost=next.cost;
+    if(metricChanged||how)shown=0;
+    draw(how);
+  }
+  // Closing the page forgets the selection; nothing keeps running behind it.
+  function reset(){
+    if(play){cancelAnimationFrame(play);play=0;}
+    cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);clearTimeout(hoverTimer);
+    pin=null;pinAt=null;pointer=null;wave=null;shown=0;
+  }
+  return {render,reset,stop};
+})();
+/* insights-page:end */
   // Clock-format time of day for a payload stamp ("2:41 PM" or "14:41"); empty when the stamp is missing.
   const clockTime=value=>{const date=value?new Date(value):null;if(!date||Number.isNaN(date.getTime()))return "";return date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:clockPref()!=="24"}).replace(/\u202f/g," ");};
   // Failure line parts: the name, the time it still shows, and the retry hint. statusText joins them as plain text; statusMarkup colours them.
@@ -181,7 +830,7 @@
   // Status text for the Insights status line; background refreshes update only this element.
   function statusText(){
     if(!state.insights)return state.loading?"Loading usage…":state.loadError?"Usage could not be loaded.":"";
-    const data=insightsData(false),fallbackLabel=data.fallback?(state.insightsUnavailable?"Insights unavailable, daily fallback":"Daily fallback"):"";
+    const fallbackLabel=state.insights.fallback?(state.insightsUnavailable?"Insights unavailable, daily fallback":"Daily fallback"):"";
     const generated=state.insights.generatedAt?new Date(state.insights.generatedAt).getTime():NaN;
     const age=Number.isFinite(generated)?Math.max(0,Math.floor((Date.now()-generated)/60000)):null;
     const freshness=age==null?"":`Updated ${age<1?"just now":`${age}m ago`}`;
@@ -189,12 +838,11 @@
     if(state.loadError&&!state.loading){const f=failureParts();return [f.name+f.time+f.retry,fallbackLabel].filter(Boolean).join(" ");}
     return [state.loading?"Updating…":"",fallbackLabel,freshness].filter(Boolean).join(", ");
   }
-  // The failed-refresh notice sits on the hero eyebrow row, out of the vertical flow, so the chart keeps its height. Its retry hint is in the title and in screen-reader text.
   const failing=()=>Boolean(state.insights&&state.loadError&&!state.loading);
+  // The page's own hero line says a refresh failed; the line below it stays for screen readers.
   const statusLineText=()=>failing()?"":statusText();
-  function failureNotice(data){const shownAt=clockTime(state.insights?.generatedAt),full=`Update failed.${shownAt?` Data from ${shownAt}.`:""} Use Refresh to retry.`;return `<span class="dash-notice" role="status" title="${esc(full)}"><span class="dash-fail">Update failed</span>${shownAt?`<span class="dash-fail-time" aria-hidden="true">, data from ${esc(shownAt)}</span>`:""}<span class="sr-only">${shownAt?`. data from ${esc(shownAt)}.`:"."} Use Refresh to retry.</span></span>`;}
   // Failures and fallbacks are notices shown above the content; a plain freshness stamp sits at the end.
-  const isNotice=()=>Boolean(state.loadError||state.insightsUnavailable||(state.insights&&insightsData(false).fallback));
+  const isNotice=()=>Boolean(state.loadError||state.insightsUnavailable||state.insights?.fallback);
   // The header Refresh button is disabled and busy while Insights loads.
   function syncRefresh(){const button=$("#dashboard-refresh");if(!button)return;const busy=state.loading===true;button.disabled=busy;button.setAttribute("aria-busy",String(busy));const text=busy?"Refreshing…":"Refresh";if(button.textContent!==text)button.textContent=text;}
   function updateStatusLine(){
@@ -205,202 +853,8 @@
     if(!text){el.remove();return;}
     el.textContent=text;el.classList.toggle("error",!state.insights&&state.loadError===true);el.classList.toggle("is-notice",isNotice());el.classList.toggle("is-freshness",Boolean(state.insights&&!isNotice()&&text.includes("Updated")));
   }
-  // First load: the loaded page's outline, empty.
-  function loadingHTML(){return `<section class="dash-hero dash-hero-loading" aria-busy="true"><div class="dash-hero-line"><span class="dash-skel-figure" aria-hidden="true"></span></div><div class="dash-split dash-split-empty" aria-hidden="true"></div></section><dl class="dash-summary dash-skel-summary" aria-hidden="true">${"<div><dt></dt><dd></dd></div>".repeat(5)}</dl><section class="dash-views dash-skel-chart" aria-hidden="true"><i></i></section><p class="dash-status-line dash-loading-status" role="status">Loading usage…</p>`;}
-  function insightsHTML(){
-    if(!state.insights){if(state.loading)return loadingHTML();return `<p class="dash-status-line${state.loadError?" error":""}" role="status">${state.loadError?"Usage could not be loaded.":""}</p>`;}
-    const data=insightsData(),key=data.heroKey;
-    const status=statusLineText(),notice=failing()?failureNotice(data):"";
-    let statusHTML=status?`<p class="dash-status-line${isNotice()?" is-notice":""}${!isNotice()&&status.includes("Updated")?" is-freshness":""}" role="status">${esc(status)}</p>`:"";
-    if(key==null)return statusHTML+(data.providers.length?'<section class="dash-empty-state"><p>No recorded measurement available</p>'+hiddenHTML()+'</section>':emptyHTML()+hiddenHTML());
-    const cost=key==="apiEquivalentCost",value=data.totals[key],prev=finite(data.previous[key]),delta=prev!=null&&prev!==0?(value-prev)/prev*100:null;
-    // The unit line names any shown provider that has no published price, so the total is read as a partial figure.
-    const unpricedShown=data.providers.filter(p=>finite(p.scoped.apiEquivalentCost)==null).map(p=>p.name);
-    // The unit line names a shown provider with no published price, and says when some priced models are partial.
-    const unitLine=["estimated",...(unpricedShown.length?[`excl. ${joinNames(unpricedShown)}`]:[]),...(data.partialModels?[data.unpricedModels.length?"partly unpriced":"lower bound"]:[])].join(", ");
-    const figure=cost?`<strong class="dash-hero-number">${esc(headlineMoney(value))}</strong><span class="dash-hero-unit">${esc(unitLine)}</span>`:`${tokenHero(value)}<span class="dash-hero-unit" aria-hidden="true">tokens</span>`;
-    const missing=v=>finite(v)==null,plan=planStat();
-    const stats=[[data.totals.sessions,v=>number(v),"sessions"],[data.totals.subagentsActive,v=>number(v),"subagents"],[data.totals.activeHours,v=>`${number(v)}h`,"active"],[data.totals.cacheHitRate,v=>`${Math.round(v)}%`,"from cache"]].filter(([v])=>!missing(v)).map(([v,format,label])=>`<div><dt>${label}</dt><dd>${esc(format(v))}</dd></div>`);
-    if(plan)stats.push(`<div><dt>plan value</dt><dd>${plan}</dd></div>`);
-    const statsHTML=stats.length?`<dl class="dash-summary">${stats.join("")}</dl>`:"";
-    const coverage=data.fallback?(data.range==="30d"||data.range==="all"?"31-day totals":data.dates.length?`Daily coverage: ${rangeLabel(data.dates)}${data.range==="24h"?" (latest recorded date)":" (recorded daily values)"}`: "31-day totals"):RANGE_NAME[data.range];
-    const split=providersHTML(data),spoken=`${data.providers.length===1?`${data.providers[0].name}: `:""}${cost?`API-equivalent cost over ${coverage}`:`Tokens over ${coverage}`}`;
-    const hero=`<section class="dash-hero"><div class="dash-hero-line"><h2 class="sr-only">${esc(spoken)}</h2>${figure}${delta==null?"":`<span class="dash-delta">${delta<0?"↓":"↑"} ${Math.round(Math.abs(delta)).toLocaleString("en-US")}% vs ${RANGE_PREVIOUS[data.range]}</span>`}${data.fallback?`<span class="dash-delta">${esc(coverage)}</span>`:""}${notice}${split.switches}</div>${split.bar}</section>`;
-    if(finite(data.totals.tokens)===0){const label=data.dates.length?rangeLabel(data.dates):RANGE_NAME[data.range],more=data.range==="30d"||data.range==="all"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';return hero.replace('<section class="dash-hero">','<section class="dash-hero is-zero-hero">')+`<section class="dash-lower is-zero"><p class="dash-zero-line">No usage ${esc(label)}.${more}</p></section>`+statusHTML;}
-    return hero+statsHTML+viewsHTML(data)+statusHTML;
-  }
-  // Three graphs on one track: usage over time, models, and kinds of work. Arrows, the arrow keys and the names slide between them.
-  const VIEWS=[["usage","Usage"],["models","Models"],["work","Work"]];
-  const currentView=()=>{const value=readPref("branchglanceInsightsView","usage");return VIEWS.some(([id])=>id===value)?value:"usage";};
-  const MODEL_COLORS={codex:["#6c72ff","#9da1ff","#858aff","#c9cbff"],claude:["#e8813f","#f2a878","#c9743c","#f7cdb0"]};
-  const KIND_COLORS=["#e6eaf8","#bcc4dc","#98a2bf","#7c86a5","#697391"],OTHER_COLOR="#565d72";
-  const kindLabel=kind=>kind[0].toUpperCase()+kind.slice(1);
-  function viewsHTML(data){
-    const view=currentView(),index=VIEWS.findIndex(([id])=>id===view),work=workData(),note=work?workNote(work):null;
-    const chart=data.range==="24h"&&!data.fallback&&!data.hourly?"":seriesChart(data);
-    const panes={usage:chart||'<p class="dash-chart-empty">No hourly usage recorded.</p>',models:ringHTML("models",modelSlices(data,work)),work:work?ringHTML("work",kindSlices(work)):`<p class="dash-chart-empty">${data.fallback?"No work records available.":"No work records in this range. Track usage by work in Settings › Resets, Claude and history."}</p>`};
-    const arrow=(step,label,path)=>`<button type="button" class="dash-arrow" data-dashboard-step="${step}" aria-label="${label} graph" title="${label} graph (${step<0?"←":"→"})"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="${path}"/></svg></button>`;
-    const notes={usage:chartNote(data),work:note?.text||""};
-    return `<section class="dash-views" data-view="${view}" style="--view:${index}"><div class="dash-view-head">${arrow(-1,"Previous","M7.5 2.5 4 6l3.5 3.5")}<div class="dash-segment" role="group" aria-label="Graph">${VIEWS.map(([id,label])=>`<button type="button" data-dashboard-view="${id}" aria-pressed="${id===view}" class="${id===view?"is-active":""}">${label}</button>`).join("")}</div>${arrow(1,"Next","M4.5 2.5 8 6 4.5 9.5")}<div class="dash-view-notes">${Object.entries(notes).map(([id,text])=>`<span data-pane="${id}" class="${id==="usage"?"dash-chart-note":"dash-work-note"}"${id==="work"&&note?` title="${esc(note.title)}"`:""}>${esc(text)}</span>`).join("")}</div></div><div class="dash-stage"><div class="dash-track">${VIEWS.map(([id,label])=>`<div class="dash-pane" data-pane="${id}" role="group" aria-label="${label}"${id===view?"":" inert"}>${panes[id]}</div>`).join("")}</div></div></section>`;
-  }
-  function showView(id){
-    const index=VIEWS.findIndex(([name])=>name===id);if(index<0)return;
-    dismissTooltip();writePref("branchglanceInsightsView",id);
-    const box=$("#dashboard-insights .dash-views");if(!box)return;
-    box.dataset.view=id;box.style.setProperty("--view",String(index));
-    box.querySelectorAll("[data-dashboard-view]").forEach(button=>{const active=button.dataset.dashboardView===id;button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));});
-    box.querySelectorAll(".dash-pane").forEach(pane=>{pane.inert=pane.dataset.pane!==id;});
-  }
-  const stepView=step=>{const index=VIEWS.findIndex(([id])=>id===currentView());showView(VIEWS[(index+step+VIEWS.length)%VIEWS.length][0]);};
-  // Models beyond the fifth fold into Other. Each slice also carries what that model was used for, when the ledger knows.
-  function modelSlices(data,work){
-    const key=data.heroKey==="apiEquivalentCost"?"apiEquivalentCost":"tokens",used={codex:0,claude:0},tones=work?kindColors(work):{};
-    const all=data.models.filter(row=>row.tokens!==0),top=all.length>6?all.slice(0,5):all,rest=all.slice(top.length);
-    const sumOf=field=>{const values=rest.map(row=>finite(row[field])).filter(value=>value!=null);return values.length?values.reduce((sum,value)=>sum+value,0):null;};
-    const rows=top.map(row=>{const family=modelKey(row.raw),colors=MODEL_COLORS[family];return {...row,color:colors[Math.min(used[family]++,colors.length-1)]};});
-    if(rest.length)rows.push({name:`${rest.length} more`,names:rest.map(row=>row.name),color:OTHER_COLOR,tokens:sumOf("tokens"),apiEquivalentCost:sumOf("apiEquivalentCost"),partial:rest.some(row=>row.partial||finite(row.apiEquivalentCost)==null)});
-    return rows.map(row=>{
-      const cells=work?.rows.find(item=>!item.other&&(item.name===row.name||item.name.startsWith(row.name+" (")))?.cells||{};
-      const rate=!row.names&&!row.partial&&finite(row.apiEquivalentCost)!=null&&row.tokens>0?`${exactMoney(Number((row.apiEquivalentCost/row.tokens*1e6).toFixed(2)))} per 1M tokens`:"";
-      return {name:row.name,color:row.color,value:Math.max(0,finite(row[key])||0),tokens:row.tokens,cost:row.apiEquivalentCost,partial:row.partial,parts:(work?.kinds||[]).map(kind=>({name:kindLabel(kind),color:tones[kind],value:cellValue(work,cells[kind])})),fact:row.names?row.names.join(", "):[rate,row.longContext?"includes long context":""].filter(Boolean).join(", ")};
-    });
-  }
-  // One colour per kind of work, largest first, the same in both rings.
-  function kindColors(work){const colors={};let next=0;for(const kind of kindsBySize(work))colors[kind]=kind==="other"?OTHER_COLOR:KIND_COLORS[next++%KIND_COLORS.length];return colors;}
-  const kindsBySize=work=>[...work.kinds].sort((a,b)=>(a==="other")-(b==="other")||cellValue(work,work.totals.cells[b])-cellValue(work,work.totals.cells[a]));
-  const cellValue=(work,cell)=>!cell?0:work.metric==="cost"?cell.known:cell.tokens;
-  function kindSlices(work){
-    const used={codex:0,claude:0},colors=work.rows.map(row=>{if(row.other)return OTHER_COLOR;const family=modelKey(row.raw),list=MODEL_COLORS[family];return list[Math.min(used[family]++,list.length-1)];});
-    const tones=kindColors(work);
-    return kindsBySize(work).map(kind=>{
-      const cell=work.totals.cells[kind];
-      return {name:kindLabel(kind),color:tones[kind],value:cellValue(work,cell),tokens:cell?.tokens||0,cost:cell?.priced?cell.known:null,partial:cell?.unpriced,parts:work.rows.map((row,n)=>({name:row.other?`${row.count} more`:row.name,color:colors[n],value:cellValue(work,row.cells[kind])})),fact:kind==="other"&&work.foldedKindNames.length?`Includes ${joinNames(work.foldedKindNames)}`:""};
-    });
-  }
-  const shareText=(value,total)=>{const share=100*value/total;return share>0&&share<1?"<1%":`${Math.round(share)}%`;};
-  const costText=row=>finite(row.cost)==null?'<span class="dash-none" role="img" aria-label="No published price">—</span>':row.partial?`<span title="Some usage has no exact price, so the real figure can be higher"><span aria-hidden="true">≥</span><span class="sr-only">At least </span>${esc(lowerMoney(row.cost))}</span>`:esc(compactMoney(row.cost));
-  // A ring, its list, and the selected slice's own split. Pointing at a slice or a row selects it.
-  function ringHTML(id,slices){
-    const total=slices.reduce((sum,row)=>sum+row.value,0),most=Math.max(...slices.map(row=>row.value));
-    if(!slices.length||!total)return `<p class="dash-chart-empty">${slices.length&&state.metric==="cost"?"No published prices for this usage.":"Nothing recorded for this range."}</p>`;
-    const picked=Math.max(0,slices.findIndex(row=>row.name===state.slices?.[id])),on=i=>i===picked?" is-on":"";
-    let at=0;
-    const arcs=slices.map((row,i)=>{const size=100*row.value/total,start=at;at+=size;if(!(size>0))return "";const gap=slices.length>1?Math.min(.8,size/2):0;return `<circle class="dash-slice${on(i)}" data-slice="${i}" cx="60" cy="60" r="48" pathLength="100" style="stroke:${row.color};--len:${(size-gap).toFixed(2)};stroke-dashoffset:${(-start).toFixed(2)}"/>`;}).join("");
-    const centers=slices.map((row,i)=>`<span class="dash-ring-label${on(i)}" data-slice="${i}"><b>${shareText(row.value,total)}</b>${esc(row.name)}</span>`).join("");
-    const rows=slices.map((row,i)=>`<button type="button" class="dash-slice-row${on(i)}" data-slice="${i}" data-name="${esc(row.name)}" aria-pressed="${i===picked}"><span>${esc(row.name)}</span><span class="dash-slice-bar" aria-hidden="true"><i style="width:${(100*row.value/most).toFixed(1)}%;background:${row.color}"></i></span><span>${shareText(row.value,total)}</span><span>${finite(row.tokens)==null?"—":esc(number(row.tokens))}</span><span>${costText(row)}</span></button>`).join("");
-    const details=slices.map((row,i)=>{const parts=row.parts.filter(part=>part.value>0).sort((a,b)=>b.value-a.value),sum=parts.reduce((value,part)=>value+part.value,0);return `<div class="dash-slice-detail${on(i)}" data-slice="${i}" aria-hidden="${i!==picked}">${sum?`<div class="dash-parts" aria-hidden="true">${parts.map(part=>`<span style="flex:${part.value};background:${part.color}"></span>`).join("")}</div><div class="dash-part-names">${parts.slice(0,4).map(part=>`<span><span style="color:${part.color}">${esc(part.name)}</span> <b>${shareText(part.value,sum)}</b></span>`).join("")}</div>`:""}${row.fact?`<p>${esc(row.fact)}</p>`:""}</div>`;}).join("");
-    return `<div class="dash-ring-view" data-ring="${id}"><div class="dash-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="dash-ring-track" cx="60" cy="60" r="48"/>${arcs}</svg><div class="dash-ring-center" aria-hidden="true">${centers}</div></div><div class="dash-slices"><div class="dash-slice-head" aria-hidden="true"><span></span><span></span><span>Share</span><span>Tokens</span><span>Cost</span></div>${rows}<div class="dash-slice-details">${details}</div></div></div>`;
-  }
-  function selectSlice(node){
-    const box=node.closest?.("[data-ring]"),index=node.dataset.slice;if(!box||index==null)return;
-    box.querySelectorAll("[data-slice]").forEach(el=>{const active=el.dataset.slice===index;el.classList.toggle("is-on",active);if(el.hasAttribute("aria-pressed"))el.setAttribute("aria-pressed",String(active));if(el.classList.contains("dash-slice-detail"))el.setAttribute("aria-hidden",String(!active));});
-    (state.slices||(state.slices={}))[box.dataset.ring]=box.querySelector(`.dash-slice-row[data-slice="${index}"]`)?.dataset.name;
-  }
-  // By work: ledger tokens per model and kind of work. It takes the place of the Models list; the side column stays on the right.
-  // Kinds outside the classifier's list fold into Other, so every cell, row and column adds up to the ledger's totals.
-  const WORK_KINDS=["build","review","check","research","chore","design","explore","lead","other"];
-  // Cost figures use cents below $100, whole dollars from $100, and compact thousands from $10,000.
-  const compactMoney=value=>{const n=finite(value)||0;if(n>=10000){const scaled=n/1000,rounded=Math.round(scaled*10)/10;return "$"+String(rounded).replace(/\.0$/ ,"")+"k";}if(n>=100)return "$"+Math.round(n).toLocaleString("en-US");return "$"+n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});};
-  // A lower bound rounds down, so "at least" never claims more than is known.
-  const lowerMoney=value=>{const n=Math.max(0,finite(value)||0),floor=n>=10000?Math.floor(n/100)*100:n>=100?Math.floor(n):Math.floor(n*100)/100;return compactMoney(floor);};
-  const headlineMoney=value=>finite(value)!=null&&value>=1000?"$"+Math.round(value).toLocaleString("en-US"):money(value);
-  const exactMoney=value=>"$"+(finite(value)||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:6});
-  const workCell=()=>({tokens:0,known:0,priced:false,unpriced:false});
-  const addCell=(into,cell)=>{into.tokens+=cell.tokens;into.known+=cell.known;into.priced=into.priced||cell.priced;into.unpriced=into.unpriced||cell.unpriced;return into;};
-  function workData(){
-    const ledger=state.ledger;
-    if(!ledger||state.ledgerRange!==state.range||!Array.isArray(ledger.rows)||!ledger.rows.length)return null;
-    const byModel=new Map();
-    for(const row of ledger.rows){
-      if(hiddenProviders.has(String(row.provider||"")))continue;
-      const tokens=finite(row.totalTokens)||0;if(tokens<=0)continue;
-      const kind=WORK_KINDS.includes(row.kind)?row.kind:"other",id=`${row.provider}\u0000${row.modelId}`;
-      let model=byModel.get(id);
-      if(!model)byModel.set(id,model={provider:String(row.provider||""),name:modelName(row.modelId)||String(row.displayName||"unknown"),raw:row.modelId,total:0,cells:{}});
-      const cost=finite(row.knownCostUsd);
-      addCell(model.cells[kind]||(model.cells[kind]=workCell()),{tokens,known:cost||0,priced:cost!=null,unpriced:row.costComplete===false||finite(row.unpricedTokens)>0||cost==null});
-      model.total+=tokens;
-    }
-    const metric=state.metric==="cost"?"cost":"tokens",measure=row=>metric==="cost"?Object.values(row.cells).reduce((sum,cell)=>sum+cell.known,0):row.total;
-    const ranked=[...byModel.values()].sort((a,b)=>measure(b)-measure(a));
-    if(!ranked.length)return null;
-    // Models and By work keep four named rows and fold the rest into one Other row.
-    let rows=ranked;
-    if(ranked.length>5){
-      const rest=ranked.slice(4),other={provider:"",name:`Other (${rest.length} models)`,other:true,count:rest.length,total:0,cells:{}};
-      for(const model of rest){other.total+=model.total;for(const [kind,cell] of Object.entries(model.cells))addCell(other.cells[kind]||(other.cells[kind]=workCell()),cell);}
-      rows=[...ranked.slice(0,4),other];
-    }
-    // The same model name under two providers (unknown, say) gets its provider appended.
-    const names=rows.map(row=>row.name);
-    rows.forEach(row=>{if(!row.other&&names.filter(name=>name===row.name).length>1)row.name+=` (${row.provider})`;});
-    let kinds=WORK_KINDS.filter(kind=>rows.some(row=>row.cells[kind]?.tokens>0)),foldedKindNames=[];
-    // Past five named kinds, the smallest fold into Other.
-    const namedKinds=kinds.filter(kind=>kind!=="other"),folded=namedKinds.length>5?namedKinds.length-5:0;if(folded){const kindTokens=kind=>rows.reduce((sum,row)=>sum+(row.cells[kind]?.tokens||0),0);const keep=kinds.filter(kind=>kind!=="other").sort((a,b)=>kindTokens(b)-kindTokens(a)).slice(0,5);foldedKindNames=kinds.filter(kind=>kind!=="other"&&!keep.includes(kind));for(const row of rows)for(const kind of kinds){if(keep.includes(kind)||kind==="other")continue;const cell=row.cells[kind];if(cell){addCell(row.cells.other||(row.cells.other=workCell()),cell);delete row.cells[kind];}}kinds=WORK_KINDS.filter(kind=>keep.includes(kind)||(kind==="other"&&rows.some(row=>row.cells.other?.tokens>0)));}
-    const totals={cells:{},all:workCell()};
-    for(const row of rows){row.sum=workCell();for(const kind of kinds){const cell=row.cells[kind];if(cell){addCell(totals.cells[kind]||(totals.cells[kind]=workCell()),cell);addCell(row.sum,cell);addCell(totals.all,cell);}}}
-    return {rows,kinds,totals,coverage:ledger.coverage||{},service:ledger.service||{},metric,folded,foldedKindNames};
-  }
-  // Coverage stays visible: anything short of complete says so, with its causes.
-  function workNote(work){
-    const coverage=work.coverage;
-    if(work.service.state==="error")return {text:"Ledger paused",title:"The ledger hit an error and is retrying; figures are from its last pass."};
-    if(coverage.status==="catching-up")return {text:"Catching up",title:"Still reading older transcripts; totals will grow."};
-    if(coverage.status==="verifying"){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";return {text:"Rechecking",title:`Some recent usage is waiting for its file to be re-checked. The ledger has not confirmed completion. Last ingestion ${last}.`};}
-    if(coverage.status!=="partial")return null;
-    const causes=[[coverage.gapCount,"gap","gaps"],[coverage.unknownUsageRecords,"turn without usage","turns without usage"],[coverage.readFailures,"read failure","read failures"]]
-      .filter(([count])=>finite(count)>0).map(([count,one,many])=>`${number(count)} ${count===1?one:many}`);
-    const missing=Array.isArray(coverage.providersNotCollected)&&coverage.providersNotCollected.length?[`${coverage.providersNotCollected.join(", ")} not collected`]:[];
-    const all=[...causes,...missing];
-    return {text:`Partial${all.length?`, ${all[0]}`:""}`,title:`Some usage could not be counted exactly: ${all.join(", ")||"see coverage"}.`};
-  }
-  async function loadLedger(range){
-    const token=state.ledgerToken=(state.ledgerToken||0)+1;
-    const drop=()=>{if(state.ledger!=null){state.ledger=null;state.ledgerKey="";state.renderKey="";render();}};
-    try{
-      const response=await fetch("/api/ledger?range="+encodeURIComponent(range),{cache:"no-store",signal:AbortSignal.timeout(10000)});
-      if(token!==state.ledgerToken)return;
-      if(!response.ok){drop();return;}
-      const value=await response.json();if(token!==state.ledgerToken)return;
-      if(!Array.isArray(value?.rows)){drop();return;}
-      // Compare what the view shows, not just the revision: hours age out of a rolling range without any new ingestion.
-      const key=JSON.stringify([range,value.range,value.rows,value.coverage,value.pricingVersion,value.service?.state]);
-      if(key===state.ledgerKey&&state.ledgerRange===range)return;
-      state.ledger=value;state.ledgerRange=range;state.ledgerKey=key;state.renderKey="";render();
-    }catch{if(token===state.ledgerToken)drop();}
-  }
-  // Plan multiple: 30-calendar-day (incl. today) API-equivalent cost over the plan price, per provider. It reads the 30-day window whatever range is selected, so the multiple means the same on every tab.
   const PLAN_PROVIDERS=["Codex","Claude"];
   const planPrice=name=>{const raw=Number(readPref(`branchglancePlanPrice.${name}`,""));return Number.isFinite(raw)&&raw>0?raw:null;};
-  // A lower bound (unpriced models present) that rounds to zero reads "0.0", never "<0.1", which would claim an upper bound.
-  const planMultiple=(value,lowerBound)=>{if(lowerBound){const precision=value>=10?0:1,factor=10**precision;return (Math.floor(value*factor)/factor).toFixed(precision);}return value<.1?"<0.1":value>=10?Math.round(value).toLocaleString("en-US"):value.toFixed(1);};
-  function rollingRows(){
-    const sum=values=>{const present=values.map(finite).filter(value=>value!==null);return present.length?present.reduce((total,value)=>total+value,0):null;};
-    return state.month.providers.map(p=>{
-      const series=Array.isArray(p.series)?p.series:[];
-      const unpriced=p.totals?.costPartial===true||(Array.isArray(p.totals?.unpricedModels)&&p.totals.unpricedModels.length>0)
-        ||(Array.isArray(p.models)&&p.models.some(model=>model?.unpriced===true))
-        ||series.some(row=>row.costPartial===true||(finite(row.tokens)>0&&finite(row.apiEquivalentCost)==null));
-      return {name:String(p.name||""),tokens:sum(series.map(row=>row.tokens)),cost:sum(series.map(row=>row.apiEquivalentCost)),unpriced};
-    });
-  }
-  async function loadMonth(){
-    const token=++state.monthToken;
-    const content=value=>JSON.stringify({...value,generatedAt:undefined});
-    try{
-      const response=await fetch("/api/insights?range=30d",{cache:"no-store",signal:AbortSignal.timeout(10000)});
-      if(!response.ok)throw new Error("Rolling 30-day totals unavailable");
-      const value=await response.json();
-      if(token!==state.monthToken)return;
-      if(!Array.isArray(value?.providers))throw new Error("Rolling 30-day totals unavailable");
-      const changed=state.monthError||state.month==null||content(state.month)!==content(value);
-      state.month=value;state.monthError=false;
-      if(changed){state.renderKey="";render();}
-    }catch{
-      if(token!==state.monthToken)return;
-      if(!state.monthError){state.monthError=true;state.renderKey="";render();}
-    }
-  }
   function setPlanPrice(name,value){
     if(!PLAN_PROVIDERS.includes(name))return;
     const input=value&&typeof value==="object"?value:null,raw=input?input.value:value;
@@ -482,76 +936,119 @@
   function closeDebugPreview(){state.debugReport="";const panel=$(".dash-debug-panel"),box=$("#dash-debug-report"),opener=state.debugOpener;if(panel)panel.hidden=true;if(box)box.value="";state.debugOpener=null;syncSize();opener?.focus?.();}
   async function setInspectionHotkey(choice){const api=window.pywebview?.api;if(typeof api?.set_inspection_hotkey!=="function"||typeof api?.get_inspection_hotkey!=="function")return;let result=null,error=null;try{result=await waitForBridge(api.set_inspection_hotkey(choice),10000,"Shortcut update timed out.");}catch(failure){error=failure;}try{const current=await waitForBridge(api.get_inspection_hotkey(),10000,"Shortcut status timed out.");if(current&&typeof current.choice==="string"&&typeof current.status==="string")state.inspection=current;else throw new Error("Shortcut status is unavailable.");}catch(failure){state.inspection=null;error=error||failure;}if(state.inspection?.choice===choice){state.inspectionMessage=state.inspection.status==="unavailable"?"In use by another app":state.inspection.status==="pending"?"Shortcut registration is pending":state.inspection.status==="stopping"?"The previous shortcut could not be stopped":state.inspection.status==="save_failed"?"The shortcut choice could not be saved":state.inspection.status==="registered"||state.inspection.status==="off"?"":"Shortcut registration status is unavailable.";}else state.inspectionMessage=error?.message||({stopping:"The previous shortcut could not be stopped.",save_failed:"The shortcut choice could not be saved.",invalid:"Shortcut choice is invalid."}[result?.status]||"Shortcut change was not applied.");state.settingsRenderKey="";render();}
   async function openProviderManagement(){try{const api=window.pywebview?.api;if(typeof api?.open_reset_actions!=="function"||await waitForBridge(api.open_reset_actions(),10000,"Settings window could not be opened.")!==true)throw new Error("Provider and history settings could not be opened.");state.manageError="";}catch(error){state.manageError=error?.message||"Provider and history settings could not be opened.";}finally{state.settingsRenderKey="";render();}}
-  let activePoint=null,activeMode=null,tooltipBound=false;
-  function dismissTooltip(){
-    activePoint=null;activeMode=null;document.querySelectorAll(".dash-point.is-hover").forEach(el=>el.classList.remove("is-hover"));const tip=$("#dash-tooltip");
-    if(tip){tip.classList.remove("is-visible");tip.setAttribute("aria-hidden","true");}
-  }
-  // The chart's readout: one line in the middle above the bars. It stays in that place for every bar.
-  function bindTooltips(){
-    const root=$("#dashboard-view"),tip=$("#dash-tooltip");if(!root||!tip)return;
-    const el=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!=null)node.textContent=text;return node;};
-    const fill=point=>{let data=null;try{data=JSON.parse(point.getAttribute("data-tip")||"");}catch{}if(!data)return false;tip.replaceChildren(el("span","tip-date",data.date),el("b","tip-total",data.total),...data.parts.map(([key,text])=>{return el("span",`tip-part ${key}`,text);}));return true;};
-    const show=(point,mode)=>{
-      if(point===activePoint&&mode===activeMode)return;
-      activePoint=point;activeMode=mode;
-      document.querySelectorAll(".dash-point.is-hover").forEach(node=>node.classList.remove("is-hover"));point.classList?.add("is-hover");
-      if(!fill(point))return;
-      const plot=point.closest?.(".dash-plot")?.getBoundingClientRect?.(),box=tip.getBoundingClientRect?.(),view=window.tokenTrackerPageView?.()||{left:0,top:0};
-      if(plot&&box)tip.style.transform=`translate(${Math.round(plot.left+(plot.width-box.width)/2-view.left)}px,${Math.round(plot.top-view.top)}px)`;
-      tip.classList.add("is-visible");tip.setAttribute("aria-hidden","false");
-    };
-    const pointOf=event=>event.target?.closest?.(".dash-point");
-    root.addEventListener("pointerover",event=>{const slice=event.target?.closest?.("circle[data-slice],.dash-slice-row");if(slice)selectSlice(slice);const point=pointOf(event);if(point&&activeMode!=="focus")show(point,"pointer");});
-    root.addEventListener("focusin",event=>{const slice=event.target?.closest?.(".dash-slice-row");if(slice)selectSlice(slice);const point=pointOf(event);if(point)show(point,"focus");});
-    root.addEventListener("pointerout",event=>{if(activeMode==="pointer"&&pointOf(event)&&!event.relatedTarget?.closest?.(".dash-point"))dismissTooltip();});
-    root.addEventListener("focusout",event=>{if(activeMode==="focus"&&pointOf(event)&&!event.relatedTarget?.closest?.(".dash-point"))dismissTooltip();});
-    root.addEventListener("scroll",()=>dismissTooltip(),true);
-    // A readout placed while the window was still growing would stay in the wrong place. The next pointer move brings it back.
-    window.addEventListener("resize",()=>dismissTooltip());
-    root.addEventListener("pointermove",event=>{const point=pointOf(event);if(point&&activePoint==null)show(point,"pointer");});
-    // Escape dismisses a visible readout and is consumed so the dashboard stays open. With none, Escape is left alone.
-    window.addEventListener("keydown",event=>{if(event.key!=="Escape"||!tip.classList?.contains?.("is-visible"))return;dismissTooltip();event.stopPropagation();event.preventDefault();},true);
-    // Roving focus: one point is in the tab order. Arrows move focus (and the tooltip with it); Home and End jump to the ends.
-    root.addEventListener("keydown",event=>{
-      const point=event.target?.closest?.(".dash-point");if(!point)return;
-      const points=[...(point.closest(".dash-chart")?.querySelectorAll(".dash-point")||[])],index=points.indexOf(point);if(index<0)return;
-      const last=points.length-1,next={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:last}[event.key];
-      if(next==null)return;
-      const target=points[Math.max(0,Math.min(last,next))];event.preventDefault();
-      points.forEach(p=>p.setAttribute("tabindex",p===target?"0":"-1"));target.focus();
-    });
-  }
-  function bindTooltipsOnce(){if(tooltipBound)return;tooltipBound=true;bindTooltips();}
   function cancelFade(){
     state.fadeVersion++;if(state.fadeTimer!=null)clearTimeout(state.fadeTimer);state.fadeTimer=null;$("#dashboard-content")?.classList.remove("is-switching");
     state.pendingViewChange=null;
     const root=$("#dashboard-view");if(root)root.dataset.tab=state.tab;
   }
   function crossFade(change,targetTab){
-    dismissTooltip();cancelFade();const content=$("#dashboard-content"),generation=state.fadeVersion;
+    cancelFade();const content=$("#dashboard-content"),generation=state.fadeVersion;
     if(targetTab){const root=$("#dashboard-view");if(root)root.dataset.tab=targetTab;}
     if(!content||reducedMotion()){change();return;}
     content.classList.add("is-switching");
     state.fadeTimer=setTimeout(()=>{state.fadeTimer=null;if(generation!==state.fadeVersion||!state.open)return;change();requestAnimationFrame(()=>{if(generation===state.fadeVersion&&state.open)content.classList.remove("is-switching");});},90);
   }
-  // The 24h view has no hourly chart, so its panel is shorter. The widget window follows (see windowHeight).
-  const cachedEmptyRange=()=>{
-    if(!state.insights)return false;
-    const cachedRange=state.resultRange||(isRange(state.insights.range)?state.insights.range:null);
-    return cachedRange===state.range&&finite(insightsData(false).totals.tokens)===0;
-  };
+  // ---- what the Insights page shows: usage history when there is any, recent transcripts otherwise
+  const DASHBOARD_HEIGHT=566,COMPACT_DASHBOARD_HEIGHT=478;
+  const hiddenChats=()=>{try{const value=JSON.parse(localStorage.getItem("tokenTrackerRunwayHiddenChats")||"[]");return Array.isArray(value)?value:[];}catch{return [];}};
+  const plainModelName=raw=>modelName(raw).replace(/\s*·\s*long context$/i,"");
+  const planPrices=()=>Object.fromEntries(PLAN_PROVIDERS.map(name=>[name,planPrice(name)]));
+  // The status of usage history. A short coverage note is shown whenever the history is anything short of complete.
+  function workNote(work){
+    const coverage=work.coverage||{};
+    if(work.service?.state==="error")return {text:"Usage history paused",title:"Usage history hit an error and is retrying; figures are from its last pass."};
+    if(coverage.status==="catching-up")return {text:"Catching up",title:"Still reading older transcripts; totals will grow."};
+    if(coverage.status==="verifying"){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";return {text:"Rechecking",title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`};}
+    if(coverage.status!=="partial")return null;
+    const causes=[[coverage.gapCount,"gap","gaps"],[coverage.unknownUsageRecords,"turn without usage","turns without usage"],[coverage.readFailures,"read failure","read failures"]]
+      .filter(([count])=>finite(count)>0).map(([count,one,many])=>`${number(count)} ${count===1?one:many}`);
+    const missing=Array.isArray(coverage.providersNotCollected)&&coverage.providersNotCollected.length?[`${coverage.providersNotCollected.join(", ")} not collected`]:[];
+    const all=[...causes,...missing];
+    return {text:`Partial${all.length?`, ${all[0]}`:""}`,title:`Some usage could not be counted exactly: ${all.join(", ")||"see coverage"}.`};
+  }
+  let modelCache={key:"",M:null};
+  function decoded(key,build){
+    if(modelCache.key!==key){let M=null;try{M=build();}catch{}modelCache={key,M};}
+    return modelCache.M;
+  }
+  // The view for the chosen range, or the last one drawn while the next range is still loading.
+  function pageView(){
+    const range=state.range,history=state.history,usageReady=Boolean(state.insights)&&(state.resultRange||state.insights.range)===range;
+    const hidden=hiddenChats(),options={hiddenChats:new Set(hidden),modelName:plainModelName};
+    let M=null,mode="full";
+    if((history==="ok"||history==="paused")&&state.breakdown?.range===range){
+      M=decoded(["full",range,state.ledgerVersion,hidden.join()].join("|"),()=>InsightsCore.decode(state.breakdown.value,options));
+      if(!M)mode="unavailable";
+    }else if(history==="off"||history==="starting"||history==="unavailable")mode=history;
+    else return state.lastView;
+    if(!M){
+      if(mode==="full"||!usageReady)return state.lastView;
+      M=decoded(["usage",range,state.version].join("|"),()=>InsightsCore.decodeUsage(state.insights,range,{modelName:plainModelName}));
+      if(!M)return state.lastView;
+    }
+    const notes=[];
+    if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",title:"Use Refresh to retry."});}
+    if(mode==="full"){
+      const note=history==="paused"?workNote({service:{state:"error"}}):workNote(state.breakdown.value);
+      if(note)notes.push(note);
+      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
+    }else notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",title:"These totals come from recent transcripts, not from usage history."});
+    const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map();
+    return state.lastView={M,mode,range,limits,notes,cost:state.metric==="cost",prices:planPrices()};
+  }
+  // Unknown cost is never shown as zero, so Cost is offered only when something shown carries a price.
+  const usedFacts=()=>(pageView()?.M.facts||[]).filter(fact=>fact.t>0);
+  const costAvailable=()=>{const used=usedFacts();return !used.length||used.some(fact=>fact.usd!=null);};
+  const mostlyUnpriced=()=>{let all=0,unknown=0;for(const fact of usedFacts()){all+=fact.t;if(fact.usd==null)unknown+=fact.t;}return all>0&&unknown>all/2;};
+  function checkMetric(){
+    if(state.metric==="cost"&&(!costAvailable()||(!state.metricExplicit&&mostlyUnpriced())))state.metric="tokens";
+    if(state.metric!==readPref("branchglanceInsightsMetric",null))writePref("branchglanceInsightsMetric",state.metric);
+    syncSegments();
+  }
+  const setInsights=value=>{state.insights=value;state.version++;checkMetric();};
+  async function loadBreakdown(range){
+    const token=state.ledgerToken=(state.ledgerToken||0)+1;
+    let response=null,value=null;
+    try{response=await fetch("/api/ledger/breakdown?range="+encodeURIComponent(range),{cache:"no-store",signal:AbortSignal.timeout(10000)});value=await response.json();}catch{}
+    if(token!==state.ledgerToken)return;
+    const good=response?.ok===true&&value?.schemaVersion===1&&Array.isArray(value.rows)&&(value.range?.name??range)===range;
+    let history="ok",key;
+    if(good){
+      const coverage=value.coverage||{};
+      // Compare what the page shows: ingestion stamps move on every read without changing a figure.
+      key=JSON.stringify([range,value.range,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected]);
+      if(value.service?.state==="error")history="paused";
+    }else{
+      const reason=String(value?.error||"");
+      history=/is off/i.test(reason)?"off":/starting/i.test(reason)?"starting":state.breakdown?.range===range?"paused":"unavailable";
+      key=history==="paused"?state.ledgerKey:history;
+    }
+    if(history===state.history&&key===state.ledgerKey)return;
+    if(good){state.breakdown={range,value};state.ledgerVersion=(state.ledgerVersion||0)+1;}
+    else if(history!=="paused")state.breakdown=null;
+    state.history=history;state.ledgerKey=key;
+    checkMetric();state.renderKey="";render();
+  }
+  // Empty ranges have one line to show, so the panel is shorter and the window follows (see windowHeight).
   const compactPanel=()=>{
-    if(state.tab!=="insights"||!state.insights)return false;
-    const data=insightsData(false);
-    if(cachedEmptyRange())return true;
-    // Retain the existing one-line zero-state behavior when the range marker is absent.
-    if(finite(data.totals.tokens)===0)return true;
-    if(state.range!=="24h")return false;
-    return !(data.fallback||data.hourly);
+    if(state.tab!=="insights")return false;
+    const view=pageView();
+    return Boolean(view&&view.range===state.range&&!view.M.facts.some(fact=>fact.t>0));
   };
-  const DASHBOARD_HEIGHT=548,COMPACT_DASHBOARD_HEIGHT=478;
-  const windowHeight=()=>cachedEmptyRange()||compactPanel()?COMPACT_DASHBOARD_HEIGHT:DASHBOARD_HEIGHT;
+  const windowHeight=()=>compactPanel()?COMPACT_DASHBOARD_HEIGHT:DASHBOARD_HEIGHT;
+  // The opening animation plays in full only the first time Insights is opened on a day.
+  function drawInsights(){
+    const panel=$("#dashboard-insights");if(!panel)return;
+    const view=pageView(),shownKey=view?`${view.range}|${view.cost}`:"";
+    let how=state.drawnKey&&shownKey!==state.drawnKey?1:0;
+    if(view&&state.introDue&&state.tab==="insights"){
+      state.introDue=false;const today=localDate(new Date());
+      if(readPref("branchglanceInsightsIntro",null)!==today){how=2;writePref("branchglanceInsightsIntro",today);}
+    }
+    state.drawnKey=shownKey;
+    InsightsPage.render(panel,view?{...view,cost:state.metric==="cost"}:{M:null,loading:state.loading||(!state.loadError&&!state.insights),cost:state.metric==="cost"},how);
+    updateStatusLine();
+  }
   // The Settings window is as tall as its content: header, then the settings themselves.
   const settingsHeight=()=>{const content=$("#dashboard-settings .dash-settings-columns")?.offsetHeight||0;return content?40+content:0;};
   function syncSize(){
@@ -592,7 +1089,7 @@
     if(reducedMotion()||!content){if(state.fadeTimer!=null)clearTimeout(state.fadeTimer);state.fadeTimer=null;content?.classList.remove("is-switching");commitViewChange(state.fadeVersion,false);return;}
     if(hadPending&&state.fadeTimer!=null)return;
     const generation=state.fadeVersion;
-    dismissTooltip();content.classList.add("is-switching");
+    content.classList.add("is-switching");
     state.fadeTimer=setTimeout(()=>commitViewChange(generation),90);
   }
   function commitViewChange(generation,requireOpen=true){
@@ -640,9 +1137,8 @@
   }
   function render(){
     if(!state.open)return;
-    const active=document.activeElement,focusData=active?.dataset||{};
-    const insightsKey=[state.version,state.source,state.range,state.metric,state.tab,clockPref()].join("|");
-    if(insightsKey!==state.renderKey){dismissTooltip();state.renderKey=insightsKey;const insights=$("#dashboard-insights");if(insights){insights.innerHTML=insightsHTML();let replacement=null;if(focusData.dashboardProvider!=null)replacement=[...insights.querySelectorAll("[data-dashboard-provider]")].find(node=>node.dataset.dashboardProvider===focusData.dashboardProvider);else if(focusData.dashboardRange)replacement=insights.querySelector(`[data-dashboard-range="${focusData.dashboardRange}"]`);else if(focusData.dashboardMetric)replacement=insights.querySelector(`[data-dashboard-metric="${focusData.dashboardMetric}"]`);else if(focusData.dashboardView)replacement=insights.querySelector(`[data-dashboard-view="${focusData.dashboardView}"]`);else if(focusData.dashboardStep)replacement=insights.querySelector(`[data-dashboard-step="${focusData.dashboardStep}"]`);else if(focusData.name!=null&&focusData.slice!=null)replacement=[...insights.querySelectorAll(".dash-slice-row")].find(node=>node.dataset.name===focusData.name);replacement?.focus?.();}}
+    const insightsKey=[state.version,state.ledgerVersion,state.history,state.source,state.range,state.metric,state.tab,clockPref(),JSON.stringify(planPrices()),hiddenChats().join(),state.loadError,state.insights?"":state.loading].join("|");
+    if(insightsKey!==state.renderKey){state.renderKey=insightsKey;drawInsights();}
     const settings=$("#dashboard-settings");
     if(settings&&state.tab==="settings"){
       const settingsKey=[state.source,JSON.stringify(state.policy),state.identity?.version,state.identity?.build,state.settingsLoaded,state.settingsStatus,state.settingsBusy,state.settingsError,state.planError,state.manageError,state.inspectionMessage,state.lock?.revision,state.keepOpen?.keepOpenRevision,state.inspection?.choice,state.inspection?.status,readPref("branchglanceClockFormat","12"),state.monitors.map(m=>`${m.id}:${m.label}:${m.selected}`).join("|")].join("|");
@@ -653,7 +1149,6 @@
         state.frame=settings.querySelector("iframe.reset-embed");if(selector)settings.querySelector(selector)?.focus();}
     }
     if(state.focusPlanPrice&&state.tab==="settings"){const input=$(`#dashboard-settings [data-dashboard-plan="${state.focusPlanPrice}"]`);if(input){state.focusPlanPrice=null;input.focus();input.scrollIntoView?.({block:"center"});}}
-    bindTooltipsOnce();
     syncSize();
   }
   function open({source,tab}={}){
@@ -661,12 +1156,12 @@
     state.range=storedRange();
     state.metricExplicit=readPref("branchglanceInsightsMetric",null)!==null;state.metric=readPref("branchglanceInsightsMetric","tokens");if(!["tokens","cost"].includes(state.metric))state.metric="tokens";
     const root=$("#dashboard-view");if(root){root.hidden=false;root.inert=false;root.setAttribute("aria-hidden","false");}
-    syncTabs();syncSegments();render();const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();void loadMonth();if(state.tab==="settings")void loadSettings();
+    state.introDue=true;syncTabs();syncSegments();render();const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
     if(state.refreshTimer!=null)clearInterval(state.refreshTimer);
-    state.refreshTimer=setInterval(()=>{if(state.open&&!state.loading)void loadInsights();void loadMonth();},120000);
+    state.refreshTimer=setInterval(()=>{if(state.open&&!state.loading)void loadInsights();},120000);
   }
   function close(){
-    state.open=false;state.loadToken++;state.loading=false;state.fadeVersion++;if(state.fadeTimer!=null)clearTimeout(state.fadeTimer);state.fadeTimer=null;state.pendingViewChange=null;if(state.refreshTimer!=null)clearInterval(state.refreshTimer);state.refreshTimer=null;dismissTooltip();
+    state.open=false;state.loadToken++;state.loading=false;state.fadeVersion++;if(state.fadeTimer!=null)clearTimeout(state.fadeTimer);state.fadeTimer=null;state.pendingViewChange=null;if(state.refreshTimer!=null)clearInterval(state.refreshTimer);state.refreshTimer=null;InsightsPage.reset();state.drawnKey="";state.renderKey="";
     $("#dashboard-content")?.classList.remove("is-switching");const root=$("#dashboard-view");if(root){root.hidden=true;root.inert=true;root.setAttribute("aria-hidden","true");}
     state.frame=null;state.settingsRenderKey="";const opener=state.opener;state.opener=null;requestAnimationFrame(()=>{const valid=opener&&opener.isConnected!==false&&!opener.disabled&&!opener.hidden&&opener.getClientRects?.().length!==0;const target=valid?opener:$("#dashboard-open");target?.focus?.({preventScroll:true,focusVisible:false});});
   }
@@ -676,7 +1171,7 @@
   }
   async function loadInsights(){
     const token=++state.loadToken,requestRange=state.range;
-    void loadLedger(requestRange);
+    void loadBreakdown(requestRange);
     return await loadInsightsOnce(token,requestRange);
   }
   async function loadInsightsOnce(token,requestRange){
@@ -727,12 +1222,8 @@
     if(event.target?.closest?.("#dashboard-refresh")){void loadInsights();return;}
     const clock=event.target?.closest?.("[data-dashboard-clock]");if(clock){setClockFormat(clock.dataset.dashboardClock);return;}
     const display=event.target?.closest?.("[data-dashboard-provider-display]");if(display){setProviderDisplay(display.dataset.providerName,display.dataset.dashboardProviderDisplay);return;}
-    const provider=event.target?.closest?.("[data-dashboard-provider]");if(provider){toggleProvider(provider.dataset.dashboardProvider);return;}
     const range=event.target?.closest?.("[data-dashboard-range]");if(range){setRange(range.dataset.dashboardRange);return;}
     const metric=event.target?.closest?.("[data-dashboard-metric]");if(metric){setMetric(metric.dataset.dashboardMetric);return;}
-    const view=event.target?.closest?.("[data-dashboard-view]");if(view){showView(view.dataset.dashboardView);return;}
-    const step=event.target?.closest?.("[data-dashboard-step]");if(step){stepView(Number(step.dataset.dashboardStep));return;}
-    const slice=event.target?.closest?.(".dash-slice-row");if(slice){selectSlice(slice);return;}
     const action=event.target?.closest?.("[data-dashboard-action]");if(!action)return;
     const name=action.dataset.dashboardAction;
     if(name==="close")window.tokenTrackerCloseDashboard?.();
@@ -744,11 +1235,7 @@
     else if(name==="debug-close")closeDebugPreview();
   });
   document.addEventListener("keydown",event=>{const tab=event.target?.closest?.("[role=tab][data-dashboard-tab]");
-    // Opening the page leaves an invisible focus on its tab; the arrows mean the graphs then, as they do anywhere else on Insights.
-    if(!tab||tab.matches?.(":focus-visible")===false){
-      if(state.open&&state.tab==="insights"&&(event.key==="ArrowLeft"||event.key==="ArrowRight")&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.target?.closest?.(".dash-point,input,select,textarea")){event.preventDefault();stepView(event.key==="ArrowRight"?1:-1);}
-      return;
-    }
+    if(!tab)return;
     const keys=["insights","settings"],index=keys.indexOf(tab.dataset.dashboardTab);let next=null;if(event.key==="ArrowRight")next=keys[(index+1)%keys.length];else if(event.key==="ArrowLeft")next=keys[(index+keys.length-1)%keys.length];else if(event.key==="Home")next=keys[0];else if(event.key==="End")next=keys.at(-1);if(next){event.preventDefault();selectTab(next);requestAnimationFrame(()=>$("#dashboard-tab-"+next)?.focus());}});
   document.addEventListener("change",event=>{const target=event.target;if(target?.dataset?.dashboardAction==="monitor")void chooseMonitor(target.value);if(target?.dataset?.dashboardPlan)setPlanPrice(target.dataset.dashboardPlan,target);});
   window.addEventListener("message",event=>{
@@ -763,5 +1250,5 @@
   window.addEventListener("blur",()=>{setTimeout(()=>{frameFocused=!!state.frame&&document.activeElement===state.frame;},0);});
   window.addEventListener("focus",()=>{if(frameFocused){frameFocused=false;return;}if(state.open&&state.tab==="settings")void loadSettings();});
   window.TokenTrackerDashboard={open,close,windowHeight,settingsHeight,setSource,setSnapshot,selectTab,render,loadSettings,state};
-  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={compactPanel,insightsData,seriesChart,insightsHTML,settingsHTML,statusText,normalizeStats,emptyHTML,planStat,planMultiple,storedRange,toggleProvider,loadMonth,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,workData,viewsHTML,ringHTML,modelSlices,kindSlices,showView,stepView,selectSlice,workNote,loadLedger,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
+  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={compactPanel,windowHeight,pageView,costAvailable,settingsHTML,statusText,normalizeStats,storedRange,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,loadBreakdown,workNote,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
 })();
