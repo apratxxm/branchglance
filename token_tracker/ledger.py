@@ -387,6 +387,9 @@ class Ledger:
             verifying = sum(int(store.meta_value(conn, "verifyingBytes:" + name) or 0) for name in allowed)
         verifying = max(verifying, store.verification_debt_bytes(conn, allowed))
         collected = set(json.loads(store.meta_value(conn, "collected") or "[]"))
+        since = store.oldest_debt_epoch(conn, [name for name in allowed if name in collected])
+        failed = [store.meta_value(conn, "lastReadFailureAt:" + name) for name in allowed]
+        failed = [int(value) for value in failed if value is not None]
         selected = allowed + ["*"]
         placeholders = ",".join("?" for _ in selected)
         counts = {name: int(value or 0) for name, value in conn.execute(
@@ -433,7 +436,10 @@ class Ledger:
             "verifyingBytes": verifying,
             "gaps": gaps,
             "gapCount": gap_count,
+            "verifyingSince": _iso(int(since)) if since is not None else None,
+            "omissions": omissions,
             "readFailures": counts.get("readFailures", 0),
+            "lastReadFailureAt": _iso(max(failed)) if failed else None,
             "truncations": counts.get("truncations", 0),
             "replacements": counts.get("replacements", 0),
             "malformedLines": counts.get("malformedLines", 0),
@@ -639,6 +645,24 @@ def _chat_of(names: Mapping[str, Any], provider: str, thread: str) -> tuple[str,
     return provider, root
 
 
+def _agent_table(rows: Mapping[tuple[Any, ...], Any], start: int,
+                 chat_key: Callable[[str, str], tuple[str, str | None]],
+                 chat_index: Mapping[tuple[str, str | None], int], model_index: Mapping[tuple[str, str], int],
+                 kind_index: Mapping[str, int]) -> list[list[Any]]:
+    """[agent, chat, model, kind, hours] per thread, so a client can count distinct agents in a selection.
+
+    `agent` is a number for this response only. It is assigned by sorting what each thread did, never
+    its id, and threads that did the same things are interchangeable.
+    """
+    threads: dict[tuple[str, str], dict[tuple[int, int, int], set[int]]] = {}
+    for hour, provider, model, kind, thread, _past in rows:
+        place = (chat_index.get(chat_key(provider, thread), 0), model_index[(provider, model)], kind_index[kind])
+        threads.setdefault((provider, thread), {}).setdefault(place, set()).add((hour - start) // 3600)
+    agents = sorted(sorted((*place, sorted(hours)) for place, hours in places.items())
+                    for places in threads.values())
+    return [[ordinal, *entry] for ordinal, entries in enumerate(agents) for entry in entries]
+
+
 def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], start: int) -> dict[str, Any]:
     """The response's tables: threads rolled up to their chats, with titles from the live name maps."""
     chat_of: dict[tuple[str, str], tuple[str, str | None]] = {}
@@ -689,6 +713,7 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return None if value is None else round(value * 1_000_000)
 
     return {
+        "agents": _agent_table(aggregate["rows"], start, chat_key, chat_index, model_index, kind_index),
         "tagged": aggregate["tagged"],
         "models": [list(value) for value in models],
         "kinds": kinds,

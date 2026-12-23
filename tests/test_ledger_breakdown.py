@@ -528,7 +528,7 @@ def test_endpoint_states_validation_and_privacy(tmp_path, monkeypatch, served): 
     assert (db.data_dir / store.DB_NAME).read_bytes() == before
     payload = json.loads(body)
     assert set(payload) == {"schemaVersion", "ledgerRevision", "generatedAt", "range", "coverage", "pricingVersion",
-                            "service", "tagged", "models", "kinds", "chats", "columns", "rows", "jobColumns", "jobs"}
+                            "service", "agents", "tagged", "models", "kinds", "chats", "columns", "rows", "jobColumns", "jobs"}
     for forbidden in (b"cwd", b"path", b"slug", b"segment", b"branch", str(tmp_path.name).encode()):
         assert forbidden not in body, forbidden
 
@@ -616,3 +616,68 @@ def test_insights_carries_limit_days(tmp_path):
     result = insights.build_insights({"providers": [{"name": "Claude"}]}, "7d", now=now, peak_store=peaks)
     assert result["limitDays"] == [{"date": "2026-10-09", "provider": "Claude", "fiveHour": 100.0, "weekly": None,
                                     "hit": True}]
+
+
+# ------------------------------------------------------------------ agents
+
+def agents_of(payload):
+    """agent -> {(chat id, model, kind): hours}."""
+    result = {}
+    for agent, chat, model, kind, hours in payload["agents"]:
+        key = (payload["chats"][chat]["id"], payload["models"][model][1], payload["kinds"][kind])
+        result.setdefault(agent, {})[key] = hours
+    return result
+
+
+def test_agents_count_threads_not_rows(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    opus, haiku = "claude-opus-5-6", "claude-haiku-5-5"
+    db.fact("Claude", "lead", thread="root-1", model=opus, kind="lead")
+    # One thread with two models, two kinds and a "past" split, over two hours.
+    db.fact("Claude", "a1", thread="agent-zzz", model=opus, kind="review")
+    db.fact("Claude", "a2", thread="agent-zzz", model=opus, kind="review", inp=200_000, prompt=200_000,
+            hour=HOUR_START + 3600)
+    db.fact("Claude", "a3", thread="agent-zzz", model=haiku, kind="review")
+    db.fact("Claude", "a4", thread="agent-zzz", model=opus, kind="build")
+    db.fact("Claude", "lost", thread="agent-lost", model=haiku, kind="build")
+    db.fact("Codex", "cx", thread="codex-thread", kind="check")
+    names = {"Claude": ChatNames(roots={"agent-zzz": "root-1", "root-1": "root-1"}, titles={}, agents={})}
+    payload = call(db, names=names, monkeypatch=monkeypatch)
+    agents = agents_of(payload)
+    assert sorted(agents) == [0, 1, 2, 3]
+    found = sorted(agents.values(), key=repr)
+    assert {("root-1", opus, "review"): [0, 1], ("root-1", haiku, "review"): [0],
+            ("root-1", opus, "build"): [0]} in [
+                {key: [hour - min(hours_of(payload)) for hour in hours] for key, hours in entry.items()}
+                for entry in found]
+    assert [key[0] for entry in found for key in entry if key[0] is None]  # the agent with no known parent
+    body = json.dumps(payload)
+    for thread in ("agent-zzz", "agent-lost"):
+        assert thread not in body
+    assert all(isinstance(value, int) for row in payload["agents"] for value in [*row[:4], *row[4]])
+
+    only_claude = call(db, names=names, show={"Claude": True, "Codex": False}, monkeypatch=monkeypatch)
+    assert len(agents_of(only_claude)) == 3
+    assert all(only_claude["models"][row[2]][0] == "Claude" for row in only_claude["agents"])
+    assert "codex-thread" not in json.dumps(only_claude)
+
+    monkeypatch.setattr(ledger, "CHAT_CAP", 0)
+    capped = call(db, names=names, monkeypatch=monkeypatch)
+    assert {row[1] for row in capped["agents"]} == {0} == {item["chat"] for item in records(capped)}
+    assert len(agents_of(capped)) == 4
+
+
+def hours_of(payload):
+    return [row[0] for row in payload["rows"]]
+
+
+def test_agent_numbers_do_not_follow_thread_ids(tmp_path, monkeypatch):
+    def build(folder, first, second):
+        db = Db(tmp_path / folder)
+        db.fact("Claude", "k1", thread=first, kind="review")
+        db.fact("Claude", "k2", thread=second, kind="build")
+        monkeypatch.setattr(ledger, "BREAKDOWN_CACHE", ledger.BreakdownCache())
+        names = {"Claude": ChatNames(roots={first: "r", second: "r"}, titles={}, agents={})}
+        return call(db, names=names, monkeypatch=monkeypatch)["agents"]
+
+    assert build("one", "agent-a", "agent-b") == build("two", "agent-b", "agent-a")

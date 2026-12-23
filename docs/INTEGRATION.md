@@ -101,6 +101,14 @@ Branchglance shows the Codex thread name, or the first prompt line when there's 
 - `flags` bits: 1 unpriced, 2 the price is a lower bound, 4 a cache field is missing, 8 the cache-write lifetime is unknown, 16 the prompt size is unknown. Bits 1 to 8 make the cost incomplete.
 - `chats[0]` holds everything beyond the 1,000 largest chats by cost and by tokens. Subagents count under their chat. A subagent whose chat can't be found goes to its provider's `"group": "agents"` entry. A chat without a title keeps its id.
 
+- `agents` lists `[agent, chat, model, kind, hours]`: one entry for each chat, model and kind a thread used, with the `h` values it was active in. A thread is one transcript (a lead chat counts as one). `agent` is a number that only means something within one response; count distinct values, and don't add the counts of different kinds or models together, since one thread can be in several. `chat`, `model` and `kind` index the same tables as `rows`. There is no `past` column, so these entries can't be filtered by prompt size. No thread ids are included.
+
+`coverage` in this response and in `/api/ledger` includes:
+
+- `verifyingSince`: ISO time at which the oldest file still waiting for its re-check started waiting, over providers that are both shown and collected, or null. A busy file is normally re-checked about 5 minutes after it starts waiting; with many large active files it can take longer.
+- `omissions`: how many records were left out of the totals because they couldn't be read as usage.
+- `readFailures`: failed reads since the ledger began. `lastReadFailureAt`: ISO time of the latest one, or null when there has been none since this was recorded.
+
 Chat titles come from the last full scan, so they are null just after a start. Claude titles have path-like text removed and are at most 80 characters; Codex titles are at most 72. Archived Codex chats aren't titled. Paths, working folders, branches and message text are never included.
 
 To recognise a Codex subagent after its transcript is deleted, each full scan runs one extra bounded read of the desktop thread index for subagent threads, archived ones included.
