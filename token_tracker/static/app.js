@@ -61,7 +61,7 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null};
+const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
@@ -271,6 +271,16 @@ function notchHeight(mode=notch.mode) {
   const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+pad+opening+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
   return Math.min(runwayMaxNotchHeight(),Math.max(114,measured));
 }
+// A shorter list must not pull the window out from under a resting pointer: the open widget then stops just below it,
+// and stays that tall until the pointer moves up into the list or off the widget. It only ever limits shrinking.
+const REST_MARGIN=12;
+function restingHeight(mode,natural) {
+  let height=natural;
+  if(mode==='inspect'&&notch.hover&&notch.restY!==null&&!keepOpenState.value&&notch.sentHeight>natural&&notch.restY+REST_MARGIN>natural)
+    height=notch.held?notch.sentHeight:Math.max(natural,Math.min(notch.sentHeight,Math.ceil(notch.restY)+REST_MARGIN));
+  notch.held=height>natural;notch.sentHeight=mode==='inspect'?height:null;
+  return height;
+}
 function scheduleNotchSize() {
   if(typeof requestAnimationFrame!=='function')return;
   cancelAnimationFrame(notch.frame);notch.frame=requestAnimationFrame(()=>{const changed=syncRunwayRootRows();if(changed){scheduleNotchSize();return;}setNotch(notch.expanded,true);});
@@ -344,7 +354,7 @@ function setNotch(expanded, treeSynced=false) {
   cls(document.body,'notch-inspecting',mode==='inspect');
   if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayRootRows();}
   renderRunwayCounts(notch.counts);
-  const api=window.pywebview?.api?.set_notch,height=notchHeight(),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
+  const api=window.pywebview?.api?.set_notch,height=restingHeight(mode,notchHeight()),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
@@ -575,15 +585,15 @@ function setupNotch() {
     if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
-  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry)scheduleInspect();setNotch(false);});
+  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry)scheduleInspect();setNotch(false);});
   widget.addEventListener('pointermove',event=>{
     const point=pointerPoint(event),moved=notch.pointerX!=null&&Math.hypot(point.x-notch.pointerX,point.y-notch.pointerY)>=4;
     if(moved||notch.inspecting){notch.pointerX=point.x;notch.pointerY=point.y;}
-    notch.contentHover=notch.hover&&!inHeader(event);
+    notch.restY=event.clientY;notch.contentHover=notch.hover&&!inHeader(event);
     if(moved&&!notch.keyboardInspecting&&!notch.inspecting&&!notch.hoverSuppressed)scheduleInspect();
     setNotch(false);
   });
-  widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
+  widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.restY=null;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
   widget.addEventListener('focusin',()=>{clearTimeout(notch.exitTimer);notch.exitTimer=null;setNotch(false);});
   widget.addEventListener('focusout',event=>{if(event.relatedTarget&&widget.contains?.(event.relatedTarget))return;leave();});
   const closeInspection=()=>{state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
