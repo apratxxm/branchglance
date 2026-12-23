@@ -53,12 +53,6 @@ function chatEntry(c,hidden){
   const t=c.title;
   return{key,name:t==null||t===''?null:String(t),provider:c.provider,group:null};
 }
-function perms(n){
-  const out=[],cur=[],used=Array(n).fill(false);
-  const go=()=>{if(cur.length===n){out.push(cur.slice());return}for(let v=0;v<n;v++)if(!used[v]){used[v]=true;cur.push(v);go();cur.pop();used[v]=false}};
-  go();return out;
-}
-
 // ---- payload -> M (page with history on)
 function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
   const rg=payload.range,name=rg.name,n=NS[name];
@@ -240,30 +234,8 @@ function planMultiple(M,prices){
   return plans>0?total/plans:null;
 }
 
-// ---- row order: fewest crossings between models and kinds (only for short lists)
-function rowOrder(models,kinds,edges,modelValues,total){
-  const input={models:models.slice(),kinds:kinds.slice()};
-  if(!(models.length<6&&kinds.length<6)||!(total>0))return input;
-  const mi=new Map(models.map((m,i)=>[m,i])),ki=new Map(kinds.map((k,i)=>[k,i]));
-  const E=[];
-  for(const[m,k,v]of edges){const a=mi.get(m),b=ki.get(k);if(a===undefined||b===undefined||!(v>0))continue;E.push([a,b,Math.sqrt(v/total)])}
-  const mv=models.map(m=>modelValues.get(m)||0),PM=perms(models.length),PK=perms(kinds.length);
-  let best=1e9,mo=input.models,ko=input.kinds;
-  for(const a of PM)for(const b of PK){
-    let c=0;
-    for(let i=0;i<E.length&&c<best;i++)for(let j=0;j<i;j++)if((a[E[i][0]]-a[E[j][0]])*(b[E[i][1]]-b[E[j][1]])<0)c+=E[i][2]*E[j][2];
-    c+=a.reduce((q,p,i)=>q+p*mv[i]/total,0)*.02;
-    if(c<best){
-      best=c;
-      mo=models.map((m,i)=>[m,a[i]]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);
-      ko=kinds.map((k,i)=>[k,b[i]]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);
-    }
-  }
-  return{models:mo,kinds:ko};
-}
-
 return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
-  usd,tokens,pct,r100,nice,planMultiple,heatLevel,rowOrder};
+  usd,tokens,pct,r100,nice,planMultiple,heatLevel};
 })();
 /* insights-core:end */
 /* insights-page:start */
@@ -277,7 +249,7 @@ const InsightsPage=(()=>{
   const colorOf=p=>COLOR[p]||"var(--sub)",textOf=p=>TEXT[p]||"var(--sub)";
   const PART=["Writing answers","Reading new text","Re-reading old text"],PART_SHORT=["Writing","New text","Re-reading"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"];
   const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
-  const RESULT=["ok","mid","bad"],RESULT_COLOR=["#2bbd82","var(--yel)","var(--red)"],CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
+  const RESULT=["ok","mid","bad"],RESULT_COLOR=["var(--grn)","var(--yel)","var(--red)"],CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
   const still=()=>reducedMotion();
   const $=(q,r)=>r.querySelector(q),$$=(q,r)=>[...r.querySelectorAll(q)];
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
@@ -422,45 +394,51 @@ const InsightsPage=(()=>{
   }
 
   // ---- Models, work and results: which model did which work, and how that work ended
+  // Each model and kind is a block; fine wires join them, more of them for more spend.
+  const WIRES=7,PULSE_W=110,PULSE_MS=1300,PULSE_A=.95;
+  let pulses=[],hoverWork=false,lightWires=null;
   function workPanel(w){
     const m=M(),jobs=m.jobs,tagged=m.tagged,results=tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
     const key=f=>modelKeyOf(f)+"|"+kindKeyOf(f),edges=C.group(facts,key,value),byModel=C.group(facts,modelKeyOf,value),byKind=C.group(facts,kindKeyOf,value);
-    const sum=total||1,order=C.rowOrder([...byModel.keys()],[...byKind.keys()],[...edges].map(([k,v])=>[...k.split("|"),v]),byModel,sum);
-    const mo=order.models,ko=order.kinds,showBars=results&&!nar;
-    const rowH=nar?(results?50:42):27,up=nar&&results?5:0,H=Math.max(mo.length,ko.length,nar?0:CAP)*rowH,NODE=4;
-    const lw=nar?92:146,kw=nar?(tagged?92:98):tagged?128:166,rw=showBars?196:0,x0=lw+12,x1=w-kw-12-(rw?rw+26:0),xa=x0+NODE+2,xb=x1-NODE-2,cx=(xa+xb)/2;
-    const cy=(list,i)=>(i+.5)*H/list.length;
-    const unit=Math.min(nar?78:50,...[[mo,byModel],[ko,byKind]].flatMap(([list,v])=>list.map((n,i)=>1.9*Math.min(cy(list,i),H-cy(list,i))/((v.get(n)||1)/sum))));
-    const thick=v=>Math.max(1.5,v/sum*unit);
-    const lay=(list,side)=>new Map(list.map((n,i)=>{const h=[...edges].filter(([k])=>k.split("|")[side]===n).reduce((a,[,v])=>a+thick(v),0);return [n,{y:cy(list,i)-h/2,h,u:0}];}));
-    const left=lay(mo,0),right=lay(ko,1),ribbons=new Map();
-    const path=(r,t)=>`M${xa} ${r.p}C${cx} ${r.p} ${cx} ${r.q} ${xb} ${r.q}v${t}C${cx} ${r.q+t} ${cx} ${r.p+t} ${xa} ${r.p+t}z`;
+    // A model or kind whose use is all unpriced has no amount to draw but keeps its block, marked "unpriced".
+    for(const f of facts)if(f.t>0)for(const[map,k]of [[byModel,modelKeyOf(f)],[byKind,kindKeyOf(f)]])if(!map.has(k))map.set(k,0);
+    // By spend; the rows that stand for "everything else" come last.
+    const rest=k=>k==="~"||k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
+    const mo=order(byModel),ko=order(byKind);
+    const rcol=results&&!nar,pitch=nar?40:27,bh=nar?34:22,H=Math.max(mo.length,ko.length,nar?0:CAP)*pitch;
+    const lw=nar?Math.round(w*.38):168,kw=nar?Math.round(w*.34):136,rw=rcol?70:0,x1=w-kw-(rw?rw+12:0),span=x1-lw;
+    const cy=(list,n)=>list.indexOf(n)*pitch+bh/2;
     const providerOf=n=>n==="~"?null:providerOfModel(n);
-    for(const a of mo)for(const b of ko){
-      const v=edges.get(a+"|"+b);if(!v)continue;
-      const t=thick(v),l=left.get(a),r=right.get(b);
-      ribbons.set(a+"|"+b,{p:l.y+l.u,q:r.y+r.u,t,v,c:providerOf(a)});l.u+=t;r.u+=t;
-    }
-    const labels=(list,t,x,x2)=>list.map((n,i)=>{
-      const y=cy(list,i),name=t==="m"?modelLabel(n):kindLabelOf(n),tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"><rect x="${x}" y="${y-rowH/2}" width="${x2-x}" height="${rowH}" fill="transparent"/><text class="nn" x="${x}" y="${y-up+(nar?-4:5)}"${tint}>${esc(name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x2}" y="${y-up+(nar?14:5)}"></text></g>`;
+    // Wires leave and arrive evenly spaced, in the order of the block at the other end, so they do not cross at a block.
+    const most=Math.max(...byModel.values(),...byKind.values(),1e-9);
+    const list=[...edges].map(([k,v])=>{const[a,b]=k.split("|");return {k,a,b,v,n:Math.max(1,Math.round(v/most*WIRES)),p:[],q:[]};});
+    const ports=(end,other,names,far,out)=>{for(const name of names){
+      const own=list.filter(e=>e[end]===name).sort((x,y)=>far.indexOf(x[other])-far.indexOf(y[other])),total=own.reduce((s,e)=>s+e.n,0),gap=Math.min(3,(bh-8)/Math.max(1,total-1));
+      let y=cy(names,name)-gap*(total-1)/2;
+      for(const e of own)for(let i=0;i<e.n;i++){e[out].push(+y.toFixed(2));y+=gap;}
+    }};
+    ports("a","b",mo,ko,"p");ports("b","a",ko,mo,"q");
+    const cx=lw+span/2,wires=new Map(list.map(e=>[e.k,{v:e.v,c:providerOf(e.a),d:e.p.map((p,i)=>`M${lw} ${p}C${cx} ${p} ${cx} ${e.q[i]} ${x1} ${e.q[i]}`)}]));
+    const block=(names,t,x,bw)=>names.map(n=>{
+      const y=names.indexOf(n)*pitch,name=t==="m"?modelLabel(n):kindLabelOf(n),max=Math.floor((bw-(nar?16:62))/6.8);
+      const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
+      return `<g class="lb" data-s="${t}:${esc(n)}"><title>${esc(name)}</title><rect x="${x+.5}" y="${y+.5}" width="${bw-1}" height="${bh-1}" rx="5"/><text class="nn" x="${x+8}" y="${y+15}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x+8:x+bw-8}" y="${y+(nar?29:15)}"></text></g>`;
     }).join("");
-    const nodes=(map,t,x)=>[...map].map(([n,a])=>`<g data-s="${t}:${esc(n)}"><rect class="nd" x="${x}" y="${a.y}" width="${NODE}" height="${a.h}" rx="2" fill="${t==="m"?colorOf(providerOf(n)):"var(--sub)"}"/></g>`).join("");
-    const bySize=[...ribbons].sort((a,b)=>b[1].t-a[1].t);
-    const flow=svg(bySize.map(([n,r])=>`<g data-s="r:${esc(n)}"><path class="gh" fill="${colorOf(r.c)}" d="${path(r,r.t)}"/><path class="hit" d="${path(r,r.t)}"/></g>`).join("")
-      +bySize.map(([n,r])=>`<g data-s="r:${esc(n)}"><path class="lt rb" data-r="${esc(n)}" fill="${colorOf(r.c)}"/></g>`).join("")
-      +nodes(left,"m",x0)+nodes(right,"k",x1-NODE)+labels(mo,"m",0,lw)+labels(ko,"k",x1+12,x1+12+kw),nar?w:x1+12+kw,H);
+    const bySize=[...wires].sort((a,b)=>b[1].v-a[1].v);
+    const flow=svg(bySize.map(([n,r])=>`<g data-s="r:${esc(n)}"><path class="gh" stroke="${colorOf(r.c)}" d="${r.d.join("")}"/><path class="hit" d="${r.d[r.d.length>>1]}"/><path class="lt rb" data-r="${esc(n)}" stroke="${colorOf(r.c)}"/></g>`).join("")
+      +block(mo,"m",0,lw)+block(ko,"k",x1,kw),w,H);
+    lightWires={wires,x:lw,w:span,h:H};
     // Results share one scale, so one job looks like one job.
     const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>jobs.some(j=>kindKeyOf(j)===k)):[],baseCount=new Map(jobKinds.map(k=>[k,count(k,()=>true)]));
-    const most=Math.max(10,...jobKinds.map(k=>tot(baseCount.get(k)))),review=baseCount.get("Review");
-    const px=nar?(kw-4)/most:Math.min((rw-4)/most,(rw-57)/Math.max(1,review?tot(review):0));
-    const resultRows=jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${cy(ko,ko.indexOf(k))+(nar?15:-rowH/2)}px;width:${nar?kw:rw}px"><div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><em></em><u><em></em></u></i>`).join("")}</div>${k==="Review"?'<b class="hi red"></b>':""}</div>`).join("");
+    const px=70/Math.max(10,...jobKinds.map(k=>tot(baseCount.get(k))));
+    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${ko.indexOf(k)*pitch}px"><span class="cn">${RESULT.map((_,i)=>`<b style="color:${RESULT_COLOR[i]}"></b>`).join("")}</span>${k==="Review"?'<b class="hi red"></b>':""}<div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><u></u></i>`).join("")}</div></div>`).join(""):"";
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
     const matches=s=>{if(!s||kindOfSel(s)==="x")return ()=>true;const g=weight(s);return j=>g(j)>0;};
     const reviewText=(v,short)=>`${short?"":"Found "}<span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`;
+    const light=`<div class="i-wl" aria-hidden="true" style="left:${lw}px;width:${span}px;height:${H}px">${PROVIDERS.map(p=>`<i data-p="${p}" style="--c:${colorOf(p)}"><u></u></i>`).join("")}</div>`;
     return {
-      title:results?nar?"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
+      title:results?nar?"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${light}${resultRows}</div>`,
       say(s){
         const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
         const v=found(matches(s));
@@ -468,27 +446,28 @@ const InsightsPage=(()=>{
       },
       paint(g,kept,s){
         const lit=C.group(facts,key,g),mm=C.group(facts,modelKeyOf,g),kk=C.group(facts,kindKeyOf,g);
+        // A partly chosen flow lights that share of its wires.
+        const on_=new Map();
         for(const e of $$("[data-r]",this.el)){
-          const r=ribbons.get(e.dataset.r),v=lit.get(e.dataset.r)||0,d=path(r,v?Math.max(v/r.v*r.t,Math.min(r.t,1.5)):0);
-          e.setAttribute("d",d);e.style.d=`path("${d}")`;e.style.opacity=v?1:0;
+          const r=wires.get(e.dataset.r),v=lit.get(e.dataset.r)||0,n=v&&r.v?Math.max(1,Math.round(Math.min(1,v/r.v)*r.d.length)):0,d=r.d.slice(0,n).join("");
+          e.setAttribute("d",d);if(d)on_.set(e.dataset.r,{c:r.c,d});
         }
+        mask(this.el,on_);
         for(const e of $$(".lb",this.el)){
-          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0;e.classList.toggle("no",!v);
+          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,own=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
+          e.classList.toggle("no",!v&&(Boolean(s)||!unpriced(own)));
           if(s&&!kept)continue;
-          const own=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
           // Siblings of a kept row keep their own amount, dimmed.
           const sibling=Boolean(s)&&s!==id&&(s[0]===id[0]||(s[0]==="r"&&!arg(s).split("|").includes(n)));
           $(".v",e).textContent=unpriced(own)?"unpriced":sibling&&!v?fmt((model?byModel:byKind).get(n)||0):v?fmt(v):"none";
         }
-        for(const e of $$(".nd",this.el)){const id=e.parentNode.dataset.s;e.classList.toggle("off",!(id[0]==="m"?mm:kk).get(arg(id)));}
         const on=matches(s),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
-          const k=arg(e.dataset.s),c=count(k,on),b=baseCount.get(k),full=kept&&tot(c)?c:b,bars=$$("i",e);
+          const k=arg(e.dataset.s),c=count(k,on),b=baseCount.get(k),full=kept&&tot(c)?c:b;
           if(k==="Review"&&(!s||kept)){const high=found(on)[0];$(".hi",e).textContent=high?high+" high":"";}
-          RESULT.forEach((_,i)=>{
-            const q=bars[i];q.style.width=full[i]*px+"px";$("u",q).style.width=full[i]?c[i]/full[i]*100+"%":"0%";
-            if(!s||kept)for(const em of $$("em",q)){em.textContent=!nar&&c[i]&&full[i]*px>11?c[i]:"";em.style.width=full[i]*px+"px";}
-          });
+          e.classList.toggle("no",Boolean(s)&&!tot(c));
+          $$("i",e).forEach((q,i)=>{q.style.width=full[i]*px+"px";$("u",q).style.width=full[i]?c[i]/full[i]*100+"%":"0%";});
+          $$(".cn b",e).forEach((q,i)=>{q.textContent=c[i]||"";});
         }
         const a=C.rank(mm)[0],b=C.rank(kk)[0];
         this.el.style.setProperty("--gl",a&&providerOf(a[0])==="Codex"?"108 114 255":"232 129 63");
@@ -505,6 +484,29 @@ const InsightsPage=(()=>{
         return `Mostly <b>${esc(modelLabel(a[0]))}</b>${doing&&doing!=="Other"&&doing!=="~"?`, on ${esc(kindLabelOf(doing).toLowerCase())}`:""}`;
       }};
   }
+  // ---- the light in the wires: one moving band per provider, seen only through that provider's chosen wires
+  function mask(el,chosen){
+    const at=lightWires;if(!at)return;
+    for(const layer of $$(".i-wl i",el)){
+      const d=[...chosen.values()].filter(r=>r.c===layer.dataset.p).map(r=>r.d).join("");
+      const url=d?`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${at.w}" height="${at.h}" viewBox="${at.x} 0 ${at.w} ${at.h}"><path d="${d}" fill="none" stroke="#000" stroke-width="1.7"/></svg>`)}")`:"";
+      if(layer.dataset.url!==url){layer.dataset.url=url;layer.style.maskImage=url;layer.style.webkitMaskImage=url;layer.hidden=!url;}
+    }
+  }
+  function quiet(){for(const a of pulses)a.cancel?.();pulses=[];}
+  // Nothing moves unless asked: once on opening or a click, and while the pointer rests on the panel.
+  function pulse(times=1){
+    quiet();
+    const el=panels.work?.el;
+    if(still()||document.hidden||!el||!lightWires)return;
+    for(const u of $$(".i-wl i:not([hidden]) u",el)){
+      const a=u.animate?.([{transform:`translateX(${-PULSE_W}px)`,opacity:PULSE_A},{transform:`translateX(${lightWires.w}px)`,opacity:PULSE_A}],{duration:PULSE_MS,iterations:times,easing:"linear"});
+      if(a)pulses.push(a);
+    }
+  }
+  // Leaving lets the light already on its way arrive.
+  function settle(){for(const a of pulses){const n=a.effect?.getComputedTiming?.().currentIteration;if(n!=null)a.effect.updateTiming({iterations:n+1});}}
+  function watch(on){if(on===hoverWork)return;hoverWork=on;if(on)pulse(Infinity);else settle();}
 
   // ---- history off or starting: day bars stay, chats say how to get them, models show totals only
   function chatsOff(){
@@ -549,6 +551,13 @@ const InsightsPage=(()=>{
     b.textContent=fmt(from);countFrame=requestAnimationFrame(f);
   }
 
+  // A section too narrow for its label says less, then nothing: hover and the head still name it.
+  function fit(){
+    for(const e of $$(".i-px div",root)){
+      e.className=e.classList.contains("no")?"no":"";
+      for(const cut of ["cut1","cut2","cut3"]){if(e.firstElementChild.offsetWidth<=e.clientWidth+.5)break;e.classList.add(cut);}
+    }
+  }
   // s is what is lit. A kept (clicked) selection moves the numbers too.
   function paint(s=pin){
     if(!root||!panels.days)return;
@@ -563,7 +572,7 @@ const InsightsPage=(()=>{
     if(split){
       const part=PART.map((_,i)=>s&&kindOfSel(s)==="x"?(+arg(s)===i?partBase[i]:0):facts.reduce((a,f)=>a+g(f)*C.weight("x:"+i,cost)(f),0));
       $$(".i-sp2 i",root).forEach((e,i)=>{$("u",e).style.width=(partBase[i]?part[i]/partBase[i]*100:0)+"%";});
-      if(!s||kept)C.r100(s&&kindOfSel(s)==="x"?partBase:part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});
+      if(!s||kept){C.r100(s&&kindOfSel(s)==="x"?partBase:part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});fit();}
       $$(".i-px div",root).forEach((e,i)=>e.classList.toggle("no",!part[i]));
     }
     const lifted=s&&kindOfSel(s)==="r"?arg(s).split("|"):null;
@@ -614,7 +623,6 @@ const InsightsPage=(()=>{
     $$(".i-sp u,.i-sp2 u",root).forEach((e,i)=>animate(e,{clipPath:"inset(0 100% 0 0)"},620*k,i*50*k));
     all("chats",".li>u i:not(.gh)",(e,i)=>animate(e,{clipPath:"inset(0 100% 0 0)"},(i%2?320:360)*k,at("chats")+(Math.floor(i/2)*60+(i%2?200:0))*k));
     all("work",".rb",(e,i)=>animate(e,{clipPath:"inset(-4px 100% -4px 0)"},760*k,at("work")+i*35*k));
-    all("work",".nd",(e,i)=>animate(e,{transform:"scaleY(0)"},420*k,at("work")+(e.parentNode.dataset.s[0]==="k"?420*k:0),"50% 50%"));
     all("work",".rs i",(e,i)=>animate(e,{clipPath:"inset(0 100% 0 0)"},360*k,at("work")+(620+i*70)*k));
   }
 
@@ -681,9 +689,10 @@ const InsightsPage=(()=>{
   function pick(s,target){
     if(!valid(s))return;
     pin=pin===s?null:s;remember();
+    const lit=()=>pulse(hoverWork?Infinity:1);
     const box=target?.getBoundingClientRect?.();
     if(box)wave={t:performance.now(),x:box.left+box.width/2,y:box.top+box.height/2};
-    paint();wakeLight();
+    paint();wakeLight();lit();
   }
   // A kept day stays the same day when the data moves under it.
   function remember(){const t=pin&&kindOfSel(pin);pinAt=t==="b"||t==="s"?bucketDate(parseInt(arg(pin),10))?.getTime()??null:null;}
@@ -698,7 +707,7 @@ const InsightsPage=(()=>{
     }
     if((M().hourly&&(t==="s"||t==="q"))||(view.mode!=="full"&&t!=="b"&&t!=="p")||!valid(pin))pin=null;
   }
-  const clearPin=()=>{pin=null;pinAt=null;paint();};
+  const clearPin=()=>{pin=null;pinAt=null;paint();pulse(hoverWork?Infinity:1);};
   function over(el){
     if(el===hovered)return;
     const previous=hovered?.closest?.(".i-p");hovered=el;
@@ -728,13 +737,14 @@ const InsightsPage=(()=>{
       const s="b:"+Math.max(0,Math.min(n-1,Math.floor((event.clientX-box.left-left)/(box.width-left)*n)));
       if(s!==pin&&valid(s)){pin=s;remember();paint();}
     });
-    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days)over(event.target.closest("[data-s]"));});
-    el.addEventListener("pointerleave",()=>{if(panels.days)over(null);});
+    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(event.target.closest("[data-s]"));watch(Boolean(event.target.closest("[data-id=work]")));}});
+    el.addEventListener("pointerleave",()=>{if(panels.days){over(null);watch(false);}});
+    document.addEventListener?.("visibilitychange",()=>{if(document.hidden){hoverWork=false;quiet();}});
     el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible"))over(event.target);});
     el.addEventListener("focusout",()=>{if(panels.days)over(null);});
     el.addEventListener("keydown",event=>{
       const item=event.target.closest("[data-s]");if(!item||!panels.days)return;
-      if(event.key==="Enter"||event.key===" "){event.preventDefault();pick(item.dataset.s,item);return;}
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();pick(item.dataset.s,item);return;}
       const group=item.closest(".i-p,.i-hero"),list=$$("[data-s]:not(.rs)",group),i=list.indexOf(item),up=panels[group.dataset.id]?.cols||1;
       const step={ArrowRight:1,ArrowLeft:-1,ArrowDown:up,ArrowUp:-up}[event.key];
       if(!step)return;
@@ -792,7 +802,7 @@ const InsightsPage=(()=>{
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
-      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_COLOR[i]}">${PART_SHORT[i]} <b></b>${i||narrow||!cost?"":" of cost"}</div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,partBase[i],PART_COLOR[i])).join("")}</div>`:"")
+      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_COLOR[i]};flex:${partBase[i]} 1 0"><span><em>${PART_SHORT[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,partBase[i],PART_COLOR[i])).join("")}</div>`:"")
       +`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div></div>`;
     root=host.firstElementChild;
@@ -801,7 +811,8 @@ const InsightsPage=(()=>{
     const heroEl=$(".i-hero",root);if(heroEl)roving(heroEl);
     lights=$$(".i-p",root).map(el=>({el,x:null,y:0,a:0}));
     paint();
-    if(how){enter(how===2);}
+    if(how){enter(how===2);pulse();}
+    else if(hoverWork)pulse(Infinity);
     replayButton();wakeLight();
     if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
     else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
@@ -816,6 +827,7 @@ const InsightsPage=(()=>{
   }
   // Closing the page forgets the selection; nothing keeps running behind it.
   function reset(){
+    quiet();hoverWork=false;
     if(play){cancelAnimationFrame(play);play=0;}
     cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);clearTimeout(hoverTimer);
     pin=null;pinAt=null;pointer=null;wave=null;shown=0;

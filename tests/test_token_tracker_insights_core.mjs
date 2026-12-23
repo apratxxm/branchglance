@@ -314,37 +314,6 @@ const val = (f, c) => IC.value(f, c);
   assert.deepEqual([...IC.group(big.facts.slice(0, 3), () => "k", f => 0)], []);
 }
 
-// ---- rowOrder
-{
-  const edges = [["A", "X", 1], ["B", "Y", 1], ["A", "Y", 10], ["B", "X", 10]];
-  const mv = new Map([["A", 11], ["B", 11]]);
-  const objective = (order, models, kinds, edgeList, values, total) => {
-    const pm = new Map(order.models.map((m, i) => [m, i])), pk = new Map(order.kinds.map((k, i) => [k, i]));
-    const E = edgeList.filter(([, , v]) => v > 0).map(([m, k, v]) => [pm.get(m), pk.get(k), Math.sqrt(v / total)]);
-    let c = 0;
-    for (let i = 0; i < E.length; i++) for (let j = 0; j < i; j++) if ((E[i][0] - E[j][0]) * (E[i][1] - E[j][1]) < 0) c += E[i][2] * E[j][2];
-    return c + models.reduce((q, m) => q + pm.get(m) * values.get(m) / total, 0) * 0.02;
-  };
-  const r = IC.rowOrder(["A", "B"], ["X", "Y"], edges, mv, 22);
-  assert.deepEqual([...r.models].sort(), ["A", "B"]);
-  assert.deepEqual([...r.kinds].sort(), ["X", "Y"]);
-  assert.ok(objective(r, ["A", "B"], ["X", "Y"], edges, mv, 22) <= objective({ models: ["A", "B"], kinds: ["X", "Y"] }, ["A", "B"], ["X", "Y"], edges, mv, 22) + 1e-12);
-  const many = Array.from({ length: 6 }, (_, i) => "m" + i);
-  assert.deepEqual(IC.rowOrder(many, ["X"], [], new Map(), 1).models, many);
-  // five by five, deterministic edges: never worse than the input order
-  const ms = ["m0", "m1", "m2", "m3", "m4"], ks = ["k0", "k1", "k2", "k3", "k4"];
-  const e5 = [], v5 = new Map();
-  let s = 3;
-  const q = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (const m of ms) { const v = 1 + Math.floor(q() * 20); v5.set(m, v); }
-  for (const m of ms) for (const k of ks) if (q() < 0.5) e5.push([m, k, 1 + Math.floor(q() * 9)]);
-  const total = [...v5.values()].reduce((x, y) => x + y, 0);
-  const r5 = IC.rowOrder(ms, ks, e5, v5, total);
-  assert.deepEqual([...r5.models].sort(), ms);
-  assert.deepEqual([...r5.kinds].sort(), ks);
-  assert.ok(objective(r5, ms, ks, e5, v5, total) <= objective({ models: ms, kinds: ks }, ms, ks, e5, v5, total) + 1e-12);
-}
-
 // ---- history off: decodeUsage, limitBuckets
 {
   const ins = {
