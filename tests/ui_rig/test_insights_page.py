@@ -1,6 +1,7 @@
 """The Insights page: three panels with one selection, drawn from GET /api/ledger/breakdown."""
 import datetime as dt
 import os
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -328,6 +329,52 @@ def test_unpriced_usage_is_never_shown_as_zero(page):
     expect(model.locator(".v")).to_have_text("unpriced")
     assert "$0.00" not in page.locator(f"{ui.INSIGHTS}").inner_text()
     expect(page.locator(f"{ui.INSIGHTS} .i-hl")).to_contain_text("priced part")
+
+
+TIP = "At least this much. Some usage has no published price."
+
+
+@pytest.mark.parametrize("flag", [1, 2], ids=["unpriced row", "lower bound"])
+def test_a_partly_priced_item_is_marked_as_a_floor(page, flag):
+    def part_price(data):  # one of the model's rows in every chat, so whichever chats are listed have one
+        at = {name: i for i, name in enumerate(data["columns"])}
+        first = {row[at["chat"]]: row for row in reversed(data["rows"]) if row[at["model"]] == 0}
+        for row in first.values():
+            if flag == 1:
+                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
+            row[at["flags"]] = flag
+
+    patch_breakdown(page, part_price)
+    open_insights(page)
+    pick_metric(page, "cost")
+    model = page.locator(f"{ui.INSIGHTS} .lb[data-s='m:Opus 5.6']")
+    expect(model.locator(".v")).to_have_text(re.compile(r"^\$[\d,.]+\+$"))
+    expect(model.locator("title")).to_have_text(f"Opus 5.6. {TIP}")
+    expect(model).to_have_attribute("aria-label", re.compile(r"^Opus 5\.6, at least \$[\d,.]+\. Some usage has no published price\.$"))
+    other = page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']:not([data-s='m:Opus 5.6'])").first
+    expect(other.locator(".v")).not_to_contain_text("+")
+    expect(other.locator("title")).not_to_contain_text("At least")
+    assert page.locator(f"{ui.INSIGHTS} .li b[title='{TIP}']").count() >= 1
+    for text in page.locator(f"{ui.INSIGHTS} .li b").all_inner_texts():
+        assert text.startswith("$"), text
+
+    note = page.locator(f"{ui.INSIGHTS} .i-hl .i-part")
+    said = "priced part" if flag == 1 else "or more"
+    for width in (720, 360):
+        page.set_viewport_size({"width": width, "height": 608})
+        if width == 360:  # the window keeps its width; this is the page at a phone's
+            page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+            expect(page.locator(f"{PAGE}.nar")).to_have_count(1)
+        wait_loaded(page)
+        if not page.locator(f"{ui.INSIGHTS} .i-hl .nm").count():
+            click(page, ".lb[data-s='m:Opus 5.6']")
+        expect(note).to_be_visible()
+        expect(note).to_contain_text(said)
+        assert page.locator(f"{ui.INSIGHTS} .i-hl").evaluate(
+            "e => [...e.children].every(c => c.getBoundingClientRect().right <= e.getBoundingClientRect().right + .5)")
+        assert page.locator(f"{ui.INSIGHTS} .i-hl .nm").evaluate("e => e.scrollWidth <= e.clientWidth"), width
+    click(page, ".lb[data-s='m:Opus 5.6']")
+    expect(note).to_have_count(0)
 
 
 def test_an_all_unpriced_chat_left_off_the_cost_list_is_still_announced(page):

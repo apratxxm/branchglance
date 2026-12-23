@@ -264,6 +264,13 @@ const InsightsPage=(()=>{
   const fmt=v=>cost?C.usd(v):C.tokens(v);
   // In cost view a group made only of unpriced rows has no known amount; it is never shown as $0.
   const unpriced=rows=>cost&&rows.length>0&&rows.every(f=>f.usd==null);
+  // Partly priced: the figure is only a floor. A group with no price at all shows no figure.
+  const TIP="At least this much. Some usage has no published price.";
+  const floor=rows=>{if(!cost||unpriced(rows))return false;const t=C.totals(rows,true);return t.missing||t.atLeast;};
+  // The rows behind a figure: those the selection picks, else all of them. A part of each answer picks no rows of its own.
+  const picked=(rows,s)=>{if(!s||kindOfSel(s)==="x")return rows;const w=weight(s),some=rows.filter(f=>w(f)>0);return some.length?some:rows;};
+  // A row's label replaces its contents for a screen reader, so a floor is said there too.
+  const describe=(e,money,more)=>e.setAttribute("aria-label",label(e.dataset.s)+(more?`, at least ${money}. Some usage has no published price.`:""));
   const modelKeyOf=f=>folded.m?.has(f.m)?"~":f.m,kindKeyOf=f=>folded.k?.has(f.k)?"~":f.k;
   const modelLabel=m=>m==="~"?"Other models":m,kindLabelOf=k=>k==="~"?"Other work":k;
   const providerOfModel=m=>M().models.get(m)?.provider||null;
@@ -383,7 +390,10 @@ const InsightsPage=(()=>{
           const key=top[i][0],v=lit.get(key)||0,l=litLong.get(key)||0,v0=whole.get(key)||0,l0=long.get(key)||0,at=n=>n/max*100+"%",bars=$$("u i",e);
           [[0,v0-l0],[v0-l0,l0],[0,v-l],[v-l,l]].forEach(([a,b],q)=>{bars[q].style.left=at(a);bars[q].style.width=at(b);});
           e.classList.toggle("no",!v);
-          if(!s||kept)$("b",e).textContent=unpriced(facts.filter(f=>f.c===key))?"unpriced":fmt(v||v0);
+          if(!s||kept){
+            const own=facts.filter(f=>f.c===key),money=unpriced(own)?"unpriced":fmt(v||v0),more=floor(picked(own,v?s:null)),b=$("b",e);
+            b.textContent=money+(more?"+":"");b.title=more?TIP:"";describe(e,money,more);
+          }
         });
         const sumOf=(map,keys)=>keys.reduce((a,[key])=>a+(map.get(key)||0),0);
         const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
@@ -421,8 +431,10 @@ const InsightsPage=(()=>{
     ports("a","b",mo,ko,"p");ports("b","a",ko,mo,"q");
     span=[lw,x1];
     const cx=(lw+x1)/2,wires=new Map(list.map(e=>[e.k,{...e,d:`M${lw} ${e.p}C${cx} ${e.p} ${cx} ${e.q} ${x1} ${e.q}`}]));
+    // A floor's "+" sits in the gap beside the figures, so digits and names stay put. Without results the kinds end at the edge.
+    const hangs=t=>!nar&&(t==="m"||rcol);
     const block=(names,t,x,bw)=>names.map(n=>{
-      const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),max=Math.floor((bw-(nar?0:unpriced(facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n))?72:58))/7.2);
+      const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),own=facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n),max=Math.floor((bw-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
       return `<g class="lb" data-s="${t}:${esc(n)}"><title>${esc(name)}</title><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw}" y="${y+(nar?32:16)}"></text></g>`;
     }).join("");
@@ -463,7 +475,8 @@ const InsightsPage=(()=>{
           if(s&&!kept)continue;
           // Siblings of a kept row keep their own amount, dimmed.
           const sibling=Boolean(s)&&s!==id&&(s[0]===id[0]||(s[0]==="r"&&!arg(s).split("|").includes(n)));
-          $(".v",e).textContent=unpriced(own)?"unpriced":sibling&&!v?fmt((model?byModel:byKind).get(n)||0):v?fmt(v):"none";
+          const money=unpriced(own)?"unpriced":sibling&&!v?fmt((model?byModel:byKind).get(n)||0):v?fmt(v):"none",more=Boolean(v||sibling)&&floor(picked(own,v?s:null));
+          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);$("title",e).textContent=label(id)+(more?". "+TIP:"");describe(e,money,more);
         }
         const on=matches(s),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
@@ -598,8 +611,11 @@ const InsightsPage=(()=>{
       const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
       $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],own=facts.filter(f=>f.p===p);e.textContent=unpriced(own)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
       const hl=$(".i-hl",root);
+      const mine=kept?picked(facts,s):facts;
+      const name=kept?`<span class="nm">${esc(label(s))}</span>`:"",part=kept&&floor(mine)?`<span class="i-part" title="${TIP}">${esc(unit(mine))}</span>`:"",share=`<span class="share">${C.pct(total?v/total:0)}</span>`;
       const tail=kept
-        ?`<span class="nm">${esc(label(s))}</span><span class="share">${C.pct(total?v/total:0)}</span>${play?"":`<button type="button" class="i-button i-all" data-i="all" aria-label="Show all">${narrow?'<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"/></svg>':"Show all"}</button>`}`
+        // A narrow line has no room for the name and the note side by side, so the note goes under the name.
+        ?`${narrow&&part?`<span class="i-sel">${name}${part}</span>${share}`:name+share+part}${play?"":`<button type="button" class="i-button i-all" data-i="all" aria-label="Show all">${narrow?'<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"/></svg>':"Show all"}</button>`}`
         :`<span>${esc(unit(facts))}</span>${note()}${planHTML()}`;
       hl.innerHTML=`<b>${s&&unpriced(facts.filter(f=>w(f)>0))?"unpriced":fmt(v)}</b>`+tail;
       count(v);
