@@ -9,7 +9,7 @@ const dashboardCss=readCss(new URL("../token_tracker/static/dashboard.css",impor
 const refined=readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url));
 const widgetPage=fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8");
 
-assert.match(refined,/width:var\(--runway-inspect-layout-width,556px\)/,"inspect wrapping uses the frozen logical width before native expansion");
+assert.match(refined,/width:var\(--runway-inspect-layout-width,596px\)/,"inspect wrapping uses the frozen logical width before native expansion");
 assert.doesNotMatch(refined,/scrollbar-gutter:stable/);
 assert.match(refined,/scrollbar-width:none!important;-ms-overflow-style:none;scrollbar-gutter:auto!important/);
 assert.match(refined,/::-webkit-scrollbar\{[^}]*display:none!important[^}]*\}/);
@@ -71,7 +71,7 @@ const node=selector=>{
     classList:{toggle(){},add(){},remove(){}},addEventListener(){},removeEventListener(){},hasAttribute(){return true;},focus(){}});
   return nodes.get(selector);
 };
-const root=node("html");root.clientWidth=560;
+const root=node("html");root.clientWidth=600;
 const bodyClasses=new Set();
 const context={window:{__TOKEN_TRACKER_TEST__:true,__TOKEN_TRACKER_RUNWAY__:true,__TOKEN_TRACKER_REFINED__:true,__TOKEN_TRACKER_COMPACT__:true},
   document:{querySelector:node,querySelectorAll(){return [];},documentElement:root,body:{dataset:{},classList:{add(name){bodyClasses.add(name);},remove(name){bodyClasses.delete(name);},contains(name){return bodyClasses.has(name);},toggle(name,on){on?bodyClasses.add(name):bodyClasses.delete(name);}}},hidden:false,activeElement:null,addEventListener(){}},
@@ -87,14 +87,14 @@ assert.doesNotMatch(T.policyWarningHTML(),/managed policy overrides/);
 T.applyIdentityPayload({policyWarnings:["managed policy overrides some settings."]});
 assert.match(T.watcherPopoverHTML("Codex"),/managed policy overrides some settings\./,"policy warnings appear in the settings popover");
 const monitor=(id,scale,width,selected=false)=>({id,scale,selected,workArea:{x:0,y:0,width,height:900}});
-assert.equal(T.predictedInspectLayoutWidth(monitor("fractional",1.25,1000)),556,"560 logical pixels at 125% scale, less the 4px inset");
+assert.equal(T.predictedInspectLayoutWidth(monitor("fractional",1.25,1000)),596,"600 logical pixels at 125% scale, less the 4px inset");
 assert.equal(T.predictedInspectLayoutWidth(monitor("narrow",.8,320)),396,"narrow work areas cap physical width before scale conversion");
 assert.equal(T.predictedInspectLayoutWidth(monitor("invalid",0,1000)),null,"invalid DPI metadata is rejected");
 
 const before=T.getInspectWidthState();
 const first=monitor("display-a",1.25,1000,true),second=monitor("display-b",1.25,600,true);
 assert.equal(T.applyMonitorResult([first],0),true);
-assert.equal(root.style["--runway-inspect-layout-width"],"556px");
+assert.equal(root.style["--runway-inspect-layout-width"],"596px");
 const pending=[],deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});pending.push(resolve);return promise;};
 const stale=deferred(),current=deferred();let reads=0;
 context.window.pywebview={api:{get_monitors:()=>++reads===1?stale:current}};
@@ -120,10 +120,10 @@ T.widgetLock.locked=false;
 
 context.window.pywebview.api.get_monitors=async()=>[{id:"bad-metadata",scale:0,workArea:{x:0,y:0,width:1000,height:900}}];
 await T.syncMonitors();
-assert.equal(root.style["--runway-inspect-layout-width"],"556px","missing or invalid metadata uses the bounded temporary 560px fallback");
+assert.equal(root.style["--runway-inspect-layout-width"],"596px","missing or invalid metadata uses the bounded temporary 600px fallback");
 context.window.pywebview.api.get_monitors=async()=>[first];
 await T.syncMonitors();
-assert.equal(root.style["--runway-inspect-layout-width"],"556px","late valid metadata converges back to the monitor prediction");
+assert.equal(root.style["--runway-inspect-layout-width"],"596px","late valid metadata converges back to the monitor prediction");
 
 const advanceFakeTime=milliseconds=>{
   fakeNow+=milliseconds;
@@ -137,7 +137,7 @@ T.setNotch(true,true);
 assert.equal(T.notch.mode,"inspect");
 assert.equal(T.getInspectWidthState().bridgeBusy,true);
 advanceFakeTime(200);
-assert.equal(root.style["--runway-inspect-layout-width"],"556px","an unresolved native sizing promise cannot start the 180ms correction clock");
+assert.equal(root.style["--runway-inspect-layout-width"],"596px","an unresolved native sizing promise cannot start the 180ms correction clock");
 assert.equal(T.getInspectWidthState().correctionUsed,false);
 finishSizing(true);
 for(let i=0;i<12;i++)await Promise.resolve();
@@ -158,7 +158,7 @@ assert.notEqual(T.getInspectWidthState().cacheKey,oldCacheKey);
 assert.ok(T.getInspectWidthState().generation>oldGeneration);
 assert.equal(T.getInspectWidthState().correctedWidths.size,0,"a real CSS scale change invalidates the previous correction cache");
 assert.equal(T.getInspectWidthState().correctionUsed,false,"a changed CSS scale permits one fresh settled correction");
-assert.equal(root.style["--runway-inspect-layout-width"],"556px","the frozen width returns to the current monitor prediction before remeasurement");
+assert.equal(root.style["--runway-inspect-layout-width"],"596px","the frozen width returns to the current monitor prediction before remeasurement");
 context.window.pywebview.api.set_notch=async()=>true;
 root.clientWidth=540;T.setNotch(true,true);
 for(let i=0;i<12;i++)await Promise.resolve();

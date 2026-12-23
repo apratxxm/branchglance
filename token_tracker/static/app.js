@@ -243,7 +243,8 @@ function notchChromeHeight() {
   const visibleHeight=selector=>{const node=$(selector);if(!node||node.hidden||node.getAttribute?.('aria-hidden')==='true')return 0;const rects=node.getClientRects?.();if(rects&&rects.length===0)return 0;return node.offsetHeight||0;};
   const fixed=['.titlebar','.resets',...(notch.oneLimit?[]:['#weekly-resets']),'.totals'].reduce((sum,selector)=>sum+visibleHeight(selector),0)+
     (state.searchOpen?visibleHeight('#chats-head'):0);
-  return fixed+16;
+  // Plus what the column adds around the rows: 2px padding top and bottom and the 4px gaps (the toolbar takes one back).
+  return fixed+(notch.oneLimit?8:12);
 }
 // Tallest the compact widget can become, in CSS px: the usable height of its monitor, the limit the Windows app also applies. The macOS app stops at 420.
 function runwayMaxNotchHeight() {
@@ -251,13 +252,13 @@ function runwayMaxNotchHeight() {
   return Number.isFinite(height)&&height>0?height:COMPACT_FALLBACK_MAX_HEIGHT;
 }
 // One limit column puts both limits in the top row, so the widget is a row shorter.
-const ONE_LIMIT_SAVING=34;
+const ONE_LIMIT_SAVING=42;
 const limitRowSaving=()=>notch.oneLimit?ONE_LIMIT_SAVING:0;
 function notchHeight(mode=notch.mode) {
   if(mode==='dashboard')return dashboardHostHeight();
   if(mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
   if(mode==='idle'||mode==='rest')return 100-limitRowSaving();
-  if(mode==='controls')return 110-limitRowSaving();
+  if(mode==='controls')return 126-limitRowSaving();
   const list=$('#chat-list');
   if(!notch.expanded||!list?.querySelectorAll)return 148;
   const chrome=notchChromeHeight();
@@ -442,38 +443,16 @@ function syncCompactNotch(count,items) {
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
 }
-// One soft light on the card under the pointer. It is moved by transform only, eases to the pointer and then
-// stops asking for frames; the drift on the other live cards is a CSS animation that runs only while the
-// pointer is on the widget.
-function setupRunwayLight(widget) {
-  const light={card:null,x:0,y:0,tx:0,ty:0,at:0,frame:null};
-  const lamps=()=>light.card?[...light.card.querySelectorAll('.runway-lamp>b')]:[];
-  const place=()=>{for(const b of lamps())b.style.transform='translate3d('+light.x.toFixed(1)+'px,'+light.y.toFixed(1)+'px,0)';};
-  const step=now=>{
-    light.frame=null;if(!light.card?.isConnected)return;
-    const f=1-Math.exp(-Math.min(64,now-light.at)/1000*9);light.at=now;
-    light.x+=(light.tx-light.x)*f;light.y+=(light.ty-light.y)*f;place();
-    if(Math.abs(light.tx-light.x)>.5||Math.abs(light.ty-light.y)>.5)light.frame=requestAnimationFrame(step);
-  };
-  const release=()=>{
-    if(light.frame!=null)cancelAnimationFrame(light.frame);light.frame=null;
-    for(const b of lamps())b.style.transform='';
-    light.card?.classList.remove('runway-hot');light.card=null;
-  };
-  const stop=()=>{release();document.body.classList.remove('runway-lit');};
-  widget.addEventListener('pointermove',event=>{
-    if(notch.mode!=='inspect'||document.hidden){stop();return;}
-    document.body.classList.add('runway-lit');
-    const card=event.target?.closest?.('#chat-list .chat>.row,#chat-list .ag');
-    if(card!==light.card){release();if(!card)return;light.card=card;light.x=0;light.y=0;card.classList.add('runway-hot');}
-    if(!card)return;
-    const box=card.getBoundingClientRect();
-    light.tx=event.clientX-box.left-box.width/2;light.ty=Math.min(0,event.clientY-box.bottom);
-    if(reducedMotion()){light.x=light.tx;light.y=light.ty;place();return;}
-    if(light.frame==null){light.at=performance.now();light.frame=requestAnimationFrame(step);}
-  },{passive:true});
-  widget.addEventListener('pointerleave',stop);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+// Each live card's light circles its edge in CSS. A card keeps its own pace, start and direction, taken from its
+// key, so a redraw never changes them and neighbouring cards do not move in step.
+function glowStyle(key) {
+  let hash=2166136261;for(const char of String(key))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
+  const seconds=3.6+(hash%211)/100,start=((hash>>>8)%1000)/1000*seconds;
+  return '--glow-s:'+seconds.toFixed(2)+'s;--glow-d:-'+start.toFixed(2)+'s;--glow-way:'+((hash>>>20)&1?'reverse':'normal');
+}
+function setupGlowVisibility() {
+  const sync=()=>cls(document.body,'page-hidden',Boolean(document.hidden));
+  document.addEventListener('visibilitychange',sync);sync();
 }
 // One agent tree is open at a time. It follows the pointer after a short rest, keyboard focus at once, a tap on
 // touch, and the chat behind an activity pop-up. Timers run only while a hover is waiting to take effect.
@@ -571,7 +550,7 @@ function openActivityTree(items) {
 function setupNotch() {
   setupRunwayTreeScrollSync();
   const widget=$('.widget');
-  setupRunwayLight(widget);
+  setupGlowVisibility();
   setupRunwayTrees(widget);
   const pointerPoint=event=>Number.isFinite(event.screenX)&&Number.isFinite(event.screenY)?{x:event.screenX,y:event.screenY}:{x:event.clientX,y:event.clientY};
   const inHeader=event=>{
@@ -636,7 +615,7 @@ function pageView(){
   return rect?{left:rect.left,top:rect.top,width:rect.width,height:rect.height}:{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
 }
 window.tokenTrackerPageView=pageView;
-const INSPECT_TARGET_WIDTH=560,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
+const INSPECT_TARGET_WIDTH=600,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
 let monitorState={known:false,pending:false,error:false,monitors:[],selected:null,current:null,signature:null};
 let monitorRequestGeneration=0,monitorSelectionGeneration=0,monitorSelectionPending=false;
 let inspectMonitorSignature='fallback',inspectLayoutWidth=INSPECT_FALLBACK_WIDTH,inspectLayoutGeneration=0;
@@ -1499,8 +1478,7 @@ function syncPatchedAttributes(current,next) {
   const message=current.matches?.('.runway-message-indicator')&&next.matches?.('.runway-message-indicator');
   const sameMessage=message&&current.getAttribute('data-message-at')===next.getAttribute('data-message-at');
   if(message&&!sameMessage&&state.runwaySnapshotPainted)runwayMotionOnce(current,'message-arrived','runway-message-dot-arrival','.runway-message-dots i:nth-child(3)');
-  const lamp=current.parentElement?.classList?.contains?.('runway-lamp');
-  for(const attr of [...current.attributes])if(!next.hasAttribute(attr.name)&&!(lamp&&attr.name==='style'))current.removeAttribute(attr.name);
+  for(const attr of [...current.attributes])if(!next.hasAttribute(attr.name))current.removeAttribute(attr.name);
   for(const attr of [...next.attributes]){
     if(sameMessage&&attr.name==='style')continue;
     if(current.getAttribute(attr.name)!==attr.value)current.setAttribute(attr.name,attr.value);
@@ -2041,7 +2019,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const failed=effectiveStatus==='failed'&&!runwayWaiting(chat)&&!runwayRunning(chat);
     const provider=chat.provider==='Claude'?'cl':'cx';
     const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
-    const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" aria-hidden="true"><b></b></i>').join('');
+    const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" style="'+glowStyle(chat.key)+'" aria-hidden="true"><b></b></i>').join('');
      return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
@@ -2396,7 +2374,7 @@ function analyticsHTML(snapshot) {
   return html;
 }
 function renderAnalytics(snapshot) { const node=$("#analytics");if(node&&!node.hidden){const html=analyticsHTML(snapshot);if(node.innerHTML!==html)node.innerHTML=html;} }
-function syncCompactClock(){const now=new Date(),localTime=compactClockFormatter.format(now),short=compactClockFormatter.formatToParts(now).filter(part=>part.type!=='dayPeriod').map(part=>part.value).join('').trim();for(const node of [$('#compact-clock'),$('#toolbar-clock')]){if(!node)continue;if(node.textContent!==localTime)node.textContent=localTime;if(node.dataset&&node.dataset.short!==short)node.dataset.short=short;}}
+function syncCompactClock(){const localTime=compactClockFormatter.format(new Date());for(const node of [$('#compact-clock'),$('#toolbar-clock')]){if(!node)continue;if(node.textContent!==localTime)node.textContent=localTime;}}
 window.TokenTrackerSetClockFormat=value=>{if(!['12','24'].includes(String(value)))return false;try{localStorage.setItem('branchglanceClockFormat',String(value));}catch{}compactClockFormatter=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hourCycle:String(value)==='24'?'h23':'h12'});syncCompactClock();return true;};
 const SNAPSHOT_FAILURE_CATEGORIES=new Set(['timeout','io_error','invalid_snapshot','worker_start_failed','build_failed']);
 function isoObservationTime(value,now=Date.now()){

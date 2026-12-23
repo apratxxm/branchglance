@@ -43,11 +43,11 @@ def test_opening_moves_nothing_sideways_in_the_list(fixed):
     assert fixed.evaluate("window.tokenTrackerInspect()")
     fixed.wait_for_function("document.body.dataset.notchMode === 'inspect'")
     left = []
-    for width, height in ((328, 110), (390, 250), (560, 431)):
+    for width, height in ((328, 110), (390, 250), (600, 431)):
         box(fixed, width, height)
         left.append(fixed.locator(".chat").first.bounding_box()["x"])
     assert len(set(left)) == 1, left
-    assert fixed.locator(".layout").bounding_box()["width"] == 556
+    assert fixed.locator(".layout").bounding_box()["width"] == 596
     assert not inside(fixed, ".titlebar button, .rr, .chat")
     shot(fixed, "inspect")
 
@@ -71,7 +71,7 @@ def test_closing_keeps_the_list_in_place_until_the_window_is_small(fixed):
     fixed.emulate_media(reduced_motion="no-preference")
     fixed.evaluate("window.tokenTrackerInspect()")
     fixed.wait_for_function("document.body.dataset.notchMode === 'inspect'")
-    box(fixed, 560, 431)
+    box(fixed, 600, 431)
     fixed.evaluate("window.tokenTrackerCloseInspection()")
     assert fixed.evaluate("window.__tokenTrackerTest.notch.mode") == "controls"
     assert fixed.evaluate("[document.body.dataset.notchMode, document.body.classList.contains('notch-closing')]") == ["inspect", True]

@@ -117,7 +117,7 @@ assert.doesNotMatch(node("#resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-bar"/);
 assert.match(css, /runway-refined-row \.runway-refined-path>\*\{grid-column:1;min-width:0;max-width:100%/);
-assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:-10px;z-index:20;[^}]*border-radius:15px;background:linear-gradient\(/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
+assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:0;z-index:20;[^}]*border-radius:15px;background:linear-gradient\(/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
 assert.match(css, /#chat-list \.chat>\.row\.has-question\{position:relative;top:auto/, "a parent holding its own question scrolls with the panel");
 assert.doesNotMatch(css, /runway-tree-connectors|runway-tree-dot/, "cards replace the tree joints and dots");
 assert.doesNotMatch(css, /#chat-list>\.chat:only-child/);
@@ -158,20 +158,20 @@ const selectMode = async (active, { hover = false, focus = false, search = false
   T.setNotch(false, true); await flushBridge();
 };
 await selectMode(0);
-assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 110);
+assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 126);
 assert.ok(bodyClasses.has("compact-controls"));
 assert.equal(node("#widget-keep-open").hidden, false, "toolbar controls stay visible while the chat list is collapsed");
 assert.equal(node(".chats").inert, true, "collapsed chats remain inert until inspection");
 await selectMode(1);
-assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 110, "active work without inspection retains compact controls");
+assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 126, "active work without inspection retains compact controls");
 await selectMode(0, { hover: true });
-assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 110);
+assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 126);
 node("#chat-list").scrollHeight = 900;
 await selectMode(1, { search: true });
 assert.equal(T.notch.mode, "inspect"); assert.equal(T.notchHeight(), 420, "inspection content is capped at 420px");
 assert.deepEqual(bridgeCalls.map(args => args[3]), ["controls", "inspect"]);
 assert.ok(bridgeCalls.every(args => args.length === 4), "compact native bridge receives its fourth mode argument");
-assert.deepEqual(bridgeCalls.map(args => args[1]), [110, 420]);
+assert.deepEqual(bridgeCalls.map(args => args[1]), [126, 420]);
 // Once the monitor is known, the list grows to its usable height, and shrinks again with fewer rows.
 {
   const list = node("#chat-list"), onMonitor = (height, scale) => assert.equal(T.applyMonitorResult([{ id: "fit", scale, workArea: { x: 0, y: 0, width: 1920, height }, selected: true }], 0), true);
@@ -202,7 +202,7 @@ deferredBridge[1].reject(new Error("late bridge failure")); await flushBridge();
 assert.equal(deferredBridge.length, 3);
 assert.equal(deferredBridge[2].args[3], "controls", "a rejected older request does not erase the newer pending mode");
 deferredBridge[2].resolve(true); await flushBridge();
-assert.ok(T.notch.sent?.startsWith("controls:false:110:"));
+assert.ok(T.notch.sent?.startsWith("controls:false:126:"));
 
 let keepOpen = { keepOpen: false, keepOpenRevision: 4 }, keepWrites = [];
 context.window.pywebview.api.get_keep_open = async () => ({ ...keepOpen });
@@ -589,8 +589,8 @@ assert.equal(rowClasses.has("runway-root-stuck"), false, "nonsticky tall roots c
 delete context.requestAnimationFrame; delete context.cancelAnimationFrame;
 
 // Time, status, activity, workspace, and tokens have shared columns at every depth.
-assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 92px 72px/);
-assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 112px 84px 72px/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
+assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 112px 124px 72px/);
 assert.match(css, /#chat-list \.ag\.runway-agent\{[^}]*margin:-16px 0 0 calc\(var\(--agent-depth,0\)\*18px\)/, "agent sheets slide from under the parent and step in by depth");
 assert.match(css, /\.runway-refined-timing\{grid-column:2/);assert.match(css,/\.runway-refined-status\{grid-column:3/);
 assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.match(css,/\.runway-refined-path\{grid-column:4/);assert.match(css,/\.runway-refined-tokens\{grid-column:5/);
@@ -604,7 +604,7 @@ assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.m
   assert.doesNotMatch(T.rowHTML(asked), /in Codex/, "Claude rows never point at Codex");
 }
 // Each information column has its own centred track instead of sharing or shifting with content.
-assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 92px 72px/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
 assert.doesNotMatch(css, /\.runway-refined-(?:activity>\.runway-activity|path>\.runway-workspace|path \.runway-path-leaf|status \.runway-state-word)\{[^}]*white-space:normal/);
 // Timing (58px) holds the longest elapsed text ("12h 59m", "12d 23h"); 44px clipped "1h 06m".
 assert.doesNotMatch(css, /grid-template-columns:minmax\(0,2fr\) (44px 70px|60px 70px)/);
