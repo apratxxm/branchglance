@@ -139,7 +139,7 @@ def test_titles_prefer_v2_follow_wal_and_clear_on_archive_rebind_and_deletion(tm
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(t3, "database", lambda: (tmp_path / ".t3" / "userdata" / ("statev2.sqlite" if (tmp_path / ".t3" / "userdata" / "statev2.sqlite").exists() else "state.sqlite")))
     monkeypatch.setattr(t3, "POLL_SECONDS", 0)
-    monkeypatch.setattr(t3, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3, "REREAD_SECONDS", 0)
     root = tmp_path / ".t3" / "userdata"
     root.mkdir(parents=True)
     old = root / "state.sqlite"
@@ -197,7 +197,7 @@ def test_reparse_source_rejected_and_transient_connection_keeps_title(tmp_path, 
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(t3, "database", lambda: tmp_path / ".t3" / "userdata" / "state.sqlite")
     monkeypatch.setattr(t3, "POLL_SECONDS", 0)
-    monkeypatch.setattr(t3, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3, "REREAD_SECONDS", 0)
     root = tmp_path / ".t3" / "userdata"
     root.mkdir(parents=True)
     dbpath = root / "state.sqlite"
@@ -259,7 +259,7 @@ def test_structure_stamp_tracks_projection_not_sqlite_writes(projection_file, mo
             return providers._structure_stamp(())
         finally:
             providers._T3_STAMP_PROJECTION.reset(token)
-    monkeypatch.setattr(t3, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3, "REREAD_SECONDS", 0)
     writer = sqlite3.connect(projection_file)
     try:
         writer.execute("PRAGMA journal_mode=WAL")
@@ -286,7 +286,7 @@ def test_structure_stamp_tracks_projection_not_sqlite_writes(projection_file, mo
 
 @pytest.mark.parametrize("change", ["commit", "checkpoint", "create_wal"])
 def test_sqlite_family_can_change_during_read(projection_file, monkeypatch, change):
-    monkeypatch.setattr(t3, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3, "REREAD_SECONDS", 0)
     writer = sqlite3.connect(projection_file)
     if change != "create_wal":
         writer.execute("PRAGMA journal_mode=WAL")
@@ -328,8 +328,17 @@ def test_unchanged_read_skips_queries_then_refreshes_and_expires(running_project
     first = poll()
     now[0] += 1
     assert poll() == first and len(calls) == 1
-    now[0] += 4
-    assert poll() == first and len(calls) == 2
+    # T3 commits all the time while an agent works: a commit alone must not bring the next read forward.
+    writer = sqlite3.connect(running_projection_file)
+    writer.execute(f"UPDATE {P}threads SET title='renamed' WHERE thread_id='parent'")
+    writer.commit()
+    now[0] += 8.9
+    assert poll() == first and len(calls) == 1
+    now[0] += 0.2
+    renamed = poll()
+    assert renamed[1][PARENT] == "renamed" and len(calls) == 2
+    first = renamed
+    writer.close()
     with sqlite3.connect(running_projection_file) as writer:
         writer.execute(f"DROP INDEX attempts_thread")
     now[0] += 1
@@ -488,7 +497,7 @@ def test_cached_projection_and_digest_are_scoped_to_consent(running_projection_f
 
 
 def test_publication_generation_and_sequence_follow_scope_policy_and_content(running_projection_file, monkeypatch):
-    monkeypatch.setattr(t3, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3, "REREAD_SECONDS", 0)
     first = t3.poll(SCOPE, generation="policy-a")
     assert first.instance and first.generation > 0 and first.seq > 0
     assert t3.poll(SCOPE, generation="policy-a") == first
@@ -530,7 +539,7 @@ def test_inflight_full_keeps_its_captured_generation(running_projection_file, mo
 
 
 def test_deadline_and_cancellation_during_python_parsing_keep_previous(running_projection_file, monkeypatch):
-    monkeypatch.setattr(t3, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3, "REREAD_SECONDS", 0)
     first = t3.poll(SCOPE)
     assert first.edges
     original = t3._payload

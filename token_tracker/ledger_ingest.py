@@ -290,6 +290,7 @@ class Ingestor:
         self._pass_paths: dict[str, str] | None = None
         self._pass_cursors: dict[tuple[str, str], dict[str, Any] | None] | None = None
         self._pass_identities: set[tuple[str, str]] = set()
+        self._pass_unverified: set[tuple[str, str]] = set()  # unverified when the pass read its cursors
         self._pass_providers: list[str] = []
         self._pass_version: int | None = None
         self._last_fast_idle = False
@@ -352,7 +353,8 @@ class Ingestor:
             if version != self._pass_version:
                 raise _PassChanged
             return
-        loaded = store.load_sources(self.conn, self._pass_providers, self._pass_identities)
+        unverified: set[tuple[str, str]] = set()
+        loaded = store.load_sources(self.conn, self._pass_providers, self._pass_identities, unverified)
         after = self.conn.execute("PRAGMA data_version").fetchone()[0]
         if after != version:
             if should_stop and should_stop():
@@ -360,6 +362,7 @@ class Ingestor:
             raise _PassChanged
         self._pass_cursors.clear()
         self._pass_cursors.update(loaded)
+        self._pass_unverified = unverified
         self._pass_version = after
 
     @contextmanager
@@ -453,6 +456,7 @@ class Ingestor:
             self._pass_paths = None
             self._pass_cursors = None
             self._pass_identities = set()
+            self._pass_unverified = set()
             self._pass_providers = []
             self._pass_version = None
             self._active_source = None
@@ -694,7 +698,18 @@ class Ingestor:
     def _resolve_missing(self, conn: Any, provider: str, found: set[str], now: int) -> bool:
         """A source that was deleted or went undiscovered while unverified keeps no unconfirmed usage."""
         changed = False
-        for source in store.unverified_sources(conn, provider):
+        if self._pass_cursors is None:
+            sources = store.unverified_sources(conn, provider)
+        else:
+            # The pass already read every source, and _transaction refuses to run if another connection
+            # wrote since. So only sources unverified then, or visited by this pass, can be unverified now.
+            keys = {key for name, key in self._pass_unverified | self._pass_identities if name == provider}
+            sources = []
+            for key in sorted(keys - found):
+                cursor = store.load_source(conn, provider, key)
+                if cursor and store.is_unverified(cursor["state"]):
+                    sources.append({"path_key": key, **cursor})
+        for source in sources:
             if source["path_key"] in found:
                 continue
             key = source["path_key"]

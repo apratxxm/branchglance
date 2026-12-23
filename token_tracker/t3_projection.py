@@ -29,7 +29,9 @@ _INSTANCE = secrets.token_hex(16)
 _GENERATION = 0
 POLL_SECONDS = 1.0
 DEADLINE_SECONDS = 0.5
-MAX_UNCHANGED_SECONDS = 5.0
+# T3 writes several times a second while an agent works, and one read takes about 1.5 MB of its
+# database. So a good read is kept this long, whether or not the file changed since.
+REREAD_SECONDS = 10.0
 MAX_STALE_SECONDS = 60.0
 
 
@@ -105,7 +107,7 @@ def _entry(scope: frozenset[str], generation: str) -> dict[str, Any]:
         if key not in _CACHE:
             initial = _publish(scope=scope)._replace(instance=_INSTANCE, generation=_GENERATION)
             _CACHE[key] = {"path": None, "at": None, "result": initial, "identity": None,
-                           "bindings": {}, "stamps": None, "successful_at": None,
+                           "bindings": {}, "successful_at": None,
                            "checkpoint": None, "offline": False}
         return _CACHE[key]
 
@@ -253,21 +255,21 @@ def poll(allowed: frozenset[str] | set[str], *, generation: str = "", path: Path
     output = cache["result"]
     if cancelled():
         if not cache["offline"] and cache["successful_at"] is not None and started - cache["successful_at"] >= MAX_STALE_SECONDS:
-            cache.update(bindings={}, stamps=None, successful_at=None, checkpoint=None)
+            cache.update(bindings={}, successful_at=None, checkpoint=None)
             output = _set_result(cache, _publish(scope=scope))
         return output
     if cache["at"] is not None and started - cache["at"] < POLL_SECONDS:
         return output
     if not _OWNER.acquire(blocking=False):
         if not cache["offline"] and cache["successful_at"] is not None and started - cache["successful_at"] >= MAX_STALE_SECONDS:
-            cache.update(bindings={}, stamps=None, successful_at=None, checkpoint=None)
+            cache.update(bindings={}, successful_at=None, checkpoint=None)
             output = _set_result(cache, _publish(scope=scope))
         return output
     try:
         check()
         path = Path(path) if path is not None else database()
         if cache["path"] != path:
-            cache.update(path=path, identity=None, bindings={}, stamps=None, successful_at=None, checkpoint=None, offline=False)
+            cache.update(path=path, identity=None, bindings={}, successful_at=None, checkpoint=None, offline=False)
             output = _set_result(cache, _publish(scope=scope))
         cache["at"] = started
         snapshots = _checked_files(path, check=check)
@@ -286,7 +288,7 @@ def poll(allowed: frozenset[str] | set[str], *, generation: str = "", path: Path
             if (cache["checkpoint"] is None or cache["checkpoint"] != main or stamp(after_main) != main
                     or len(sidecars) != 2 or any(item is not None for item in sidecars)
                     or len(after_sidecars) != 2 or any(item is not None for item in after_sidecars)):
-                cache.update(bindings={}, stamps=None, successful_at=None, checkpoint=None, offline=False)
+                cache.update(bindings={}, successful_at=None, checkpoint=None, offline=False)
                 output = _set_result(cache, _publish(scope=scope))
             else:
                 cache["offline"] = True
@@ -296,15 +298,14 @@ def poll(allowed: frozenset[str] | set[str], *, generation: str = "", path: Path
         cache["offline"] = False
         identity = (info.st_dev, info.st_ino)
         if cache["identity"] is not None and cache["identity"] != identity:
-            cache.update(bindings={}, stamps=None, successful_at=None)
+            cache.update(bindings={}, successful_at=None)
             output = _set_result(cache, _publish(scope=scope))
         cache["identity"] = identity
-        stamps = (main, stamp(sidecars[0]))
         success = cache["successful_at"]
         if success is not None and started - success >= MAX_STALE_SECONDS:
-            cache.update(bindings={}, stamps=None, successful_at=None)
+            cache.update(bindings={}, successful_at=None)
             output = _set_result(cache, _publish(scope=scope))
-        if cache["successful_at"] is not None and stamps == cache["stamps"] and started - cache["successful_at"] < MAX_UNCHANGED_SECONDS:
+        if cache["successful_at"] is not None and started - cache["successful_at"] < REREAD_SECONDS:
             _recheck(snapshots, check=check)
             check()
             return output
@@ -331,18 +332,18 @@ def poll(allowed: frozenset[str] | set[str], *, generation: str = "", path: Path
                                   and sidecars[0].st_size == 0) else None
             check()
             output = _set_result(cache, candidate)
-            cache.update(bindings=bindings, stamps=stamps, successful_at=time.monotonic(), checkpoint=checkpoint)
+            cache.update(bindings=bindings, successful_at=time.monotonic(), checkpoint=checkpoint)
     except FileNotFoundError:
-        cache.update(identity=None, bindings={}, stamps=None, successful_at=None, checkpoint=None, offline=False)
+        cache.update(identity=None, bindings={}, successful_at=None, checkpoint=None, offline=False)
         output = _set_result(cache, _publish(scope=scope))
     except (_Deadline, sqlite3.Error, OSError, ValueError, claude_hook_install.HookInstallError) as exc:
         # A path-chain error with a cause could not be checked; without one it was refused.
         if (isinstance(exc, _SourceRejected)
                 or isinstance(exc, claude_hook_install.HookInstallError) and exc.__cause__ is None):
-            cache.update(identity=None, bindings={}, stamps=None, successful_at=None, checkpoint=None, offline=False)
+            cache.update(identity=None, bindings={}, successful_at=None, checkpoint=None, offline=False)
             output = _set_result(cache, _publish(scope=scope))
         elif not cache["offline"] and cache["successful_at"] is not None and time.monotonic() - cache["successful_at"] >= MAX_STALE_SECONDS:
-            cache.update(bindings={}, stamps=None, successful_at=None, checkpoint=None)
+            cache.update(bindings={}, successful_at=None, checkpoint=None)
             output = _set_result(cache, _publish(scope=scope))
     finally:
         _OWNER.release()

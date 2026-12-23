@@ -287,16 +287,34 @@ def load_source(conn: sqlite3.Connection, provider: str, path_key: str) -> dict[
     return {"generation": row[0], "byte_offset": row[1], "head_key": row[2], "state": json.loads(row[3])}
 
 
-def load_sources(conn: sqlite3.Connection, providers: list[str],
-                 identities: set[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any] | None]:
+_UNVERIFIED_STATE = ("verify", "provisional", "verification_debt", "ordered_tail_pending")
+
+
+def is_unverified(state: Mapping[str, Any]) -> bool:
+    """True while a source holds provisional facts or an open verification."""
+    return any(state.get(name) for name in _UNVERIFIED_STATE)
+
+
+def load_sources(conn: sqlite3.Connection, providers: list[str], identities: set[tuple[str, str]],
+                 unverified: set[tuple[str, str]] | None = None) -> dict[tuple[str, str], dict[str, Any] | None]:
+    """The wanted sources of these providers. The same scan adds every unverified one, wanted or not, to `unverified`."""
     if not providers:
         return {}
     placeholders = ",".join("?" for _ in providers)
     rows = conn.execute(f"SELECT provider, path_key, generation, byte_offset, head_key, state FROM sources "
                         f"WHERE provider IN ({placeholders})", providers)
-    return {(row[0], row[1]): {"generation": row[2], "byte_offset": row[3],
-                               "head_key": row[4], "state": json.loads(row[5])}
-            for row in rows if (row[0], row[1]) in identities}
+    loaded: dict[tuple[str, str], dict[str, Any] | None] = {}
+    for provider, path_key, generation, byte_offset, head_key, text in rows:
+        identity = (provider, path_key)
+        wanted = identity in identities
+        if not wanted and (unverified is None or not any(f'"{name}"' in text for name in _UNVERIFIED_STATE)):
+            continue
+        state = json.loads(text)
+        if unverified is not None and is_unverified(state):
+            unverified.add(identity)
+        if wanted:
+            loaded[identity] = {"generation": generation, "byte_offset": byte_offset, "head_key": head_key, "state": state}
+    return loaded
 
 
 def save_source(conn: sqlite3.Connection, provider: str, path_key: str, *, generation: int, byte_offset: int,
@@ -665,8 +683,7 @@ def unverified_sources(conn: sqlite3.Connection, provider: str) -> list[dict[str
     found = []
     for path_key, generation, byte_offset, head_key, text in rows:
         state = json.loads(text)
-        if (state.get("verify") or state.get("provisional") or state.get("verification_debt")
-                or state.get("ordered_tail_pending")):
+        if is_unverified(state):
             found.append({"path_key": path_key, "generation": generation, "byte_offset": byte_offset,
                           "head_key": head_key, "state": state})
     return found

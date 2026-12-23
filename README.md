@@ -53,7 +53,7 @@ More in the [macOS guide](macos/README.md).
   </picture>
 </p>
 
-Tokens and estimated cost by day, model and kind of work.
+Tokens and estimated cost by day, chat, model and kind of work.
 
 ## Private by default
 

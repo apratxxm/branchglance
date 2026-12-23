@@ -103,7 +103,10 @@ Branchglance shows the Codex thread name, or the first prompt line when there's 
 
 - `agents` lists `[agent, chat, model, kind, hours]`: one entry for each chat, model and kind a thread used, with the `h` values it was active in. A thread is one transcript (a lead chat counts as one). `agent` is a number that only means something within one response; count distinct values, and don't add the counts of different kinds or models together, since one thread can be in several. `chat`, `model` and `kind` index the same tables as `rows`. There is no `past` column, so these entries can't be filtered by prompt size. No thread ids are included.
 
-`coverage` in this response and in `/api/ledger` includes:
+- `tagged` is true when any usage in the range came from a `kind:` line or there is a job row.
+- `agents` is only in this response, not in `/api/ledger` or its exports.
+
+`coverage`, in this response, in `/api/ledger` and in `/api/ledger/export?format=json`, includes:
 
 - `verifyingSince`: ISO time at which the oldest file still waiting for its re-check started waiting, over providers that are both shown and collected, or null. A busy file is normally re-checked about 5 minutes after it starts waiting; with many large active files it can take longer.
 - `omissions`: how many records were left out of the totals because they couldn't be read as usage.

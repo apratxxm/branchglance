@@ -189,7 +189,7 @@ def world(tmp_path, monkeypatch):
         return result
     monkeypatch.setattr(t3_projection, "_checked_files", checked)
     monkeypatch.setattr(t3_projection, "POLL_SECONDS", 0)
-    monkeypatch.setattr(t3_projection, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3_projection, "REREAD_SECONDS", 0)
     claude_provider.reset_memo()
 
     class World:

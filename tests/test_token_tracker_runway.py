@@ -360,8 +360,19 @@ def test_settings_mode_is_smaller_and_fits_its_content(native_notch):
     app, _monitors, rect, calls = native_notch
     for asked, height in ((430, 430), (100, 240), (2000, 676), (None, 470)):
         app.set_notch(True, asked, True, "settings", 7)
-        assert rect == [690, 0, 540, height]
+        assert rect == [660, 0, 600, height]
         assert calls[-1] == 'window.tokenTrackerNotchSettled?.("settings", true, 7)'
+
+
+@pytest.mark.parametrize("native_notch", [True], indirect=True)
+def test_opening_settings_from_the_widget_keeps_its_x_and_width(native_notch, monkeypatch):
+    app, _monitors, rect, _calls = native_notch
+    app.set_notch(False, None, True, "controls")
+    monkeypatch.setattr(widget, "_notch_animation_enabled", lambda: True)
+    app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)  # keep the worker dormant
+    app.set_notch(True, 500, False, "settings")
+    start, target = app._notch_transition[:2]
+    assert (start[0], start[2]) == (target[0], target[2]) == (600, 660)
 
 
 def test_frames_stay_centred_and_end_on_the_target():

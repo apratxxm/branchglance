@@ -49,7 +49,7 @@ def test_idle_pass_uses_one_cursor_query_and_does_not_open_sources(tmp_path, mon
         result = ledger.ingest(ALL)
         cursor_queries = [sql for sql in statements if sql.lstrip().upper().startswith("SELECT")
                           and "FROM SOURCES" in sql.upper()]
-        assert len(cursor_queries) == 3  # one bulk load and one missing-source scan per provider
+        assert len(cursor_queries) == 1  # the bulk load also finds the unverified sources
         assert sum("SELECT PROVIDER, PATH_KEY, GENERATION" in sql.upper() for sql in cursor_queries) == 1
         assert result["filesVisited"] == len(paths)
         assert result["bytesRead"] == 0

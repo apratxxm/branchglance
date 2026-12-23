@@ -7,19 +7,21 @@ How Branchglance looks and behaves. Read this before changing anything on screen
 A quiet, near-black surface with light text. It sits on top of someone's work all day, so it should be read in a glance and then ignored.
 
 - **Dark.** Panels run from `#0b0e15` to `#07090e`. Anything floating, like the chart readout, is darker than the page: `#05070b`.
-- **Colour means something.** Violet is Codex and orange is Claude, everywhere. Green is running, yellow is waiting, red is wrong. Everything else is white or grey, including kinds of work in a chart.
-- **Flat.** No cards, no boxes around sections, no new glows. Thin lines separate rows.
-- **The only glow** is on the selected control and the provider bars.
+- **Colour means something.** Violet is Codex and orange is Claude, everywhere. Green is running, yellow is waiting, red is wrong. A work result uses soft blue for done, white for "to fix" and red for blocked, so green keeps meaning running. Everything else is white or grey, including kinds of work.
+- **Cards for chats and Insights panels.** Each chat is a near-black card, with its subagents as darker sheets under it, so it is clear whose agents are whose. Insights is three cards, one per question. Settings has no cards: its rows are separated by thin lines.
+- **Glow is soft, moving and limited.** A light circles the edge of each working card, so work shows without reading. On Insights a light follows the pointer and runs along the flows, to show where you are and what is linked. The selected control and the provider bars also glow. Nothing else does.
+- **Glow rests.** Card lights pause 10 seconds after the pointer leaves the widget, so a widget nobody is using stays calm.
 
 ## Marks
 
 - **No round bullets or colour dots (checked).** To say which provider something is, colour its name or number. To key a chart, use a small bar that also shows the amount.
 - **No "·" between words (checked).** Use a comma, a new column, or leave the second thing out.
-- The joints in the chat tree are the one exception: each is a control and shows that chat's state.
 
 ## Text
 
 - **Three sizes on Insights, Settings and their pages (checked):** 30 px for the one headline number, 14 px for everything you read, 12 px for notes and axis labels.
+- **One exception, 11 px (checked):** panel summaries and the cost-part labels, which are secondary to the figures beside them. Never smaller.
+- The widget's chat list has its own sizes.
 - **One weight step:** 600 for values and headings, 400 to 500 for the rest.
 - **No eyebrows (checked).** No small capitals or letter-spaced labels above a heading.
 - **No subtext that repeats the label.** Add a second line only for a consequence someone would not guess. Settings text is short or absent.
@@ -27,8 +29,8 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 ## Layout
 
-- A page is as tall as what is on it. Settings is short; Insights fits without scrolling.
-- 20 px page margins, 40 px header, rows of about 42 px, 24 px between sections.
+- A page is as tall as what is on it. Settings is short; Insights folds long lists so it stays on one screen.
+- On Settings: 20 px page margins, 40 px header, rows of about 42 px, 24 px between sections.
 - Labels on the left, controls on the right, both on the same two edges all the way down.
 - A late or changing status never pushes the layout. It replaces something, or it isn't shown.
 - Nothing overlaps: axis labels, notes and bars each have their own space.
@@ -38,14 +40,15 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 - Fast and smooth: 120 to 180 ms for feedback, up to about 320 ms for a slide.
 - Opening and closing grow from the widget's own top centre. Text fades in and out and never moves around.
-- A chart readout has one fixed place, centred above the bars with clear space around it. Only its text changes.
-- Pages that sit side by side slide, with arrows and the Left and Right keys.
+- A chart readout follows the pointer, so it sits next to what it describes. It stays inside the page and closes on scroll.
+- The card lights are slow loops, the only motion that does not end by itself.
 - Every animation stops under "reduce motion".
 
 ## Behaviour
 
 - A submenu opens inside the page it came from, with a way back. It never opens another window.
-- Empty toolbar space drags the widget, and Lock stops it.
+- Empty toolbar space drags the widget. **Hold position** in Settings stops it.
+- One chat's agents are open at a time, after the pointer rests on it for 200 ms. Keyboard focus opens them at once.
 - Finished and stopped chats fold away. They don't hold rows.
 - A button's state is its colour and background, not an extra icon.
 

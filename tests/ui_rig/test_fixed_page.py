@@ -81,7 +81,7 @@ def test_closing_keeps_the_list_in_place_until_the_window_is_small(fixed):
     fixed.wait_for_function("document.body.dataset.notchMode === 'controls' && !document.body.classList.contains('notch-closing')")
 
 
-@pytest.mark.parametrize("tab,width,height", [("insights", 806, 676), ("settings", 540, 0)])
+@pytest.mark.parametrize("tab,width,height", [("insights", 806, 676), ("settings", 600, 0)])
 def test_dashboard_fills_its_box(fixed, tab, width, height):
     sent = fixed.evaluate("""tab => { window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); }; window.tokenTrackerOpenDashboard(tab); }""", tab)
     fixed.wait_for_function("() => { const s = window.TokenTrackerDashboard.state; return s.tab !== 'settings' || s.settingsLoaded && !s.settingsBusy; }")
