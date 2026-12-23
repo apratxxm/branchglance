@@ -101,7 +101,7 @@ def test_dashboard_fills_its_box(fixed, tab, width, height):
     shot(fixed, tab)
 
 
-@pytest.mark.parametrize("height", [629, 566, 478])
+@pytest.mark.parametrize("height", [616, 554, 478])
 def test_every_insights_panel_is_whole_or_reachable(fixed, height):
     fixed.evaluate("()=>{window.pywebview.api.set_notch=async()=>{};window.tokenTrackerOpenDashboard('insights')}")
     fixed.wait_for_selector("#dashboard-insights .iw:not(.loading) .i-p")
@@ -117,6 +117,6 @@ def test_every_insights_panel_is_whole_or_reachable(fixed, height):
       return {count:parts.length, over, hidden:bottom-panel.getBoundingClientRect().bottom, cut};
     }""")
     assert result["count"] == 3 and result["hidden"] <= 1 and not result["cut"], result
-    # 629 is the window the page asks for: 40 of header and the rest at 1.12. A shorter screen scrolls.
-    if height == 629:
+    # 616 is the window the page asks for: 40 of header and the rest at 1.12. A shorter screen scrolls.
+    if height == 616:
         assert result["over"] <= 1, result

@@ -135,6 +135,13 @@ body.runway-refined.runway-compact[data-notch-mode="dashboard"]:not(.phone) .das
 
 .dash-settings-columns{grid-template-columns:minmax(0,1fr);padding-left:12px;padding-right:12px;}
 }
+@container page (max-width:479px){
+/* Too narrow for one line: tabs and close first, the range and unit controls under them. */
+body.runway-refined.runway-compact[data-notch-mode="dashboard"]:not(.phone) .dashboard-header{grid-template-rows:40px 32px;height:72px;min-height:72px;row-gap:0;}
+.dashboard-tabs,.dashboard-close{grid-row:1;}
+.dashboard-controls{grid-column:1/-1;grid-row:2;justify-content:space-between;}
+.dashboard-controls #dashboard-replay span{display:none;}
+}
 @media(prefers-reduced-motion:reduce){.dashboard-content,.dashboard-tab{transition:none!important;}}
 
 /* Settings stay in one reachable column; Insights quota bands leave the dashboard height available. */
@@ -205,7 +212,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 
 /* Insights: three panels and one selection. Every item is one shape at rest and a lit part of it when picked. */
 #dashboard-insights>.dash-status-line:not(:only-child){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);}
-#dashboard-insights .iw{--cx:var(--d-codex);--cl:var(--d-claude);--ink:#fff;--sub:#d3daee;--line:rgb(206 212 232/.14);--red:#ff3b30;--grn:#b9c8f0;--yel:#d9962e;flex:0 0 auto;color:var(--sub);font:400 14px/20px var(--d-font);font-variant-numeric:tabular-nums;}
+#dashboard-insights .iw{--cx:var(--d-codex);--cl:var(--d-claude);--ink:#fff;--sub:#d3daee;--line:rgb(206 212 232/.14);--red:#ff3e33;--grn:#b9c8f0;--yel:#d9962e;flex:0 0 auto;color:var(--sub);font:400 14px/20px var(--d-font);font-variant-numeric:tabular-nums;}
 .iw *{box-sizing:border-box;}
 .iw b{font-weight:600;color:var(--ink);}
 #dashboard-view .iw button{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;}
@@ -255,7 +262,8 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-g{display:grid;grid-template-columns:minmax(0,1fr) 256px;gap:8px;}
 .iw .i-p{position:relative;isolation:isolate;min-width:0;border-radius:15px;padding:11px 14px 13px;background:linear-gradient(#090b12,#040509);}
 .iw .i-p.full{grid-column:1/-1;}
-.iw .i-h{position:relative;z-index:2;display:flex;justify-content:space-between;gap:12px;height:20px;margin-bottom:10px;white-space:nowrap;}
+/* Every panel's title row, title and summary alike; the title is told apart by weight. */
+.iw .i-h{position:relative;z-index:2;display:flex;justify-content:space-between;gap:12px;height:16px;margin-bottom:8px;font-size:12px;line-height:16px;white-space:nowrap;}
 .iw .i-h .t{color:#fff;font-weight:600;}
 .iw .i-h .i-a{min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .iw .i-b{position:relative;z-index:2;min-height:170px;}

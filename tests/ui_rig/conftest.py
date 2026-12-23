@@ -45,7 +45,8 @@ class RigHandler(Handler):
         super().do_GET()
 
 
-@pytest.fixture(scope="session")
+# One per test: the fictional chats are stamped when the server starts, and the list drops rows from a stale snapshot.
+@pytest.fixture
 def server():
     responses = fixtures()
     responses.update({

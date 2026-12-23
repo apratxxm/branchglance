@@ -964,7 +964,7 @@ const InsightsPage=(()=>{
     state.fadeTimer=setTimeout(()=>{state.fadeTimer=null;if(generation!==state.fadeVersion||!state.open)return;change();requestAnimationFrame(()=>{if(generation===state.fadeVersion&&state.open)content.classList.remove("is-switching");});},90);
   }
   // ---- what the Insights page shows: usage history when there is any, recent transcripts otherwise
-  const DASHBOARD_HEIGHT=566,COMPACT_DASHBOARD_HEIGHT=478;
+  const DASHBOARD_HEIGHT=554,COMPACT_DASHBOARD_HEIGHT=478;
   const hiddenChats=()=>{try{const value=JSON.parse(localStorage.getItem("tokenTrackerRunwayHiddenChats")||"[]");return Array.isArray(value)?value:[];}catch{return [];}};
   const plainModelName=raw=>modelName(raw).replace(/\s*·\s*long context$/i,"");
   const planPrices=()=>Object.fromEntries(PLAN_PROVIDERS.map(name=>[name,planPrice(name)]));

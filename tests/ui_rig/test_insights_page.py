@@ -63,6 +63,11 @@ def cost_of(data, keep=lambda row: True):
                for part in ("costOut", "costNew", "costRead")) / 1e6
 
 
+def shown(value):
+    """A dollar figure as the page writes it: whole dollars from $10."""
+    return f"${int(value + .5):,}" if value >= 10 else f"${value:.2f}"
+
+
 def click(page, selector):
     # A ribbon's box centre can sit on another ribbon; the event goes to the item itself.
     page.locator(f"{ui.INSIGHTS} {selector}").first.dispatch_event("click")
@@ -75,16 +80,14 @@ def test_three_panels_and_totals_match_the_payload(page):
     data = response.value.json()
     assert page.locator(f"{ui.INSIGHTS} .i-p").evaluate_all("els => els.map(e => e.dataset.id)") == ["days", "chats", "work"]
     pick_metric(page, "cost")
-    assert abs(dollars(page.locator(HERO_VALUE).inner_text()) - cost_of(data)) < .01
-    at = data["columns"].index("model")
+    expect(page.locator(HERO_VALUE)).to_have_text(shown(cost_of(data)))
     claude = cost_of(data, lambda row: data["models"][row["model"]][0] == "Claude")
     click(page, '.i-pv [data-s="p:Claude"]')
     expect(page.locator(f"{ui.INSIGHTS} .i-hl .nm")).to_have_text("Claude")
-    assert abs(dollars(page.locator(HERO_VALUE).inner_text()) - claude) < .01
-    assert at >= 0
+    expect(page.locator(HERO_VALUE)).to_have_text(shown(claude))
     review = data["kinds"].index("review")
     click(page, '.lb[data-s="k:Review"]')
-    assert abs(dollars(page.locator(HERO_VALUE).inner_text()) - cost_of(data, lambda row: row["kind"] == review)) < .01
+    expect(page.locator(HERO_VALUE)).to_have_text(shown(cost_of(data, lambda row: row["kind"] == review)))
 
 
 @pytest.mark.parametrize("selection", SELECTIONS)
@@ -323,6 +326,24 @@ def test_unpriced_usage_is_never_shown_as_zero(page):
     pick_metric(page, "cost")
     model = page.locator(f"{ui.INSIGHTS} .lb[data-s='m:Opus 5.6']")
     expect(model.locator(".v")).to_have_text("unpriced")
+    assert "$0.00" not in page.locator(f"{ui.INSIGHTS}").inner_text()
+    expect(page.locator(f"{ui.INSIGHTS} .i-hl")).to_contain_text("priced part")
+
+
+def test_an_all_unpriced_chat_left_off_the_cost_list_is_still_announced(page):
+    chat = []
+
+    def unprice(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        chat.append(data["rows"][0][at["chat"]])
+        for row in data["rows"]:
+            if row[at["chat"]] == chat[0]:
+                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
+                row[at["flags"]] = 1
+
+    patch_breakdown(page, unprice)
+    open_insights(page)
+    pick_metric(page, "cost")
     assert "$0.00" not in page.locator(f"{ui.INSIGHTS}").inner_text()
     expect(page.locator(f"{ui.INSIGHTS} .i-hl")).to_contain_text("priced part")
 
