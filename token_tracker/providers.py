@@ -114,6 +114,89 @@ def _codex_sqlite_identity(record: Any) -> dict[str, Any]:
     }
 
 
+class ChatNames(dict):
+    """A provider's private chat-name maps: roots {thread: root}, titles {root: title}, agents {thread: True}.
+
+    Built once per scan and never changed, so snapshot copies share it instead of copying thousands of entries.
+    """
+
+    def __deepcopy__(self, memo: dict) -> "ChatNames":
+        return self
+
+
+_CODEX_SUBAGENT_ROWS_LIMIT = 2000
+_CODEX_TITLE_PLACEHOLDERS = frozenset({"", "Untitled task", "Local session · title unavailable"})
+
+
+def _codex_subagent_rows(limit: int = _CODEX_SUBAGENT_ROWS_LIMIT) -> list[tuple[str, str | None]]:
+    """(id, parent id) of recent subagent threads in the desktop index, archived included.
+
+    The index keeps a thread's source after its rollout file is deleted, which is when the file
+    metadata can no longer say that the thread was a subagent.
+    """
+    database = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "state_5.sqlite"
+    if not database.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
+            records = connection.execute(
+                "SELECT id, source FROM threads WHERE source LIKE '%subagent%' OR source LIKE '%review%' "
+                "ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+    except (sqlite3.Error, OSError, ValueError):
+        return []
+    found = []
+    for identity, source in records:
+        try:
+            source = json.loads(source)
+        except (TypeError, ValueError):
+            pass
+        if not isinstance(identity, str) or _chat_source(source) not in {"subagent", "review"}:
+            continue
+        sub = source.get("subagent", source.get("subAgent")) if isinstance(source, dict) else None
+        spawn = sub.get("thread_spawn") if isinstance(sub, dict) else None
+        parent = spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
+        found.append((identity, parent if isinstance(parent, str) and parent else None))
+    return found
+
+
+def _codex_chat_title(row: dict[str, Any] | None, catalog_row: dict[str, Any] | None) -> str | None:
+    """The chat list's title for a thread, else the desktop index's one."""
+    title = " ".join(str((row or {}).get("title") or "").split())
+    if title in _CODEX_TITLE_PLACEHOLDERS and catalog_row is not None:
+        named = " ".join(str(catalog_row.get("name") or catalog_row.get("title") or "").split())
+        title = _tidy_codex_title(named, "Codex") if named else ""
+    if title in _CODEX_TITLE_PLACEHOLDERS:
+        return None
+    return title if len(title) <= 72 else title[:71].rstrip() + "…"
+
+
+def _codex_chat_names(parents: dict[str, set[str]], agent_ids: set[str], rows: dict[str, dict[str, Any]],
+                      catalog: dict[str, dict[str, Any]], archived: set[str]) -> ChatNames:
+    """Roll each subagent up to its root chat, and name the roots that aren't archived."""
+    parent_of = {identity: next(iter(found)) for identity, found in parents.items() if len(found) == 1}
+    agents = agent_ids | set(parents)
+    roots: dict[str, str] = {}
+    for identity in parent_of:
+        node, seen = identity, {identity}
+        while node in parent_of:
+            node = parent_of[node]
+            if node in seen:
+                break
+            seen.add(node)
+        else:
+            # A top thread that is itself a subagent of an unknown chat names nothing.
+            if node not in agents:
+                roots[identity] = node
+    titles: dict[str, str] = {}
+    for identity in set(rows) | set(catalog) | set(roots.values()):
+        if identity in agents or identity in archived:
+            continue
+        title = _codex_chat_title(rows.get(identity), catalog.get(identity))
+        if title:
+            titles[identity] = title
+    return ChatNames(roots=roots, titles=titles, agents=dict.fromkeys(agents, True))
+
+
 def _sqlite_variable_limit(connection: Any) -> int:
     """Use the active SQLite bind-variable limit for bounded ID batches."""
     getter = getattr(connection, "getlimit", None)
@@ -4901,6 +4984,7 @@ class CodexProvider:
         paths_by_id: dict[str, list[Path]] = defaultdict(list)
         inventory: dict[str, dict[str, Any]] = {}
         metadata_parents: dict[str, set[str]] = defaultdict(set)
+        metadata_agents: set[str] = set()
         for path in session_paths:
             live.add(str(path))
             try:
@@ -4938,6 +5022,8 @@ class CodexProvider:
                 metadata_parents[identity].add(parent)
             else:
                 parent = None
+            if _chat_source(source) in {"subagent", "review"}:
+                metadata_agents.add(identity)
             paths_by_id[identity].append(path)
             candidate = {
                 "id": identity, "parentThreadId": parent,
@@ -5239,7 +5325,40 @@ class CodexProvider:
                 recent = [self._recent_tokens(str(path)) for path in paths]
                 chat["recentTokens"] = sum(value for value in recent if value is not None) if any(value is not None for value in recent) else None
                 chat["segments"] = len(paths)
+        try:
+            self._chat_names = self._chat_name_maps(metadata_parents, metadata_agents, database_by_id,
+                                                    catalog_by_id, rows_by_id, archived_ids,
+                                                    [*api_by_id.values(), *local_by_id.values()])
+        except Exception:  # titles are advisory; the chat list doesn't depend on them
+            self._chat_names = None
         return output
+
+    @staticmethod
+    def _chat_name_maps(metadata_parents, metadata_agents, database_by_id, catalog_by_id, rows_by_id,
+                        archived_ids, chats) -> ChatNames:
+        """Private Insights maps from what _with_agents already loaded, plus deleted subagents' index rows."""
+        parents: dict[str, set[str]] = defaultdict(set)
+        agent_ids = set(metadata_agents)
+        for identity, found in metadata_parents.items():
+            parents[identity].update(found)
+        known = {**catalog_by_id, **database_by_id}
+        for identity, row in known.items():
+            if row.get("parentThreadId"):
+                parents[identity].add(row["parentThreadId"])
+            if _chat_source(row.get("source")) in {"subagent", "review"}:
+                agent_ids.add(identity)
+        for identity, parent in _codex_subagent_rows():
+            agent_ids.add(identity)
+            if parent:
+                parents[identity].add(parent)
+        for chat in chats:
+            identity = chat.get("id") or chat.get("threadId")
+            parent = chat.get("parentId") or chat.get("parentThreadId")
+            # A Claude parent is a cross-provider link, not a Codex chat.
+            if (isinstance(identity, str) and isinstance(parent, str) and parent.strip()
+                    and chat.get("parentProvider") in (None, "Codex")):
+                parents[identity].add(parent.strip())
+        return _codex_chat_names(parents, agent_ids, rows_by_id, known, archived_ids)
 
     def _local_threads(self, limit: int = 10, *, session_paths: tuple[Path, ...] | None = None) -> list[dict[str, Any]]:
         if session_paths is None:
@@ -5280,6 +5399,7 @@ class CodexProvider:
         session_paths = _codex_session_inventory()
         local = self._local_usage(session_paths=session_paths)
         chat_errors: list[str] = []
+        self._chat_names = None
         appserver_rows = True
         not_installed = False
         try:
@@ -5366,6 +5486,7 @@ class CodexProvider:
                 "not guaranteed one-per-turn; subagent totals use session parent metadata."
             ),
             "_insightsData": local.get("insightsData", {}),
+            **({"_chatNames": self._chat_names} if self._chat_names is not None else {}),
             "cacheWarmth": cache_warmth,
             "chats": chats,
             "activity": [

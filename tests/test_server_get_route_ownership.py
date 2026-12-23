@@ -17,7 +17,7 @@ ROUTES = {
     ),
     "_get_usage": (
         "/api/stats", "/api/insights", "/api/ledger/status", "/api/ledger",
-        "/api/ledger/export", "/api/live", "/api/today",
+        "/api/ledger/export", "/api/ledger/breakdown", "/api/live", "/api/today",
     ),
     "_get_codex_state": ("/api/limit-reset", "/api/quota"),
     "_get_reset_action": ("/api/reset-action",),
@@ -62,6 +62,7 @@ def test_get_helpers_own_exactly_their_dispatcher_routes(owner, routes, monkeypa
     monkeypatch.setattr(provider_policy, "public_policies", lambda *args: {})
     monkeypatch.setattr(ledger_service, "status_payload", lambda: {})
     monkeypatch.setattr(ledger_service, "http_response", lambda *args: (200, {}, b""))
+    monkeypatch.setattr(ledger_service, "breakdown_response", lambda *args: (200, {}, b""))
     monkeypatch.setattr(server, "_codex_allows", lambda _action: False)
 
     method = getattr(server.Handler, owner)
@@ -119,6 +120,7 @@ def _allow_success_paths(monkeypatch):
     monkeypatch.setattr(provider_policy, "public_policies", lambda *_args: {"generation": 1})
     monkeypatch.setattr(ledger_service, "status_payload", lambda: {})
     monkeypatch.setattr(ledger_service, "http_response", lambda *_args: (200, {}, b"{}"))
+    monkeypatch.setattr(ledger_service, "breakdown_response", lambda *_args: (200, {}, b"{}"))
     monkeypatch.setattr(server, "_codex_allows", lambda _action: True)
     monkeypatch.setattr(server, "_identity_payload", lambda: {"ok": True})
     monkeypatch.setattr(debug_report, "build_report", lambda _snapshot: {})

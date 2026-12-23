@@ -784,8 +784,19 @@ def usage_aggregates(now: float | None = None, root: Path | None = None,
     insight_hourly: dict[str, dict[str, dict[str, int]]] = {}
     active_hours: set[str] = set()
     session_activity: dict[str, dict[str, Any]] = {}
+    chat_roots: dict[str, str] = {}
+    chat_titles: dict[str, str] = {}
     for _created, _name, path in _usage_files(base, now - (days + 1) * 86400):
-        providers._incremental_jsonl_reduce_group(path, _claude_transcript_reducer_specs())
+        reduced = providers._incremental_jsonl_reduce_group(path, _claude_transcript_reducer_specs())
+        # A subagent transcript sits under <session>/subagents/; its chat is that session.
+        parts = path.parts
+        if "subagents" in parts[1:]:
+            chat_roots[path.stem] = parts[parts.index("subagents", 1) - 1]
+        elif not path.stem.startswith("agent-"):
+            chat_roots[path.stem] = path.stem
+            title = row_title(reduced.get("claude-code-transcript") or {})
+            if title:
+                chat_titles[path.stem] = title
         state = _run_claude_transcript_reducer(_USAGE_KIND, path)
         if not isinstance(state, dict):
             continue
@@ -855,6 +866,7 @@ def usage_aggregates(now: float | None = None, root: Path | None = None,
         "_insightsData": {"trackingWindowDays": days, "dailyModels": insight_daily,
                           "hourlyModels": insight_hourly, "activeHours": sorted(active_hours),
                           "sessions": list(session_activity.values())},
+        "_chatNames": providers.ChatNames(roots=chat_roots, titles=chat_titles, agents={}),
         "tracked31Days": tracked,
         "tracked31DaysLabel": providers._human_tokens(tracked),
         "trackingWindowDays": days,
