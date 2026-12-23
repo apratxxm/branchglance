@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 from . import product, claude_statusline
@@ -12,6 +13,7 @@ ENV = {"live_usage": "TOKEN_TRACKER_CLAUDE_LIVE_USAGE", "ledger": "TOKEN_TRACKER
        "claude_send": "TOKEN_TRACKER_CLAUDE_SEND"}
 _lock = threading.RLock()
 _cache = {}
+SETTLED_NS = 2_000_000_000
 _send_at_start = None
 
 
@@ -52,7 +54,11 @@ def _read(root):
         values = _switches(doc)
         if values is None:
             return {}
-        _cache[str(path)] = (signature, values)
+        # A second write can share a new file's time and size, so remember it only once it has settled.
+        if time.time_ns() - info.st_mtime_ns > SETTLED_NS:
+            _cache[str(path)] = (signature, values)
+        else:
+            _cache.pop(str(path), None)
         return dict(values)
     except (OSError, ValueError, TypeError, RecursionError):
         _cache.pop(str(path), None)

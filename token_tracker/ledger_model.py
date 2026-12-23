@@ -140,6 +140,30 @@ def price_usd(provider: str, model: str, tier: str, sums: Mapping[str, int]) -> 
     Mirrors providers._costs. Nullable fields are summed as 0 by the caller, so
     completeness is reported separately.
     """
+    terms = _price_terms(provider, model, tier, sums)
+    if terms is None:
+        return None
+    total = terms[0][1]
+    for _part, amount in terms[1:]:
+        total += amount
+    return total / 1_000_000
+
+
+def price_parts(provider: str, model: str, tier: str,
+                sums: Mapping[str, int]) -> tuple[float, float, float] | None:
+    """price_usd split into (writing answers, reading new text, re-reading), in USD."""
+    terms = _price_terms(provider, model, tier, sums)
+    if terms is None:
+        return None
+    out = {"out": 0.0, "new": 0.0, "read": 0.0}
+    for part, amount in terms:
+        out[part] += amount
+    return out["out"] / 1_000_000, out["new"] / 1_000_000, out["read"] / 1_000_000
+
+
+def _price_terms(provider: str, model: str, tier: str,
+                 sums: Mapping[str, int]) -> list[tuple[str, float]] | None:
+    """(part, tokens times USD per million) terms, in the order price_usd adds them."""
     if provider == CLAUDE:
         rates = providers.rates_for("Claude", model)
         if not rates:
@@ -150,8 +174,9 @@ def price_usd(provider: str, model: str, tier: str, sums: Mapping[str, int]) -> 
         cached = sums["cached_read"]
         write_5m, write_1h, write_unknown = sums["cache_write_5m"], sums["cache_write_1h"], sums["cache_write_unknown"]
         uncached = sums["input_total"] - cached - write_5m - write_1h - write_unknown
-        return (uncached * rates[0] + cached * rates[1] + (write_5m + write_unknown) * rates[2]
-                + write_1h * rates[3] + sums["output_total"] * rates[4]) / 1_000_000
+        return [("new", uncached * rates[0]), ("read", cached * rates[1]),
+                ("new", (write_5m + write_unknown) * rates[2]), ("new", write_1h * rates[3]),
+                ("out", sums["output_total"] * rates[4])]
     rates = providers.rates_for("Codex", model)
     if not rates:
         return None
@@ -161,7 +186,7 @@ def price_usd(provider: str, model: str, tier: str, sums: Mapping[str, int]) -> 
             rates = (rates[0] * rule[1], rates[1] * rule[1], rates[2] * rule[2])
     cached = sums["cached_read"]
     uncached = sums["input_total"] - cached
-    return (uncached * rates[0] + cached * rates[1] + sums["output_total"] * rates[2]) / 1_000_000
+    return [("new", uncached * rates[0]), ("read", cached * rates[1]), ("out", sums["output_total"] * rates[2])]
 
 
 def pricing_version() -> str:

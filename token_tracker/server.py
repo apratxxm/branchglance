@@ -489,6 +489,10 @@ def _live_encodings(header: str) -> tuple[bool, bool]:
     return choices.get("gzip", wildcard) > 0, choices.get("identity", 0.0 if choices.get("*") == 0 else 1.0) > 0
 
 
+# Server-side only provider keys; no API response carries them.
+_PRIVATE_PROVIDER_KEYS = frozenset({"_insightsData", "_chatNames"})
+
+
 class SnapshotCache:
     RETRY_COOLDOWN_SECONDS = 5.0
     REQUEST_TIMEOUT_SECONDS = 10.0
@@ -804,6 +808,10 @@ class SnapshotCache:
             key = self._ensure_persistence_key()
             snapshot = copy.deepcopy(snapshot)
             self._strip_host_overlay(snapshot)
+            # Chat-name maps are rebuilt by the next scan and are never written to disk.
+            for provider in snapshot.get("providers") or []:
+                if isinstance(provider, dict):
+                    provider.pop("_chatNames", None)
             envelope = {
                 "schemaVersion": self.PERSISTED_SCHEMA_VERSION,
                 "compatibility": self.compatibility,
@@ -1034,6 +1042,14 @@ class SnapshotCache:
         except Exception as exc:
             self._record_failure_locked(exc, worker_start=True)
             self.condition.notify_all()
+
+    def peek_chat_names(self) -> dict:
+        """The current snapshot's chat-name maps by provider. Never restores, builds or waits for a build."""
+        with self.condition:
+            value = self._value
+            providers = value.get("providers") if isinstance(value, dict) else None
+            return {provider.get("name"): provider["_chatNames"] for provider in providers or []
+                    if isinstance(provider, dict) and "_chatNames" in provider}
 
     def get(self, force: bool = False, background: bool = False):
         deadline = time.monotonic() + self.REQUEST_TIMEOUT_SECONDS
@@ -1519,7 +1535,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _get_usage(self, parsed):
         if parsed.path not in {
             '/api/stats', '/api/insights', '/api/ledger/status', '/api/ledger',
-            '/api/ledger/export', '/api/live', '/api/today',
+            '/api/ledger/export', '/api/ledger/breakdown', '/api/live', '/api/today',
         }:
             return False
         if parsed.path == "/api/stats":
@@ -1549,7 +1565,8 @@ class Handler(SimpleHTTPRequestHandler):
             # Insights aggregates stay server-side; strip them with a shallow copy
             # (a deep copy of the whole snapshot would cost every request).
             snapshot = {**snapshot, "providers": [
-                {k: v for k, v in provider.items() if k != "_insightsData"} if isinstance(provider, dict) else provider
+                {k: v for k, v in provider.items() if k not in _PRIVATE_PROVIDER_KEYS}
+                if isinstance(provider, dict) else provider
                 for provider in snapshot.get("providers") or []]}
             from . import claude_identity
             _, identity = claude_identity.AUTHORITY.capture_nonblocking()
@@ -1587,6 +1604,20 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path in {"/api/ledger", "/api/ledger/export"}:
             from . import ledger_service
             status, headers, body = ledger_service.http_response(parsed.path, parse_qs(parsed.query))
+            self.send_response(status)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return True
+        if parsed.path == "/api/ledger/breakdown":
+            # Chat titles: same-origin only, unlike the other usage reads.
+            if not self._open_request_allowed():
+                self._send_json({"ok": False, "error": "same-origin required"}, 403)
+                return True
+            from . import ledger_service
+            status, headers, body = ledger_service.breakdown_response(parse_qs(parsed.query), CACHE.peek_chat_names())
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)

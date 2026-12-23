@@ -28,6 +28,8 @@ A debug report is not on this list. Branchglance builds one only when you ask fo
 
 Settings, the last snapshot and (if you enable it) the usage ledger live under `%LOCALAPPDATA%\Branchglance` on Windows. On macOS, the app and settings are in `~/Library/Application Support/Branchglance` and saved state in `~/Library/Application Support/TokenTracker`. The uninstaller keeps them; on Windows delete the folder, and on macOS run `./macos/build.sh uninstall --purge`, to remove them. A provider's saved ledger history can be deleted in the reset-action settings. The ledger keeps token counts, model names, kinds of work and job outcome words (such as `done` or `changes_needed`) with findings counts. It never keeps prompt, answer or title text.
 
+The Insights page reads chat titles for up to the last 31 days, including older Codex titles that may quote the start of your first message. They are served only to this computer and are not written to disk by this feature.
+
 Claude tracking changes Claude Code's `settings.json` by adding hooks. Connecting the status line is a separate explicit action and is refused if a status line already exists. Branchglance backs up existing settings before editing and removes only its own hooks and status line. It refuses observed concurrent edits; a write between its final comparison and replacement remains a possible race.
 
 ## macOS media features
