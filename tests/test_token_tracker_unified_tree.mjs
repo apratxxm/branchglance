@@ -525,7 +525,7 @@ for(const previouslySeen of [false,true]){
   assert.ok(template,"the inspect row declares shared tracks");
   assert.doesNotMatch(css,/\.ag\.runway-agent \.runway-refined-row:has\(/,'a child row never switches to its own layout; it keeps the parent single-band tracks');
   // A child sits in an inset sheet, so only its third track is 8px narrower: that keeps status and tokens on the parent's axes.
-  assert.deepEqual([...css.matchAll(/\.ag\.runway-agent \.runway-refined-row\{[^}]*?(grid-template-(?:columns|rows):[^;}]+)/g)].map(m=>m[1]),['grid-template-columns:minmax(0,1fr) 112px 84px 72px'],'children inherit the parent rows, and differ in one inset-compensating track');
+  assert.deepEqual([...css.matchAll(/\.ag\.runway-agent \.runway-refined-row\{[^}]*?(grid-template-(?:columns|rows):[^;}]+)/g)].map(m=>m[1]),['grid-template-columns:minmax(0,1fr) 112px 124px 72px'],'children inherit the parent rows, and differ in one inset-compensating track');
   assert.doesNotMatch(css,/\.ag\.runway-agent[^{]*\.runway-refined-(?:timing|status|activity|path|tokens)\{[^}]*grid-(?:column|row):/,'child status, activity, path and token cells sit in the same column and row as the parent cells');
   // The only child-specific placement: a child has no timing cell (its timer is in the status column), so its name spans the title and timing tracks.
   const childTitleRules=[...css.matchAll(/\.ag\.runway-agent[^{]*\.runway-refined-title\{([^}]*grid-(?:column|row):[^}]*)\}/g)].map(m=>m[1]);
@@ -544,7 +544,7 @@ for(const previouslySeen of [false,true]){
   assert.match(css,/\.ag\[data-provider="Claude"\]>.runway-agent-glance>.runway-refined-row\{[^}]*radial-gradient\(ellipse 90px 18px at 80px 50%,[^}]*var\(--claude-accent\) 9%[^}]*transparent 100%/,"Claude children use a softer transparent tint");
   assert.match(css,/\.ag\[data-provider="Codex"\]>.runway-agent-glance>.runway-refined-row\{[^}]*radial-gradient\(ellipse 90px 18px at 80px 50%,[^}]*var\(--source-glow-primary\) 11%[^}]*transparent 100%/,"OpenAI rows use a subtle transparent tint");
   assert.doesNotMatch(css,/\.runway-refined-row\{[^}]*background-color:/,"tree rows have no rectangular background fill");
-  assert.match(css,/#chat-list \.chat>\.row\{position:sticky;top:-10px;[^}]*background:linear-gradient\(/,"stuck parent cards are opaque, so agent sheets pass under them");
+  assert.match(css,/#chat-list \.chat>\.row\{position:sticky;top:0;[^}]*background:linear-gradient\(/,"stuck parent cards are opaque, so agent sheets pass under them");
   assert.doesNotMatch(css,/\.chat\[data-provider=[^\n]+background-image:linear-gradient/,"provider rows have no full-width linear fills");
   assert.doesNotMatch(css,/radial-gradient\(ellipse (?:1[4-9][0-9]|[2-9][0-9]{2,})px/ ,"identity glow remains at most 140px wide");
   assert.match(css,/\.chat\[data-provider="Claude"\]>\.row::after\{background:radial-gradient\(ellipse at 48% 110%,color-mix\(in srgb,var\(--claude-accent\) 22%/,"Claude parents keep a warm, edgeless identifier glow");

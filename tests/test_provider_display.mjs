@@ -60,7 +60,7 @@ const columns = (T, snapshot) => names(T.shownLimits(snapshot, T.limitProvidersF
   assert.deepEqual(Array.from(T.sourceNames(T.state.snapshot)), ["Codex", "Claude"]);
   assert.deepEqual(columns(T, T.state.snapshot), ["Codex", "Claude"]);
   assert.equal(classes.has("one-limit"), false);
-  T.notch.mode = "controls"; assert.equal(T.notchHeight(), 110);
+  T.notch.mode = "controls"; assert.equal(T.notchHeight(), 126);
   T.notch.mode = "idle"; assert.equal(T.notchHeight(), 100);
 }
 
@@ -71,9 +71,9 @@ const columns = (T, snapshot) => names(T.shownLimits(snapshot, T.limitProvidersF
   assert.deepEqual(columns(T, T.state.snapshot), ["Claude"]);
   assert.deepEqual(Array.from(T.sourceNames(T.state.snapshot)), ["Codex", "Claude"]);
   assert.equal(classes.has("one-limit"), true);
-  T.notch.mode = "controls"; assert.equal(T.notchHeight(), 76);
-  T.notch.mode = "idle"; assert.equal(T.notchHeight(), 66);
-  T.notch.mode = "dashboard"; assert.equal(T.notchHeight("controls"), 76, "closing Settings uses the size of the mode it returns to");
+  T.notch.mode = "controls"; assert.equal(T.notchHeight(), 84);
+  T.notch.mode = "idle"; assert.equal(T.notchHeight(), 58);
+  T.notch.mode = "dashboard"; assert.equal(T.notchHeight("controls"), 84, "closing Settings uses the size of the mode it returns to");
   // Show keeps the empty column.
   T.setProviderDisplay("Codex", "show");
   assert.deepEqual(columns(T, T.state.snapshot), ["Codex", "Claude"]);

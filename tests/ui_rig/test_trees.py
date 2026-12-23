@@ -13,7 +13,7 @@ pytestmark = pytest.mark.ui_rig
 # A has the tallest tree (with a nested agent), B and D one agent each, C, E and F none.
 A, B, C, D, E, F = ("Claude:a", "Claude:b", "Claude:c", "Claude:d", "Claude:e", "Claude:f")
 AGENTS = {"a1": "a", "a2": "a", "a3": "a", "a4": "a1", "a5": "a", "b1": "b", "d1": "d"}
-SIZE = {"width": 560, "height": 1100}
+SIZE = {"width": 600, "height": 1100}
 
 SETUP = """agents => {
   const t = window.__tokenTrackerTest, now = () => new Date().toISOString();
@@ -261,7 +261,7 @@ HOST = """keepOpen => {
   api.get_keep_open = async () => ({keepOpen, keepOpenRevision: 1});
   api.set_notch = async (expanded, height, reduced, mode) => {
     window.__sent.push([mode, height]);
-    setTimeout(() => window.tokenTrackerPageBox(mode === 'inspect' ? 560 : 328, height, reduced ? 0 : 200), 0);
+    setTimeout(() => window.tokenTrackerPageBox(mode === 'inspect' ? 600 : 328, height, reduced ? 0 : 200), 0);
   };
   document.querySelector('.widget').addEventListener('pointerleave', () => window.__leaves++);
 }"""

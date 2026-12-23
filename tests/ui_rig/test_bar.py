@@ -28,12 +28,12 @@ def seen(page):
 
 def test_clickables_hold_their_place_when_the_widget_opens(page):
     places = {}
-    for width in (328, 560):
+    for width in (328, 600):
         bar(page)
         page.set_viewport_size({"width": width, "height": 478})
         places[width] = page.evaluate(PLACES)
     assert {"dashboard-open", "dashboard-settings-open", "widget-keep-open", "window-recenter", "window-minimize", "window-close"} <= set(places[328])
-    assert places[328] == places[560]
+    assert places[328] == places[600]
 
 
 def test_drag_from_an_icon_moves_without_pressing_it(page):
