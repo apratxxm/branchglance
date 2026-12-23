@@ -41,7 +41,7 @@ assert.match(page,/src="dashboard.js"><\/script>\s*<script src="app.js"/);
 assert.match(dashboardCss,/data-notch-mode="dashboard"/);assert.match(dashboardCss,/prefers-reduced-motion/);
 assert.match(dashboardScript,/31-day totals/,"fallback totals disclose their actual 31-day coverage");assert.match(dashboardScript,/aria-label="Providers"/);
 assert.match(page,/id="widget-lock"[^>]*data-action="widget-lock"[^>]*aria-pressed="false"[^>]*aria-label="Lock widget"[^>]*title="Lock widget"/);
-assert.match(page,/id="widget-lock"[^>]*><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><rect x="2\.5" y="5" width="7" height="5\.5" rx="1"\/><path d="M4 5V3\.8a2 2 0 0 1 3\.6-1\.2"\/><\/svg>/,"the initial lock button shows the unlocked icon");
+assert.match(page,/id="widget-lock"[^>]*><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3\.5" y="7\.2" width="9" height="6\.3" rx="1\.6"\/><path d="M5\.5 7\.2V5a2\.5 2\.5 0 0 1 4\.8-1"\/><\/svg>/,"the initial lock button shows the unlocked icon on the shared 16px grid");
 assert.doesNotMatch(page,/<header class="titlebar pywebview-drag-region"/);
 assert.match(page,/<span id="notch-counts"/);
 assert.doesNotMatch(page,/id="notch-toggle"|aria-controls="chat-list"/);
@@ -110,13 +110,13 @@ assert.match(cssRule('.runway-agent-glance'),/border-radius:7px/);
 assert.match(cssRule('body:not(.phone) .runway-agent-name>.runway-name-status'),/flex:0 0 8px/);
 assert.match(cssRule('.runway-message-dots i'),/border-radius:50%/);
 assert.match(cssRule('body:not(.phone) .chat'),/position:relative/);
-assert.match(cssRule('body:not(.phone) .runway-tree-connectors'),/pointer-events:none/);
-assert.match(cssRule('body:not(.phone) .runway-tree-connectors path'),/stroke:/);
+assert.doesNotMatch(css,/runway-tree-connectors|runway-tree-dot/,'cards replace the measured tree connectors');
 assert.match(css,/body:not\(\.phone\) \.ag\.runway-agent::before,[\s\S]*?body:not\(\.phone\) \.ag\.runway-agent::after\{content:none\}/);
 const cssVars=Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].map(([,name,value])=>[name,value]));
 const luminance=hex=>{const rgb=hex.match(/[\da-f]{2}/gi).map(channel=>parseInt(channel,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];};
 const contrast=(a,b)=>{const values=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (values[0]+.05)/(values[1]+.05);};
-for(const color of [cssVars.ink,cssVars.muted,cssVars.green,cssVars.orange,cssVars.red])for(const surface of [cssVars.paper,cssVars.card,"#282116"])assert.ok(contrast(color,surface)>=4.5,`${color} must meet 4.5:1 on ${surface}`);
+// #241914: the brightest card surface measured under red text at rest (the card's own light).
+for(const color of [cssVars.ink,cssVars.muted,cssVars.green,cssVars.orange,cssVars.red])for(const surface of [cssVars.paper,cssVars.card,"#241914"])assert.ok(contrast(color,surface)>=4.5,`${color} must meet 4.5:1 on ${surface}`);
 
 const nodes=new Map(),saved=new Map(),scheduledTimers=new Map(),openRequests=[],bridgeOpens=[],dragRegionNodes=[],fixedNow=new Date("2026-10-06T12:00:00Z").getTime();let timerSequence=0,testNow=fixedNow;
 const fakeSetTimeout=(callback,delay)=>{const id=++timerSequence;scheduledTimers.set(id,{callback,delay});return id;};
@@ -165,37 +165,8 @@ const done={...child,id:"done",status:"idle"};
 const provider={name:"Codex",connected:true,chats:[root,child,grandchild,done],cacheWarmth:{warmSeconds:1800,coldSeconds:5400,learned:true,samples:100},
   fiveHour:{percent:92,resetAt:fixedNow/1000+1500},weekly:{percent:78,resetAt:fixedNow/1000+80000},limitsUpdatedAt:ago(1)};
 const snapshot={generatedAt:ago(0),enabledProviders:["Codex"],providers:[provider]};
-{
-  const rect=(left,top,width=100,height=20)=>({left,top,width,height});
-  const geometry=T.runwayTreePathGeometry(rect(0,0,200,120),[
-    {key:"Codex:root",provider:"Codex",id:"root",parentKey:null,rowRect:rect(24,0),messageRect:rect(24,0),nameRect:rect(30,5,60,20)},
-    {key:"Codex:child",provider:"Codex",id:"child",parentId:"root",parentKey:"Codex:root",rowRect:rect(42,30),messageRect:rect(42,36,120,50),nameRect:rect(47,42,60,40),glanceRect:rect(42,36,120,50)},
-    {key:"Codex:grandchild",provider:"Codex",id:"grandchild",parentId:"child",parentKey:"Codex:child",rowRect:rect(60,70),messageRect:rect(60,75,120,50),nameRect:rect(65,82,60,40),glanceRect:rect(60,75,120,50)}
-  ]);
-  assert.deepEqual(Array.from(geometry.paths,({from,to})=>[from,to]),[["Codex:root","Codex:child"],["Codex:child","Codex:grandchild"]],"paths connect only visible canonical parent and child keys");
-  assert.equal(geometry.paths[0].d,"M26 14.5V43.5Q26 51.5 34 51.5H44","the refined root branch curves into the child row after the message lane");
-  assert.equal(geometry.paths.at(-1).d,"M44 51.5V83.5Q44 91.5 52 91.5H62","wrapped child names anchor the refined branch at their first-line center");
-  assert.equal(geometry.paths.at(-1).endY,91.5);assert.equal(geometry.height,94,"the overlay leaves room past endpoint centers for the radius-1.7 dots");
-  assert.equal(geometry.dots.length,3,"adjacent parent and child endpoints are deduplicated into one measured point");
-  const treeX=Number(geometry.paths[0].d.match(/^M([\d.]+)/)[1]);
-  assert.ok(2+18<treeX&&2+18<geometry.width,"the 18px message lane stays within the widget and left of the branch line");
-  const orphan=T.runwayTreePathGeometry(rect(0,0,200,120),[
-    {key:"root",provider:"Codex",id:"root",rowRect:rect(24,0),messageRect:rect(24,0),nameRect:rect(30,5,60,20)},
-    {key:"grandchild",provider:"Codex",id:"grandchild",parentId:"missing",rowRect:rect(60,70),messageRect:rect(60,75,120,50),nameRect:rect(65,82,60,40),glanceRect:rect(60,75,120,50)}
-  ]);
-  assert.equal(orphan.paths.length,0,"a filtered or completed intermediate parent does not acquire an inferred link");
-  assert.equal(orphan.dots.length,0,"an orphan has no invented decorative endpoint dots");
-  const single=T.runwayTreePathGeometry(rect(0,0,200,120),[
-    {key:"root",provider:"Codex",id:"root",rowRect:rect(24,0),messageRect:rect(24,0),nameRect:rect(30,5,60,20)},
-    {key:"child",provider:"Codex",id:"child",parentId:"root",rowRect:rect(42,30),messageRect:rect(42,36,120,50),nameRect:rect(47,42,60,20),glanceRect:rect(42,36,120,50)}
-  ]);
-  assert.equal(single.paths.length,1);assert.equal(single.dots.length,2,"a single leaf path ends at its own paired endpoint without an SVG tail");
-  const siblings=T.runwayTreePathGeometry(rect(0,0,200,120),[
-    {key:"root",provider:"Codex",id:"root",rowRect:rect(24,0),messageRect:rect(24,0),nameRect:rect(30,5,60,20)},
-    ...["one","two"].map((id,index)=>({key:id,provider:"Codex",id,parentId:"root",rowRect:rect(42,30+index*35),messageRect:rect(42,36+index*35,120,20),nameRect:rect(47,42+index*35,60,20),glanceRect:rect(42,36+index*35,120,20)}))
-  ]);
-  assert.equal(siblings.paths.length,2);assert.equal(siblings.dots.length,3,"sibling paths share one parent dot");
-}
+// Agent cards need no measured tree: the connector geometry is gone.
+assert.equal(T.runwayTreePathGeometry,undefined);
 // Exercise the unkeyed model-name span nested inside a keyed model slot.
 class PatchNode {
   constructor(name,attrs={}){this.nodeType=name==="#text"?3:1;this.nodeName=name==="#text"?name:name.toUpperCase();this.nodeValue=name==="#text"?attrs.value:null;this._attrs=name==="#text"?{}:{...attrs};this.childNodes=[];this.parentNode=null;this.reflows=0;this.classList={contains:value=>(this._attrs.class||"").split(/\s+/).includes(value),remove:value=>{const before=this._attrs.class||"";this._attrs.class=before.split(/\s+/).filter(item=>item&&item!==value).join(" ");if(value==='model-changed'&&before.includes(value))this.modelClassRemovals=(this.modelClassRemovals||0)+1;},add:value=>{const parts=(this._attrs.class||"").split(/\s+/).filter(Boolean);if(!parts.includes(value))parts.push(value);this._attrs.class=parts.join(" ");}};}
@@ -206,7 +177,7 @@ class PatchNode {
 class PatchFragment extends PatchNode{constructor(){super('#fragment');this.nodeType=11;this.nodeName='#document-fragment';}}
 const makePatchFragment=eventAt=>{const fragment=new PatchFragment(),modelWrap=new PatchNode('span',{'data-runway-slot':'model'}),model=new PatchNode('span',{class:'runway-model-name model-changed','data-model-change-at':eventAt});model.appendChild(new PatchNode('#text',{value:'6 Luna'}));modelWrap.appendChild(model);fragment.appendChild(modelWrap);const message=new PatchNode('span',{'data-runway-slot':'message'}),indicator=new PatchNode('span',{class:'runway-message-indicator'}),dots=new PatchNode('span',{class:'runway-message-dots'});for(let i=0;i<3;i++)dots.appendChild(new PatchNode('i'));indicator.appendChild(dots);message.appendChild(indicator);fragment.appendChild(message);return fragment;};
 const originalCreateElement=context.document.createElement;context.document.createElement=name=>{if(name!=='template')return null;let content;return {get content(){return content;},set innerHTML(value){content=makePatchFragment(value.match(/data-model-change-at="([^"]+)"/)?.[1]||'0');}};};
-const patchRow=new PatchNode('div'),patchHTML=eventAt=>'<span data-runway-slot="model"><span class="runway-model-name model-changed" data-model-change-at="'+eventAt+'">6 Luna</span></span><span data-runway-slot="message"><span class="runway-message-indicator"><span class="runway-message-dots"><i></i><i></i><i></i></span></span></span>';
+const patchRow=new PatchNode('div'),patchHTML=eventAt=>'<span data-runway-slot="model"><span data-runway-slot="model-name" class="runway-model-name model-changed" data-model-change-at="'+eventAt+'">6 Luna</span></span><span data-runway-slot="message"><span class="runway-message-indicator"><span class="runway-message-dots"><i></i><i></i><i></i></span></span></span>';
 T.runwayPatchContent(patchRow,patchHTML('100'));const patchModel=patchRow.children[0].firstElementChild,patchMessage=patchRow.children[1],patchIndicator=patchMessage.firstElementChild;
 T.runwayPatchContent(patchRow,patchHTML('200'));
 assert.equal(patchModel.modelClassRemovals,1,'a child model span restarts when its recorded event changes');assert.equal(patchModel.reflows,1,'model highlight removal is flushed once before reapplying');
@@ -240,7 +211,7 @@ const compactContext=parentRowMarkup.slice(parentRowMarkup.indexOf('class="runwa
 assert.equal(visibleText(compactContext.replace(/^class="runway-refined-context">/,"").split("Cache")[0]),"160K / 258K");
 assert.doesNotMatch(visibleText(compactContext),/\btokens?\b/i);
 assert.match(html,/data-runway-slot="elapsed" class="runway-refined-elapsed"/);
-assert.match(html,/runway-refined-cache">Cache 80%/);
+assert.match(html,/runway-refined-cache t-attn" title="Cache 80%">62% full</,"a coloured token count has its reason under it; the cache share stays in the title");
 assert.match(html,/runway-refined-status t-live/);
 assert.match(html,/runway-refined-context"><span class="ctx-tokens"/);
 assert.match(parentRowMarkup,/runway-path-leaf">D: sample app/);
@@ -392,7 +363,7 @@ assert.doesNotMatch(html,/until cold|likely warm|likely cold|~1h|cold time unkno
 assert.match(html,/D:\\work\\sample app/);
 assert.doesNotMatch(html,/Fix login test|Refactor parser|ctx-ring|ctx-pct|toggle-chat|toggle-agent-details|toggle-agents|Open chat|Copy resume|Headroom|Recorded context/);
 assert.equal((html.match(/6\.1 Sol/g)||[]).length,6,"each model name appears as visible text and its matching title");
-assert.match(html,/data-runway-slot="model" class="runway-telemetry-model" title="GPT-6\.1 Sol"><span class="runway-model-name is-codex-model">GPT-6\.1 Sol/);
+assert.match(html,/data-runway-slot="model" class="runway-telemetry-model" title="GPT-6\.1 Sol"><span data-runway-slot="model-name" class="runway-model-name is-codex-model">GPT-6\.1 Sol/);
 assert.deepEqual(Array.from(T.trayEntries(T.state.forest.roots[0],T.parseQuery("")),entry=>entry.key),["Codex:child","Codex:grandchild"]);
 assert.match(html,/--agent-depth:1/);
 assert.doesNotMatch(html,/data-key="Codex:done"/);
@@ -473,7 +444,7 @@ assert.equal(T.isAsking({...root,status:"needs-input",pendingQuestion:"Recent?",
 // Python rows carry Claude permission waits as "needs input" with no question text; they must reveal as Needs you.
 assert.equal(T.isAsking({...root,status:"needs input",pendingQuestion:null}),true);
 assert.equal(T.isAsking({...root,status:"running",pendingQuestion:null}),false);
-assert.match(T.rowHTML({...T.state.forest.roots[0],lastRequest:{input:100,cached:0}}),/runway-refined-cache">Cache 0%/);
+assert.match(T.rowHTML({...T.state.forest.roots[0],lastRequest:{input:100,cached:0}}),/runway-refined-cache t-attn" title="Cache 0%">62% full</,"a zero cache share is kept in the title under the window reason");
 assert.doesNotMatch(T.rowHTML({...T.state.forest.roots[0],lastRequest:null}),/Cache|cached|runway-cache/);
 assert.match(T.rowHTML({...T.state.forest.roots[0],contextPercent:92,contextTokens:92,contextWindow:100}),/runway-context-used t-err/);
 assert.match(T.rowHTML({...T.state.forest.roots[0],contextPercent:80,contextTokens:80,contextWindow:100}),/runway-context-used t-err/);
@@ -533,11 +504,11 @@ assert.equal(T.runwayTitle({...root,title:'Plain first line\n## Outcome\nlong bo
 assert.ok(T.runwayTitle({...root,title:'x'.repeat(300)}).length<=72);
 assert.equal(T.runwayModelLabel({...root,model:'Codex'}),'');
 assert.doesNotMatch(T.rowHTML({...root,model:'Codex'}),/Model not recorded|data-runway-slot="model"/);
-assert.match(T.rowHTML({...root,model:'gpt-6-luna'}),/title="GPT-6 Luna"><span class="runway-model-name is-codex-model">GPT-6 Luna/);
+assert.match(T.rowHTML({...root,model:'gpt-6-luna'}),/title="GPT-6 Luna"><span data-runway-slot="model-name" class="runway-model-name is-codex-model">GPT-6 Luna/);
 const modelChangeBase={...root,id:'model-change',key:'Codex:model-change',model:'gpt-6-luna',modelChangeAt:ago(1)};
 assert.doesNotMatch(T.rowHTML(modelChangeBase),/model-changed/,"first discovery never flashes a model change");
 const changedModelRow=T.rowHTML({...modelChangeBase,model:'gpt-6-astra',modelChangeAt:new Date(fixedNow).toISOString()});
-assert.match(changedModelRow,/title="GPT-6 Astra"><span class="runway-model-name is-codex-model model-changed" data-model-change-at="\d+">GPT-6 Astra/);
+assert.match(changedModelRow,/title="GPT-6 Astra"><span data-runway-slot="model-name" class="runway-model-name is-codex-model model-changed" data-model-change-at="\d+">GPT-6 Astra/);
 assert.equal(Number(changedModelRow.match(/data-model-change-at="(\d+)"/)?.[1]),fixedNow,'the highlight version comes from the provider event timestamp');
 testNow=fixedNow+1500;
 assert.match(T.rowHTML({...modelChangeBase,model:'gpt-6-astra',modelChangeAt:new Date(fixedNow).toISOString()}),/model-changed/,"the highlight remains for its event-based window");
@@ -964,13 +935,13 @@ T.renderResets([provider]);
   assert.equal(T.bankedResetView(null).text,"");
   assert.equal(T.bankedResetView({available:0,items:[]}).text,"");
   const one=T.bankedResetView({available:1,items:[{title:"Full reset (Weekly + 5 hr)",expiresAt:expires}]});
-  assert.equal(one.text,"↻ 1");assert.match(one.tip,/^1 banked reset: Full reset \(Weekly \+ 5 hr\) · expires /);
+  assert.equal(one.text,"1");assert.match(one.tip,/^1 banked reset: Full reset \(Weekly \+ 5 hr\) · expires /);
   assert.match(T.bankedResetView({available:2,items:[]}).tip,/^2 banked resets$/);
   const expiredOne=T.bankedResetView({available:2,items:[{title:"Old",expiresAt:fixedNow/1000-60},{title:"New",expiresAt:expires}]});
-  assert.equal(expiredOne.text,"↻ 1","an expired reset in a cached snapshot is not counted");assert.doesNotMatch(expiredOne.tip,/Old/);
+  assert.equal(expiredOne.text,"1","an expired reset in a cached snapshot is not counted");assert.doesNotMatch(expiredOne.tip,/Old/);
   assert.equal(T.bankedResetView({available:1,items:[{title:"Old",expiresAt:fixedNow/1000-60}]}).text,"","a lone expired reset hides the badge");
   T.renderResets([{...provider,bankedResets:{available:1,items:[{title:"Full reset (Weekly + 5 hr)",expiresAt:expires}]}}]);
-  assert.equal(node('#r0-weekly-banked').textContent,"↻ 1");assert.equal(node('#r0-weekly-banked').hidden,false);
+  assert.equal(node('#r0-weekly-banked').textContent,"1");assert.equal(node('#r0-weekly-banked').hidden,false);
   assert.match(node('#r0-weekly-banked').title,/banked reset/);
   T.renderResets([provider]);
   assert.equal(node('#r0-weekly-banked').hidden,true,'the badge hides when the provider reports no banked resets');
@@ -1263,7 +1234,7 @@ assert.equal(T.widgetLock.locked,false);assert.equal(node('#widget-lock').getAtt
 assert.equal(await T.setWidgetLock(true),true);assert.deepEqual(lockWriteArgs,[true,true,null,nativeLock.revision-1]);
 assert.equal(T.widgetLock.locked,true);assert.equal(node('#widget-lock').getAttribute('aria-pressed'),'true');
 assert.equal(node('#window-recenter').disabled,true,'the dock Recenter button is disabled while the position is locked');assert.equal(node('#window-recenter').getAttribute('aria-disabled'),'true');assert.equal(node('#window-recenter').title,'Unlock the widget to move it');
-assert.match(node('#widget-lock').innerHTML,/M4 5V3\.8a2 2 0 0 1 4 0V5/,'the locked button uses the closed shackle icon');
+assert.match(node('#widget-lock').innerHTML,/M5\.5 7\.2V5a2\.5 2\.5 0 0 1 5 0v2\.2/,'the locked button uses the closed shackle icon');
 assert.equal(dragBrand.classList.contains('pywebview-drag-region'),true);assert.equal(dragFill.classList.contains('pywebview-drag-region'),true,"compact position lock still allows deliberate dragging");
 widgetEvents.get('pointerleave')();T.syncNotch(0,[]);
 assert.equal(T.notch.expanded,true,'an open lock survives zero active work and pointer exit');assert.equal(T.notch.autoTimer,null);

@@ -3,7 +3,7 @@
 /* Refined desktop styling. */
 body.runway-refined:not(.phone){
   --paper:#0b0d12;--card:#11141c;--ink:#f3f4fa;--muted:#bcc4dc;--quiet:var(--source-muted);
-  --line:#282d39;--blue:var(--source-accent);--orange:#f4ce38;--red:#f33442;--green:#35e596;
+  --line:#282d39;--blue:var(--source-accent);--orange:#f4ce38;--red:#ff3b30;--green:#35e596;
   --blue-soft:var(--source-accent-soft);--orange-soft:#292619;--red-soft:#2a171d;--focus:var(--source-focus);
   --source-edge:color-mix(in srgb,var(--source-accent) 18%,#303543);--source-edge-strong:color-mix(in srgb,var(--source-accent) 34%,#303543);
   --source-edge-end:var(--source-edge);
@@ -147,15 +147,11 @@ body.runway-refined:not(.phone) .runway-name-status.t-live{color:var(--green);}
 body.runway-refined:not(.phone) .runway-name-status.t-attn{color:var(--orange);}
 body.runway-refined:not(.phone) .runway-name-status.t-err{color:var(--red);}
 body.runway-refined:not(.phone) .runway-name-status.t-info{color:var(--source-accent);}
-body.runway-refined:not(.phone) .runway-tree-connectors{pointer-events:none;}
-body.runway-refined:not(.phone) .runway-tree-connectors path{stroke:var(--source-muted);stroke-linecap:round;stroke-linejoin:round;}
-body.runway-refined:not(.phone) .runway-tree-connectors circle{display:none;}
 body.runway-refined:not(.phone) .tray{position:relative;margin:0;padding:0 0 3px;}
 body.runway-refined:not(.phone) .ag.runway-agent{position:relative;min-width:0;margin:0;padding:0;border:0;background:transparent;}
 body.runway-refined:not(.phone) .ag.runway-agent::before,
 body.runway-refined:not(.phone) .ag.runway-agent::after{display:none;}
 body.runway-refined:not(.phone) .runway-agent-glance{position:relative;width:100%;min-width:0;margin:0;padding:0;border:0;border-radius:0;display:block;background:transparent;text-align:left;}
-body.runway-refined:not(.phone) .ag.runway-agent .runway-refined-row{padding-left:49px;}
 body.runway-refined:not(.phone) .ag.runway-agent .runway-refined-title{padding-left:31px;}
 body.runway-refined:not(.phone) .ag.runway-agent .runway-refined-tree-anchor{left:47px;}
 body.runway-refined:not(.phone) .runway-refined-row .runway-refined-path>.runway-workspace{grid-column:1;}
@@ -349,7 +345,6 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat-list{min-width:0;margin:0;padding:0;border:0;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat>.row{position:sticky;top:0;z-index:3;min-width:0;margin:0;padding:0;border:0;display:block;background:transparent;transition:background-color var(--motion-info) var(--ease-standard),box-shadow var(--motion-info) var(--ease-standard);}
 /* At rest the row stays clear so the trunk line shows through; once stuck it covers the children scrolling under it, the ::before fill-in carries the trunk, and the shadow marks the edge. */
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat>.row.runway-root-stuck{background:#0e1017;box-shadow:0 1px 0 #ffffff0d,0 6px 10px -4px #000000d9;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat.runway-tall-root>.row,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat>.row.runway-tall-root,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat>.row:has(>.runway-refined-row.runway-tall-root){position:relative;top:auto;z-index:auto;}
@@ -393,11 +388,8 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runwa
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent::before,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent::after{display:none;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-agent-glance{position:relative;width:100%;min-width:0;margin:0;padding:0;border:0;border-radius:0;display:block;background:transparent;text-align:left;}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent .runway-refined-row{padding-left:30px;}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent .runway-refined-title{padding-left:20px;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-tree-anchor{position:absolute;left:3px;top:9px;z-index:2;width:14px;height:14px;display:grid;grid-column:auto;grid-row:auto;place-items:center;border-radius:50%;background:transparent;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent .runway-refined-tree-anchor{left:16px;}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat:has(>.runway-tree-connectors)>.row.runway-root-stuck>.runway-refined-row::before{content:"";position:absolute;z-index:1;top:16px;bottom:0;left:calc(3px + 7px);width:1px;background:var(--source-muted);pointer-events:none;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .row:hover>.runway-refined-row,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-agent-glance:hover .runway-refined-row{background:transparent;}
 @container runway-inspect (max-width:545px){
@@ -451,8 +443,6 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runwa
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-tokens>.runway-refined-cache.t-err{color:var(--red);}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-tokens>.runway-refined-context.t-mute{grid-row:1/3;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-tokens .runway-context-fraction{display:inline-flex;justify-content:center;white-space:nowrap;}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent .runway-refined-row{padding-left:30px;}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag.runway-agent .runway-refined-title{padding-left:calc((min(var(--agent-depth,0),3) + 1)*12px);}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-tree-anchor{top:50%;transform:translateY(-50%);}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-title>.r-title,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .runway-refined-title>.runway-agent-name{align-self:center;}
@@ -464,8 +454,6 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat[
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag[data-provider="Claude"]>.runway-agent-glance>.runway-refined-row{--tree-hover-accent:var(--claude-accent);background:transparent;background-image:radial-gradient(ellipse 90px 18px at 80px 50%,color-mix(in srgb,var(--claude-accent) 9%,transparent),transparent 100%);}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .ag[data-provider="Codex"]>.runway-agent-glance>.runway-refined-row{--tree-hover-accent:var(--source-glow-primary);background:transparent;background-image:radial-gradient(ellipse 90px 18px at 80px 50%,color-mix(in srgb,var(--source-glow-primary) 11%,transparent),transparent 100%);}
 /* Parent identifier glow under each root's title, in its provider colour. */
-body.runway-refined:not(.phone) .chat>.row::after{content:"";position:absolute;left:49px;right:16px;bottom:0;width:auto;height:23px;background:radial-gradient(ellipse at 48% 110%,color-mix(in srgb,var(--source-glow-primary) 22%,transparent),transparent 70%);pointer-events:none;}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat>.row::after{content:"";position:absolute;left:30px;right:10px;bottom:0;width:auto;height:17px;background:radial-gradient(ellipse at 48% 110%,color-mix(in srgb,var(--source-glow-primary) 26%,transparent),transparent 70%);pointer-events:none;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat[data-provider="Claude"]>.row::after{background:radial-gradient(ellipse at 48% 110%,color-mix(in srgb,var(--claude-accent) 22%,transparent),transparent 70%);}
 body.runway-refined:not(.phone) .chat>.row:not(:has(.runway-refined-status.t-live,.runway-refined-status.t-attn))::after{content:none;background:none;}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .chat>.row:not(:has(.runway-refined-status.t-live,.runway-refined-status.t-attn))::after{content:none;background:none;}
@@ -673,3 +661,227 @@ body:not(.phone) .popover.inline-question .q-open{margin-top:9px;min-height:26px
 body:not(.phone) .popover.inline-question .q-open:hover{background:color-mix(in srgb,var(--source-accent) 26%,transparent);}
 @keyframes inline-question-open{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){body:not(.phone) .popover.inline-question{animation:none;}}
+
+/* ---- Cards: each chat is a near-black card; its subagents are darker sheets sliding out from under it. ---- */
+@font-face{font-family:SFP;font-weight:100 499;src:local("SFProDisplay-Regular"),local("SF Pro Display Regular"),local("SF Pro Display")}
+@font-face{font-family:SFP;font-weight:500 649;src:local("SFProDisplay-Medium"),local("SF Pro Display Medium")}
+@font-face{font-family:SFP;font-weight:650 900;src:local("SFProDisplay-Bold"),local("SF Pro Display Bold")}
+/* Lamps, pace arrows and the fold button exist in every view; only the desktop cards draw the light. */
+.runway-lamp{display:none}
+.rr-pace{display:none}
+.runway-fold{display:inline-flex;flex:none;align-items:center;gap:4px;margin:0;padding:0;border:0;background:none;color:#dfe5f5;font:inherit;white-space:nowrap;cursor:pointer}
+.runway-fold>svg{width:10px;height:10px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform 260ms cubic-bezier(.2,.8,.2,1)}
+.runway-fold[aria-expanded=true]>svg{transform:rotate(90deg)}
+.runway-fold[aria-expanded=true]>.runway-fold-waiting,.runway-fold[aria-expanded=true]>.runway-fold-failed{display:none}
+.runway-fold-waiting{margin-left:-4px;color:#f4ce38}
+.runway-fold-failed{margin-left:-4px;color:var(--red)}
+.runway-fold:focus-visible{outline:2px solid #9bb0ff;outline-offset:2px;border-radius:3px}
+.runway-branch-icon{width:12px;height:12px;flex:none;margin-right:4px;fill:none;stroke:#8f9abb;stroke-width:1.2;stroke-linecap:round}
+
+/* One face for the whole widget: set where the text inherits from, never with a universal selector.
+   The list takes it only while open: behind Insights it would re-shape every row in a new face. */
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) :is(.titlebar.compact-toolbar,.resets,.weekly-resets),
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) :is(#chat-list,.popover.inline-question,.quiet-line){--sans:SFP,Inter,sans-serif;--mono:SFP,Inter,sans-serif;font-family:SFP,Inter,sans-serif;letter-spacing:.012em}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) :is(.titlebar.compact-toolbar,.resets,.weekly-resets) :is(button,input,textarea,select),
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) :is(#chat-list,.popover.inline-question,.quiet-line) :is(button,input,textarea,select){font-family:inherit}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) :is(.widget,.layout){background:#000}
+
+/* toolbar: one icon grid */
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .titlebar.compact-toolbar{height:34px;min-height:34px;margin:0 0 -4px;padding:0 7px 0 5px;gap:0;box-sizing:border-box;border-radius:5px 5px 0 0;background:radial-gradient(at 0 0,rgb(112 64 255/.14),transparent 48%),#000;box-shadow:inset 0 1px 0 rgb(81 65 118),inset 1px 0 0 rgb(57 54 77),inset -1px 0 0 rgb(52 64 92)}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:29px;min-width:29px;height:26px;color:#d3daee}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:19px;height:19px;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>.toolbar-group+.toolbar-group{margin-left:10px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .notch-counts{gap:10px;margin:0 0 0 10px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count{gap:4px;height:26px;padding:0;align-items:center;font-size:13px;line-height:14px;font-weight:650;font-variant-numeric:tabular-nums}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count .ic{width:17px;height:17px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .count-value{font-size:13px;line-height:14px;font-weight:650}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{font-size:13px;font-weight:650;line-height:26px;height:26px;margin-right:6px;font-variant-numeric:tabular-nums}
+
+@container page (max-width:500px){
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:24px;min-width:24px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:17px;height:17px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>.toolbar-group+.toolbar-group{margin-left:4px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .notch-counts{gap:6px;margin-left:4px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count{gap:2px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count .ic{width:14px;height:14px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{margin-right:2px}
+}
+@container page (max-width:360px){
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar{padding:0 3px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:20px;min-width:20px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:16px;height:16px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>.toolbar-group+.toolbar-group{margin-left:2px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .notch-counts{gap:4px;margin-left:2px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count,body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .count-value{font-size:12px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{flex-basis:52px;width:52px;min-width:52px;max-width:52px;font-size:11px}
+}
+
+/* quota rows: larger percentages and times, with a pace arrow */
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets).resets,
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets).weekly-resets{height:42px;min-height:42px;max-height:none;box-sizing:border-box}
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets) .rr{transform:translateY(4px)}
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets)::before{top:5px;bottom:auto;height:16px;line-height:16px;font-size:14px}
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets)::after{top:23px;bottom:auto;line-height:13px;font-size:11px;color:#d3daee}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .meter{transform:translateY(1px)}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-value{display:inline-flex;align-items:center}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value b{font-size:15px;font-weight:700;letter-spacing:-.01em}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value i{font-size:12px;color:#d3daee}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left.last-known .rr-value i{color:var(--d-mute,var(--muted))}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-moment .rr-cd{font-size:13px;font-weight:650}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-pace{display:block;flex:none;width:21px;height:21px;margin:-2px 0 -2px 2px;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@container page (max-width:460px){
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets)::before{font-size:12px}
+body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets)::after{font-size:9.5px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value b{font-size:13px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value i{font-size:10px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-moment .rr-cd{font-size:11px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-pace{width:15px;height:15px;margin-left:0}
+}
+@container page (max-width:360px){
+body.runway-refined.runway-compact:not(.phone) .widget .rr:has(.rr-pace){column-gap:3px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left,body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value{gap:2px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-pace{width:12px;height:12px;stroke-width:2}
+}
+
+/* the list */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list{padding:10px 8px 6px;box-sizing:border-box;overflow-x:hidden}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents{position:relative;isolation:isolate;margin:0;padding:0 0 8px}
+/* the chat: the top sheet, nearest to you */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row{position:sticky;top:-10px;z-index:20;min-height:54px;border-radius:15px;background:linear-gradient(#090b12,#040509);box-shadow:0 10px 18px -6px rgb(0 0 0/.95)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.runway-tall-root>.row,
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row.runway-tall-root,
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row:has(>.runway-refined-row.runway-tall-root){position:relative;top:auto}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents>.row,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.has-kids{cursor:pointer;user-select:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag::before{content:"";position:absolute;inset:0;z-index:3;border:1px solid rgb(206 212 232/.14);border-radius:inherit;pointer-events:none;box-sizing:border-box;width:auto;height:auto}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag) .runway-refined-row{position:static;display:grid;grid-template-columns:minmax(0,1fr) 112px 92px 72px;grid-template-rows:16px 15px;align-content:center;align-items:center;column-gap:8px;row-gap:4px;box-sizing:border-box;width:100%;border-radius:inherit}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row>.runway-refined-row{min-height:54px;height:auto;padding:0 14px 0 16px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>span{position:relative;z-index:2;min-width:0;top:-1px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-tree-anchor{display:none}
+/* sheets: square top tucked under the parent, round bottom */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray{position:relative;z-index:10;margin:-16px 4px 0;padding:0}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray[hidden]{display:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full{display:grid;grid-template-rows:1fr;transition:grid-template-rows 380ms cubic-bezier(.16,1,.3,1),visibility 0s}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full>.tray-clip{min-height:16px;overflow:hidden;padding:0 8px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.is-folded .tray-full{grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows 230ms cubic-bezier(.4,0,.6,1),visibility 0s 230ms}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent{--bg:#05060b;position:relative;z-index:calc(30 - var(--i,0));display:flow-root;box-sizing:border-box;min-height:66px;margin:-16px 0 0 calc(var(--agent-depth,0)*18px);padding:16px 0 0;border:0;border-radius:0 0 14px 14px;background:linear-gradient(#000 16px,var(--bg) 36px);box-shadow:0 9px 14px -5px rgb(0 0 0/.95)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent:first-child{margin-top:0}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag[style*="--agent-depth:1"]{--bg:#030408}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag:is([style*="--agent-depth:2"],[style*="--agent-depth:3"],[style*="--agent-depth:4"],[style*="--agent-depth:5"]){--bg:#010204}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent::before{display:block;border-top:0;top:0;left:0}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent::after{content:"";display:block;position:absolute;z-index:0;left:0;right:0;top:16px;width:auto;height:9px;border-radius:0;pointer-events:none;background:linear-gradient(rgb(0 0 0/.62),transparent)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.is-lit .ag.runway-agent:first-child::after{z-index:1;height:26px;background:radial-gradient(48% 100% at 50% 0,var(--sp)),linear-gradient(rgb(0 0 0/.62),transparent 9px)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat[data-provider="Claude"]{--sp:rgb(240 138 72/.13) 0%,rgb(240 138 72/.127) 8%,rgb(240 138 72/.12) 17%,rgb(240 138 72/.11) 25%,rgb(240 138 72/.096) 33%,rgb(240 138 72/.081) 42%,rgb(240 138 72/.065) 50%,rgb(240 138 72/.049) 58%,rgb(240 138 72/.034) 67%,rgb(240 138 72/.02) 75%,rgb(240 138 72/.01) 83%,rgb(240 138 72/.003) 92%,rgb(240 138 72/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat[data-provider="Codex"]{--sp:rgb(124 116 255/.16) 0%,rgb(124 116 255/.157) 8%,rgb(124 116 255/.148) 17%,rgb(124 116 255/.135) 25%,rgb(124 116 255/.119) 33%,rgb(124 116 255/.1) 42%,rgb(124 116 255/.08) 50%,rgb(124 116 255/.06) 58%,rgb(124 116 255/.041) 67%,rgb(124 116 255/.025) 75%,rgb(124 116 255/.012) 83%,rgb(124 116 255/.003) 92%,rgb(124 116 255/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-agent-glance{display:block;min-height:0;margin:0;padding:0;border-radius:0 0 14px 14px;background:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent .runway-refined-row{grid-template-columns:minmax(0,1fr) 112px 84px 72px;min-height:50px;height:auto;padding:0 10px 0 16px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag:not([style*="--agent-depth:0"]) .runway-refined-row::before{content:"";position:absolute;left:-18px;top:0;bottom:0;width:1px;background:rgb(206 212 232/.14);pointer-events:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.match{outline:1px solid var(--source-accent);outline-offset:-1px}
+/* closed: the edge of the pile shows under the chat */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::after{content:"";position:absolute;height:30px;border-radius:0 0 14px 14px;pointer-events:none;opacity:0;transform:translateY(-8px);transition:transform 220ms cubic-bezier(.2,.8,.2,1),opacity 160ms}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::before{z-index:12;left:12px;right:12px;top:30px;background:#04050a;box-shadow:inset 0 0 0 1px rgb(206 212 232/.17),0 6px 10px -4px #000}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::after{z-index:11;left:24px;right:24px;top:36px;bottom:auto;background:#020306;box-shadow:inset 0 0 0 1px rgb(206 212 232/.10)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded::after{opacity:1;transform:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded:hover::before{transform:translateY(2px)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded:hover::after{transform:translateY(4px)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.sheet-arrived{animation:runway-sheet-in 500ms cubic-bezier(.22,1.32,.36,1) both;animation-delay:calc(var(--i,0)*38ms)}
+@keyframes runway-sheet-in{from{opacity:0;transform:translateY(-20px)}to{opacity:1;transform:none}}
+
+/* type and columns */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-title{grid-column:1;grid-row:1/3;align-self:center;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;margin:0;padding:0;text-align:left}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title>:is(.r-title,.runway-agent-name){display:flex;align-self:flex-start;max-width:100%;width:auto;height:16px;margin:0;padding:0;justify-content:flex-start;text-align:left;font-size:13px;line-height:16px;font-weight:600;color:#fff}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title .runway-agent-label{font-size:13px;line-height:16px;font-weight:600}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title>.runway-telemetry-model{display:flex;align-items:center;align-self:flex-start;justify-content:flex-start;gap:8px;max-width:100%;width:auto;height:15px;font-size:12px;line-height:15px;font-weight:400;overflow:visible}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title .runway-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:15px;font-weight:400;text-shadow:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title .runway-model-name.is-claude-model{color:#f0a06e;text-shadow:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title .runway-model-name.is-codex-model{color:#b3a8ff;text-shadow:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-fold{font-size:12px;line-height:15px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-title button.runway-title-question{color:#fff}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag):hover .runway-fold{color:#fff}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-timing{grid-column:2;grid-row:1;display:block;justify-self:start;text-align:left;font-size:12px;line-height:16px;font-weight:600;color:#dfe5f5;white-space:nowrap}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-timing .runway-refined-elapsed{font:inherit;color:inherit;text-align:left;font-variant-numeric:tabular-nums}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-elapsed[data-ago]::after{content:" ago"}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-status{grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:flex-start;justify-self:stretch;margin:0;padding:0;font-size:12px;line-height:16px;font-weight:600;text-align:left;text-shadow:none;white-space:nowrap;color:#dfe5f5}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-timing~.runway-refined-status{grid-row:2;line-height:15px;font-weight:400}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-timing:has(>.runway-refined-elapsed:empty){display:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-timing:has(>.runway-refined-elapsed:empty)~.runway-refined-status{grid-row:1/3;align-self:center;font-weight:600}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-status .runway-state-glyph{display:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-status :is(.runway-status-timer,.runway-refined-elapsed,.runway-state-word,.runway-waiting-link){font:inherit;text-align:left;line-height:inherit}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-activity{grid-column:2;grid-row:2;display:block;justify-self:stretch;margin:0;padding:0;font-size:12px;line-height:15px;font-weight:400;text-align:left;color:#dfe5f5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-activity .runway-activity{font:inherit;color:inherit;text-align:left;justify-content:flex-start;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-activity:empty{display:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row:not(:has(>.runway-refined-timing)):has(>.runway-refined-activity:empty)>.runway-refined-status{grid-row:1/3;align-self:center}
+/* a coloured number keeps its reason under it in the same colour */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-status.t-live,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row:has(>.runway-refined-status.t-live)>.runway-refined-timing{color:#3df0a2}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-status.t-attn,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row:has(>.runway-refined-status.t-attn)>.runway-refined-timing{color:#f4ce38}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-status:is(.t-err,[data-failed="true"]),body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row:has(>.runway-refined-status:is(.t-err,[data-failed="true"]))>.runway-refined-timing{color:var(--red)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-status.t-info,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row:has(>.runway-refined-status.t-info)>.runway-refined-timing{color:var(--blue)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-timing~.runway-refined-status:not([data-failed="true"]){color:#dfe5f5}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-timing~.runway-refined-status[data-failed="true"]{color:var(--red)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-path{grid-column:3;grid-row:1/3;align-self:center;display:flex;justify-content:flex-start;margin:0;padding:0;overflow:hidden}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-path .runway-workspace{display:flex;align-items:center;justify-content:flex-start;justify-self:start;min-width:0;max-width:100%;font-size:12px;line-height:15px;color:#dfe5f5;text-align:left}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-path .runway-path-leaf{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-tokens{grid-column:4;grid-row:1/3;align-self:center;justify-self:stretch;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:4px;margin:0;padding:0;text-align:right;white-space:nowrap}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens :is(.runway-refined-context,.ctx-tokens,.runway-context-fraction){display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;text-align:right;font-size:12px;line-height:16px;font-weight:400;font-variant-numeric:tabular-nums;color:#dfe5f5}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens :is(.runway-context-used,.runway-context-total){font-size:12px;line-height:16px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-context-used{font-weight:600;color:#fff}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-context-used.t-attn{color:#f4ce38}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-context-used.t-err{color:var(--red)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-context-total{color:#dfe5f5}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-context-separator{font-size:0}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-context-separator::after{content:"/";font-size:12px;color:#dfe5f5}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-refined-cache{display:block;margin:0;padding:0;font-size:12px;line-height:15px;font-weight:600;text-align:right}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-refined-cache:not(.t-attn):not(.t-err){display:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-refined-cache.t-attn{color:#f4ce38}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-tokens .runway-refined-cache.t-err{color:var(--red)}
+@container page (max-width:500px){
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag) .runway-refined-row{grid-template-columns:minmax(0,1fr) 98px 68px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-path{display:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-tokens{grid-column:3}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent .runway-refined-row>:is(.runway-refined-status,.runway-refined-activity){margin:0 -8px 0 8px}
+}
+@container page (max-width:360px){
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row>.runway-refined-row{padding:0 10px 0 12px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-refined-row{padding:0 8px 0 10px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag) .runway-refined-row{grid-template-columns:minmax(0,1fr) 82px 64px;column-gap:6px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray{margin-left:0;margin-right:0}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent{margin-left:calc(var(--agent-depth,0)*10px)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag:not([style*="--agent-depth:0"]) .runway-refined-row::before{left:-10px}
+}
+
+/* one soft light per live card: on the bottom edge, drifting, following the pointer */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp{display:block;position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row>.runway-refined-row>.runway-lamp,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-refined-row>.runway-lamp{position:absolute}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp.runway-wash{z-index:1}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp.runway-edge{z-index:4;box-sizing:border-box;padding:1px;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-lamp.runway-edge{padding-top:0}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp>b{position:absolute;inset:0;display:block;opacity:0;transition:opacity 260ms ease}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp>b::before{content:"";position:absolute;left:50%;top:100%;width:400px;height:96px;margin:-48px 0 0 -200px;background:radial-gradient(closest-side,var(--c))}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-edge>b::before{width:360px;height:120px;margin:-60px 0 0 -180px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-wash{--c:rgb(206 212 232/.09) 0%,rgb(206 212 232/.088) 8%,rgb(206 212 232/.083) 17%,rgb(206 212 232/.076) 25%,rgb(206 212 232/.067) 33%,rgb(206 212 232/.056) 42%,rgb(206 212 232/.045) 50%,rgb(206 212 232/.034) 58%,rgb(206 212 232/.023) 67%,rgb(206 212 232/.014) 75%,rgb(206 212 232/.007) 83%,rgb(206 212 232/.002) 92%,rgb(206 212 232/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-edge{--c:rgb(206 212 232/.4) 0%,rgb(206 212 232/.392) 8%,rgb(206 212 232/.37) 17%,rgb(206 212 232/.338) 25%,rgb(206 212 232/.296) 33%,rgb(206 212 232/.249) 42%,rgb(206 212 232/.2) 50%,rgb(206 212 232/.15) 58%,rgb(206 212 232/.104) 67%,rgb(206 212 232/.063) 75%,rgb(206 212 232/.03) 83%,rgb(206 212 232/.008) 92%,rgb(206 212 232/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row .runway-wash.cl.is-live{--c:rgb(240 138 72/.27) 0%,rgb(240 138 72/.265) 8%,rgb(240 138 72/.25) 17%,rgb(240 138 72/.228) 25%,rgb(240 138 72/.2) 33%,rgb(240 138 72/.168) 42%,rgb(240 138 72/.135) 50%,rgb(240 138 72/.102) 58%,rgb(240 138 72/.07) 67%,rgb(240 138 72/.042) 75%,rgb(240 138 72/.02) 83%,rgb(240 138 72/.005) 92%,rgb(240 138 72/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row .runway-edge.cl.is-live{--c:rgb(240 138 72/.85) 0%,rgb(240 138 72/.833) 8%,rgb(240 138 72/.787) 17%,rgb(240 138 72/.717) 25%,rgb(240 138 72/.63) 33%,rgb(240 138 72/.53) 42%,rgb(240 138 72/.425) 50%,rgb(240 138 72/.32) 58%,rgb(240 138 72/.22) 67%,rgb(240 138 72/.133) 75%,rgb(240 138 72/.063) 83%,rgb(240 138 72/.017) 92%,rgb(240 138 72/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row .runway-wash.cx.is-live{--c:rgb(124 116 255/.31) 0%,rgb(124 116 255/.304) 8%,rgb(124 116 255/.287) 17%,rgb(124 116 255/.262) 25%,rgb(124 116 255/.23) 33%,rgb(124 116 255/.193) 42%,rgb(124 116 255/.155) 50%,rgb(124 116 255/.117) 58%,rgb(124 116 255/.08) 67%,rgb(124 116 255/.048) 75%,rgb(124 116 255/.023) 83%,rgb(124 116 255/.006) 92%,rgb(124 116 255/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row .runway-edge.cx.is-live{--c:rgb(124 116 255/.95) 0%,rgb(124 116 255/.931) 8%,rgb(124 116 255/.88) 17%,rgb(124 116 255/.802) 25%,rgb(124 116 255/.704) 33%,rgb(124 116 255/.593) 42%,rgb(124 116 255/.475) 50%,rgb(124 116 255/.357) 58%,rgb(124 116 255/.246) 67%,rgb(124 116 255/.148) 75%,rgb(124 116 255/.07) 83%,rgb(124 116 255/.019) 92%,rgb(124 116 255/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-wash.cl.is-live{--c:rgb(240 138 72/.15) 0%,rgb(240 138 72/.147) 8%,rgb(240 138 72/.139) 17%,rgb(240 138 72/.127) 25%,rgb(240 138 72/.111) 33%,rgb(240 138 72/.094) 42%,rgb(240 138 72/.075) 50%,rgb(240 138 72/.056) 58%,rgb(240 138 72/.039) 67%,rgb(240 138 72/.023) 75%,rgb(240 138 72/.011) 83%,rgb(240 138 72/.003) 92%,rgb(240 138 72/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-edge.cl.is-live{--c:rgb(240 138 72/.6) 0%,rgb(240 138 72/.588) 8%,rgb(240 138 72/.556) 17%,rgb(240 138 72/.506) 25%,rgb(240 138 72/.444) 33%,rgb(240 138 72/.374) 42%,rgb(240 138 72/.3) 50%,rgb(240 138 72/.226) 58%,rgb(240 138 72/.156) 67%,rgb(240 138 72/.094) 75%,rgb(240 138 72/.044) 83%,rgb(240 138 72/.012) 92%,rgb(240 138 72/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-wash.cx.is-live{--c:rgb(124 116 255/.18) 0%,rgb(124 116 255/.176) 8%,rgb(124 116 255/.167) 17%,rgb(124 116 255/.152) 25%,rgb(124 116 255/.133) 33%,rgb(124 116 255/.112) 42%,rgb(124 116 255/.09) 50%,rgb(124 116 255/.068) 58%,rgb(124 116 255/.047) 67%,rgb(124 116 255/.028) 75%,rgb(124 116 255/.013) 83%,rgb(124 116 255/.004) 92%,rgb(124 116 255/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-edge.cx.is-live{--c:rgb(124 116 255/.68) 0%,rgb(124 116 255/.667) 8%,rgb(124 116 255/.63) 17%,rgb(124 116 255/.574) 25%,rgb(124 116 255/.504) 33%,rgb(124 116 255/.424) 42%,rgb(124 116 255/.34) 50%,rgb(124 116 255/.256) 58%,rgb(124 116 255/.176) 67%,rgb(124 116 255/.106) 75%,rgb(124 116 255/.05) 83%,rgb(124 116 255/.013) 92%,rgb(124 116 255/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag) .runway-wash.is-live.is-wait{--c:rgb(214 180 74/.15) 0%,rgb(214 180 74/.147) 8%,rgb(214 180 74/.139) 17%,rgb(214 180 74/.127) 25%,rgb(214 180 74/.111) 33%,rgb(214 180 74/.094) 42%,rgb(214 180 74/.075) 50%,rgb(214 180 74/.056) 58%,rgb(214 180 74/.039) 67%,rgb(214 180 74/.023) 75%,rgb(214 180 74/.011) 83%,rgb(214 180 74/.003) 92%,rgb(214 180 74/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag) .runway-edge.is-live.is-wait{--c:rgb(214 180 74/.7) 0%,rgb(214 180 74/.686) 8%,rgb(214 180 74/.648) 17%,rgb(214 180 74/.591) 25%,rgb(214 180 74/.518) 33%,rgb(214 180 74/.437) 42%,rgb(214 180 74/.35) 50%,rgb(214 180 74/.263) 58%,rgb(214 180 74/.182) 67%,rgb(214 180 74/.109) 75%,rgb(214 180 74/.052) 83%,rgb(214 180 74/.014) 92%,rgb(214 180 74/0) 100%}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp.is-live>b{opacity:.8}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag).runway-hot .runway-lamp>b{opacity:1;animation:none}
+@media(prefers-reduced-motion:no-preference){
+body.runway-refined.runway-compact.runway-lit[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp.is-live>b{animation:runway-drift 5.1s ease-in-out infinite alternate}
+}
+@keyframes runway-drift{from{transform:translate3d(-40%,0,0)}to{transform:translate3d(40%,0,0)}}
+
+/* a waiting question sits inside its card */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .popover.inline-question{background:transparent;box-shadow:none;border-radius:0 0 14px 14px}
+@media(prefers-reduced-motion:reduce){body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.tray-full,.ag,.runway-fold>svg),body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat::after{transition:none!important;animation:none!important}}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row.has-question{position:relative;top:auto}
+/* Banked resets: a clock wound back, then the count in the countdown's own size and weight. */
+.rr-banked::before{content:"";display:inline-block;width:12px;height:12px;margin-right:3px;vertical-align:-1px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.8 8a5.3 5.3 0 1 0 1.7-3.9M2.6 1.9v2.9h2.9M8 5.2V8l2.1 1.4'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.8 8a5.3 5.3 0 1 0 1.7-3.9M2.6 1.9v2.9h2.9M8 5.2V8l2.1 1.4'/%3E%3C/svg%3E") center/contain no-repeat}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-banked:not([hidden]){display:inline-flex;align-items:center;gap:3px;font-size:13px;font-weight:650;line-height:20px;font-variant-numeric:tabular-nums}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-banked::before{width:14px;height:14px;margin:0}
+@container page (max-width:360px){body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-banked:not([hidden]){gap:2px;font-size:11px}body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-banked::before{width:12px;height:12px}}

@@ -3,7 +3,7 @@ function waitForBridge(promise,timeoutMs=10000,message="Native action timed out.
 function updateQueueCapability(){const root=typeof document!=="undefined"?document.documentElement:null,api=typeof window!=="undefined"?window.pywebview?.api:null;if(root?.classList)root.classList.toggle("queue-capable",typeof api?.queue_message==="function");}
 if(typeof window!=="undefined")window.addEventListener?.("pywebviewready",updateQueueCapability);
 updateQueueCapability();
-const RUNWAY_REFRESH_ICON='<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4.8A4.5 4.5 0 1 0 10 7"/><path d="M7.7 2.2H10v2.3"/></svg>';
+const RUNWAY_REFRESH_ICON='<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.55L13 6M13 3v3h-3"/></svg>';
 function preferredClockCycle(){try{return localStorage.getItem('branchglanceClockFormat')==='24'?'h23':'h12';}catch{return 'h12';}}
 let compactClockFormatter=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hourCycle:preferredClockCycle()});
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
@@ -21,6 +21,10 @@ function loadHiddenChats() {
   } catch { return new Set(); }
 }
 function saveHiddenChats() { try { localStorage.setItem('tokenTrackerRunwayHiddenChats',JSON.stringify([...state.hiddenChats])); } catch {} }
+// Folded cards are remembered per chat or agent; only the newest 200 are kept.
+const FOLDED_KEY='tokenTrackerRunwayFolded',FOLDED_MAX=200;
+function loadFolded() { try { const saved=JSON.parse(localStorage.getItem(FOLDED_KEY));return new Set(Array.isArray(saved)?saved.filter(key=>typeof key==='string'&&/^(?:Codex|Claude):[^:]+(?::[^:]+)*$/.test(key)).slice(-FOLDED_MAX):[]); } catch { return new Set(); } }
+function saveFolded() { while(state.folded.size>FOLDED_MAX)state.folded.delete(state.folded.values().next().value);try { localStorage.setItem(FOLDED_KEY,JSON.stringify([...state.folded])); } catch {} }
 // Live state every 2s; the full snapshot is throttled. limit=50 so a 7d window is not truncated server-side.
 const CHAT_LIMIT = 50, LIVE_MS = 2000, STRUCTURE_REFRESH_MS = LIVE_MS,
   FULL_REFRESH_MS = 120000, TODAY_REFRESH_MS = 60000;
@@ -30,7 +34,7 @@ const state = { snapshot:null, refreshedAt:null, lastOkAt:null, failSince:null, 
   windowDays:loadWindow(), pins:loadPins(), watcher:null,
   snapshotCache:null,snapshotCacheInvalid:false,watcherFetchError:null,watcherAcceptedSequence:new Map(),
   liveBusy:false, structuralRefreshAt:0, lastWatcherFetchAt:0, outsideSeen:new Map(), pendingOutside:new Map(), refreshPending:false, refreshPendingForce:false, pointerInList:false, lastOrder:null, agentLive:new Map(), finishedAt:new Map(), analyticsOpen:false,
-  hiddenChats:loadHiddenChats(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
+  hiddenChats:loadHiddenChats(), folded:loadFolded(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
   source:loadSource(), sourceManualAt:loadSourceManualAt(), sourceAttention:new Set(), sourceLive:new Set(), sourceBase:new Map(), sourceSwitching:false, sourceHeightHold:null, sourceRelease:null, notchOpeningTimer:null, policyWarnings:[] };
 const watcherLoader={promise:null,pending:false,sequence:0,successSequence:0,errorSequence:0};
 const watcherAcceptedQuota=new Map();
@@ -66,7 +70,7 @@ const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:f
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
 const dashboardState={open:false,returnMode:null,restoreMode:null,closing:false,swapping:false,generation:0,timer:null,returnHeight:110,height:608};
 let compactInputModality='pointer';
-const lockIcon=locked=>locked?'<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="5" width="7" height="5.5" rx="1"/><path d="M4 5V3.8a2 2 0 0 1 4 0V5"/></svg>':'<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="5" width="7" height="5.5" rx="1"/><path d="M4 5V3.8a2 2 0 0 1 3.6-1.2"/></svg>';
+const lockIcon=locked=>'<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7.2" width="9" height="6.3" rx="1.6"/>'+(locked?'<path d="M5.5 7.2V5a2.5 2.5 0 0 1 5 0v2.2"/>':'<path d="M5.5 7.2V5a2.5 2.5 0 0 1 4.8-1"/>')+'</svg>';
 function updateWidgetLockButton() {
   const button=$('#widget-lock');if(!button)return;
   const label=widgetLock.locked?'Release position':'Hold position';
@@ -274,31 +278,14 @@ function notchHeight(mode=notch.mode) {
   // while avoiding the flex-filled height of its parent layout.
   const children=[...list.children||[]];
   const content=(children.length?children.reduce((sum,node)=>sum+(node.offsetHeight||0),0):0)||(notch.quiet?0:list.scrollHeight)||[...list.querySelectorAll('.chat')].reduce((sum,row)=>sum+(row.offsetHeight||0),0)||children.reduce((sum,node)=>sum+(node.offsetHeight||0),0);
-  const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
+  const space=window.getComputedStyle?.(list),pad=(parseFloat(space?.paddingTop)||0)+(parseFloat(space?.paddingBottom)||0);
+  const opening=children.reduce((sum,node)=>{const clip=node._unfolding&&node.querySelector?.('.tray-full>.tray-clip');return sum+(clip?Math.max(0,clip.scrollHeight-clip.offsetHeight):0);},0);
+  const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+pad+opening+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
   return Math.min(runwayMaxNotchHeight(),Math.max(114,measured));
 }
 function scheduleNotchSize() {
   if(typeof requestAnimationFrame!=='function')return;
-  cancelAnimationFrame(notch.frame);notch.frame=requestAnimationFrame(()=>{const changed=syncRunwayTreeConnectors();if(changed){scheduleNotchSize();return;}setNotch(notch.expanded,true);});
-}
-function runwayTreePathGeometry(rootRect, entries) {
-  const byIdentity=new Map(entries.map(entry=>[entry.provider+':'+entry.id,entry])),paths=[],dots=new Map();let bottom=0;
-  for(const child of entries){
-    const parentKey=Object.prototype.hasOwnProperty.call(child,'parentKey')?child.parentKey:child.parentId?child.provider+':'+child.parentId:null;
-    if(!parentKey)continue;
-    const parent=entries.find(entry=>entry.key===parentKey)||byIdentity.get(parentKey);
-    const parentRect=parent?.glanceRect||parent?.rowRect;
-    if(!parent?.nameRect||!parentRect||!child.nameRect||!child.glanceRect||parentRect.width<=0||child.glanceRect.width<=0)continue;
-    const parentDot=parent.dotRect,childDot=child.dotRect;
-    const px=Math.max(0,parentDot?.width?parentDot.left-rootRect.left+parentDot.width/2:parentRect.left-rootRect.left+2),py=parentDot?.height?parentDot.top-rootRect.top+parentDot.height/2:parent.nameRect.top-rootRect.top+Math.min(parent.nameRect.height||19,19)/2;
-    const cx=Math.max(0,childDot?.width?childDot.left-rootRect.left+childDot.width/2:child.glanceRect.left-rootRect.left+2),cy=childDot?.height?childDot.top-rootRect.top+childDot.height/2:child.nameRect.top-rootRect.top+Math.min(child.nameRect.height||19,19)/2;
-    if(![px,py,cx,cy].every(Number.isFinite)||cy<0)continue;
-    const direction=Math.sign(cx-px)||1,r=Math.max(0,Math.min(8,Math.abs(cx-px),Math.abs(cy-py)/2));
-    paths.push({d:r?`M${px} ${py}V${cy-r}Q${px} ${cy} ${px+direction*r} ${cy}H${cx}`:`M${px} ${py}V${cy}H${cx}`,from:parentKey,to:child.key||child.id,endY:cy});
-    for(const [x,y] of [[px,py],[cx,cy]])dots.set(x+':'+y,{cx:x,cy:y});
-    bottom=Math.max(bottom,cy);
-  }
-  return {width:Math.max(1,rootRect.width),height:Math.max(1,Math.ceil(bottom+2)),paths,dots:[...dots.values()]};
+  cancelAnimationFrame(notch.frame);notch.frame=requestAnimationFrame(()=>{const changed=syncRunwayRootRows();if(changed){scheduleNotchSize();return;}setNotch(notch.expanded,true);});
 }
 let treeScrollFrame=null,treeScrollListenerAttached=false;
 function scheduleRunwayTreeScrollSync(){
@@ -318,34 +305,18 @@ function setupRunwayTreeScrollSync(){
   list.addEventListener('scroll',scheduleRunwayTreeScrollSync,{passive:true});
   $('.layout')?.addEventListener?.('scroll',scheduleRunwayTreeScrollSync,{passive:true});treeScrollListenerAttached=true;
 }
-function syncRunwayTreeConnectors({updateTallRoot=true}={}) {
-  const list=$('#chat-list');if(!realDom(list)||typeof document.createElementNS!=='function')return;
-  const ns='http://www.w3.org/2000/svg',layoutHeight=updateTallRoot?($('.layout')?.clientHeight||0):0;let tallRootChanged=false;
+// A parent card too tall to stick scrolls with its agents; a stuck one is marked so it can cast its shadow.
+function syncRunwayRootRows({updateTallRoot=true}={}) {
+  const list=$('#chat-list');if(!realDom(list))return;
+  const layoutHeight=updateTallRoot?($('.layout')?.clientHeight||0):0;let tallRootChanged=false;
   for(const root of [...list.children].filter(el=>el.classList?.contains('chat'))){
     let rootRect=root.getBoundingClientRect?.();const row=root.querySelector?.('.row');let rowRect=row?.getBoundingClientRect?.();
     if(!rootRect||!row||!rowRect)continue;
     if(updateTallRoot){
-      const tallRoot=notch.mode==='inspect'&&layoutHeight>0&&rowRect.height>Math.max(50,layoutHeight/3),hasTallClass=Boolean(row.classList?.contains?.('runway-tall-root'));
+      const tallRoot=notch.mode==='inspect'&&layoutHeight>0&&rowRect.height>Math.max(60,layoutHeight/3),hasTallClass=Boolean(row.classList?.contains?.('runway-tall-root'));
       if(tallRoot!==hasTallClass){row.classList?.toggle?.('runway-tall-root',tallRoot);tallRootChanged=true;rootRect=root.getBoundingClientRect?.()||rootRect;rowRect=row.getBoundingClientRect?.()||rowRect;}
     }
-    const stuckOffset=notch.mode==='inspect'?rowRect.top-rootRect.top:0;
-    row.classList?.toggle?.('runway-root-stuck',stuckOffset>1);
-    // Measure a stuck parent where it sits unstuck, so the tree does not change as the list scrolls.
-    const unstick=rect=>rect&&stuckOffset>1?{left:rect.left,right:rect.right,width:rect.width,height:rect.height,top:rect.top-stuckOffset,bottom:rect.bottom-stuckOffset}:rect;
-    rowRect=unstick(rowRect);
-    const visible=[...root.querySelectorAll('.ag.runway-agent[data-sub]')].filter(el=>!el._leaving&&el.getClientRects?.().length!==0);
-    const entries=[{key:root.dataset.key,...(()=>{const item=state.forest?.rows.find(candidate=>candidate.key===root.dataset.key),name=row.querySelector?.('.r-title'),anchor=row.querySelector?.('.runway-refined-tree-anchor');return {provider:item?.provider,id:item?.id,parentKey:treeParentKey(item),rowRect,messageRect:rowRect,nameRect:unstick(name?.getBoundingClientRect?.()),dotRect:unstick(anchor?.getBoundingClientRect?.())};})()}];
-    for(const el of visible){const item=state.forest?.rows.find(candidate=>candidate.key===el.dataset.sub),glance=el.querySelector?.('.runway-agent-glance'),name=el.querySelector?.('.runway-agent-name'),anchor=glance?.querySelector?.('.runway-refined-tree-anchor');if(item)entries.push({key:item.key,provider:item.provider,id:item.id,parentKey:el.dataset.visibleParent||treeParentKey(item),rowRect:el.getBoundingClientRect?.(),messageRect:glance?.getBoundingClientRect?.(),nameRect:name?.getBoundingClientRect?.(),glanceRect:glance?.getBoundingClientRect?.(),dotRect:anchor?.getBoundingClientRect?.()});}
-    const geometry=runwayTreePathGeometry(rootRect,entries),paths=geometry.paths.map(path=>path.d),dots=geometry.dots;
-    let svg=[...root.children].find(el=>el.classList?.contains('runway-tree-connectors'));
-    if(!paths.length){svg?.remove();continue;}
-    const {width,height}=geometry;
-    const signature=width+':'+height+':'+paths.join('|')+':'+dots.map(dot=>dot.cx+','+dot.cy).join('|');
-    if(!svg){svg=document.createElementNS(ns,'svg');svg.setAttribute('class','runway-tree-connectors');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');root.appendChild(svg);}
-    if(svg.dataset.geometry===signature)continue;
-    svg.dataset.geometry=signature;svg.setAttribute('viewBox',`0 0 ${width} ${height}`);svg.setAttribute('width',String(width));svg.setAttribute('height',String(height));svg.replaceChildren();
-    for(const d of paths){const path=document.createElementNS(ns,'path');path.setAttribute('class','runway-tree-link');path.setAttribute('d',d);svg.appendChild(path);}
-    for(const dot of dots){const circle=document.createElementNS(ns,'circle');circle.setAttribute('class','runway-tree-dot');circle.setAttribute('cx',String(dot.cx));circle.setAttribute('cy',String(dot.cy));circle.setAttribute('r','1.7');svg.appendChild(circle);}
+    row.classList?.toggle?.('runway-root-stuck',notch.mode==='inspect'&&rowRect.top-rootRect.top>1);
   }
   return tallRootChanged;
 }
@@ -383,7 +354,7 @@ function setNotch(expanded, treeSynced=false) {
   cls(document.body,'notch-collapsed',!notch.expanded);
   cls(document.body,'notch-auto-open',notch.autoExpanded&&notch.expanded);
   cls(document.body,'notch-inspecting',mode==='inspect');
-  if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayTreeConnectors();}
+  if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayRootRows();}
   renderRunwayCounts(notch.counts);
   const api=window.pywebview?.api?.set_notch,height=notchHeight(),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
@@ -468,9 +439,43 @@ function syncCompactNotch(count,items) {
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
 }
+// One soft light on the card under the pointer. It is moved by transform only, eases to the pointer and then
+// stops asking for frames; the drift on the other live cards is a CSS animation that runs only while the
+// pointer is on the widget.
+function setupRunwayLight(widget) {
+  const light={card:null,x:0,y:0,tx:0,ty:0,at:0,frame:null};
+  const lamps=()=>light.card?[...light.card.querySelectorAll('.runway-lamp>b')]:[];
+  const place=()=>{for(const b of lamps())b.style.transform='translate3d('+light.x.toFixed(1)+'px,'+light.y.toFixed(1)+'px,0)';};
+  const step=now=>{
+    light.frame=null;if(!light.card?.isConnected)return;
+    const f=1-Math.exp(-Math.min(64,now-light.at)/1000*9);light.at=now;
+    light.x+=(light.tx-light.x)*f;light.y+=(light.ty-light.y)*f;place();
+    if(Math.abs(light.tx-light.x)>.5||Math.abs(light.ty-light.y)>.5)light.frame=requestAnimationFrame(step);
+  };
+  const release=()=>{
+    if(light.frame!=null)cancelAnimationFrame(light.frame);light.frame=null;
+    for(const b of lamps())b.style.transform='';
+    light.card?.classList.remove('runway-hot');light.card=null;
+  };
+  const stop=()=>{release();document.body.classList.remove('runway-lit');};
+  widget.addEventListener('pointermove',event=>{
+    if(notch.mode!=='inspect'||document.hidden){stop();return;}
+    document.body.classList.add('runway-lit');
+    const card=event.target?.closest?.('#chat-list .chat>.row,#chat-list .ag');
+    if(card!==light.card){release();if(!card)return;light.card=card;light.x=0;light.y=0;card.classList.add('runway-hot');}
+    if(!card)return;
+    const box=card.getBoundingClientRect();
+    light.tx=event.clientX-box.left-box.width/2;light.ty=Math.min(0,event.clientY-box.bottom);
+    if(reducedMotion()){light.x=light.tx;light.y=light.ty;place();return;}
+    if(light.frame==null){light.at=performance.now();light.frame=requestAnimationFrame(step);}
+  },{passive:true});
+  widget.addEventListener('pointerleave',stop);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+}
 function setupNotch() {
   setupRunwayTreeScrollSync();
   const widget=$('.widget');
+  setupRunwayLight(widget);
   const pointerPoint=event=>Number.isFinite(event.screenX)&&Number.isFinite(event.screenY)?{x:event.screenX,y:event.screenY}:{x:event.clientX,y:event.clientY};
   const inHeader=event=>{
     if(event.target?.closest?.('.titlebar'))return true;
@@ -886,8 +891,8 @@ function renderRunwayCounts(counts) {
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
   const chatsWord=counts.roots===1?'chat':'chats';
   const label=stale?'Live job status unavailable':counts.roots+' active chat'+(counts.roots===1?'':'s')+', '+counts.total+' active subagent'+(counts.total===1?'':'s')+', '+counts.waiting+' waiting';
-  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
-  const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2 2h8v6H5l-3 2Z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3 1v8h6M3 4h6M9 2v4M9 7v4',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M6 2v5M6 9h.01','waiting',Boolean(counts.waiting));
+  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
+  const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2.5 3.2h11v7.3H8L5 13v-2.5H2.5z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3.5 2.5v9h5.3M3.5 5h5.3M9.1 5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0M9.1 11.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M2.3 8a5.7 5.7 0 1 0 11.4 0a5.7 5.7 0 1 0-11.4 0M8 5v3.4M8 10.9v.01','waiting',Boolean(counts.waiting));
   for(const node of nodes){
     if(node._runwayCountHTML!==html){node.innerHTML=html;node._runwayCountHTML=html;}
     if(node.title!==label)node.title=label;
@@ -1370,7 +1375,8 @@ function syncPatchedAttributes(current,next) {
   const message=current.matches?.('.runway-message-indicator')&&next.matches?.('.runway-message-indicator');
   const sameMessage=message&&current.getAttribute('data-message-at')===next.getAttribute('data-message-at');
   if(message&&!sameMessage&&state.runwaySnapshotPainted)runwayMotionOnce(current,'message-arrived','runway-message-dot-arrival','.runway-message-dots i:nth-child(3)');
-  for(const attr of [...current.attributes])if(!next.hasAttribute(attr.name))current.removeAttribute(attr.name);
+  const lamp=current.parentElement?.classList?.contains?.('runway-lamp');
+  for(const attr of [...current.attributes])if(!next.hasAttribute(attr.name)&&!(lamp&&attr.name==='style'))current.removeAttribute(attr.name);
   for(const attr of [...next.attributes]){
     if(sameMessage&&attr.name==='style')continue;
     if(current.getAttribute(attr.name)!==attr.value)current.setAttribute(attr.name,attr.value);
@@ -1564,7 +1570,18 @@ function bankedResetView(banked) {
   const listed=Array.isArray(banked.items)?banked.items:[],items=listed.filter(item=>{const at=safeNumber(item?.expiresAt);return at==null||at*1000>Date.now();});
   const count=Math.round(reported)-(listed.length-items.length);if(count<1)return {text:"",tip:""};
   const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
-  return {text:"↻ "+count,tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
+  return {text:String(count),tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
+}
+const PACE_PATHS={fast:['var(--red)','M1.5 12 6 7.5l3 3L14.5 5M10.7 4.5h3.8v3.8','Too fast'],even:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','On pace'],slow:['#8fb4ff','M1.5 4 6 8.5l3-3 5.5 5.5M10.7 11.5h3.8V7.7','Slow, room to spare']};
+// Share used against share of the window gone. Under 5% of the window gone it would be a guess.
+function paceHTML(view,key) {
+  if(!view.hasValue||view.lastKnown||view.blocked||view.expired||!view.resetTarget)return '';
+  const length=(key==='fiveHour'?300:10080)*60000,left=view.resetTarget-clockNow();
+  if(!(left>0)||left>length)return '';
+  const gone=100*(length-left)/length;if(gone<5)return '';
+  const ratio=view.usedPercent/gone,[colour,path,label]=PACE_PATHS[ratio>1.1?'fast':ratio<.85?'slow':'even'];
+  const text=label+': '+Math.round(view.usedPercent)+'% used, '+Math.round(gone)+'% of the time gone';
+  return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><title>'+esc(text)+'</title><path d="'+path+'"/></svg>';
 }
 function renderResets(providers) {
   const oneLimit=providers.length===1&&Boolean(policyForSources(state.snapshot));
@@ -1588,7 +1605,7 @@ function renderResets(providers) {
     const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row");put(row,"title",view.tip);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
     const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
-    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i></span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left.innerHTML!==labelled)left.innerHTML=labelled;put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
+    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
     put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);
     const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;put(cd,"title",countdownText?(view.lastKnown?'Resets in '+countdownText:'Resets '+view.day+' '+view.time):'');attr(cd,'aria-hidden',String(!visibleCountdown));}
@@ -1721,7 +1738,17 @@ function runwayDetailHTML(chat, agent=false) {
     (agent&&owner?'<div class="runway-owner">'+esc('Delegated by '+owner)+'</div>':'');
 }
 function rowHTML(chat) {
-  return runwayTelemetryHTML(chat,false);
+  const shown=shownAgents(chat);
+  return runwayTelemetryHTML(chat,false,shown.size?foldFacts(chat.key,(chat.descendants||[]).filter(a=>shown.has(a.key))):null);
+}
+const RUNWAY_BRANCH_ICON='<svg class="runway-branch-icon" viewBox="0 0 12 12" aria-hidden="true"><circle cx="3" cy="2.5" r="1.4"/><circle cx="3" cy="9.5" r="1.4"/><circle cx="9" cy="3.5" r="1.4"/><path d="M3 3.9v4.2M9 4.9c0 1.9-2.6 1.6-5.2 3.2"/></svg>';
+// A search shows everything it can match, folded or not.
+const runwayFolded=key=>state.folded.has(key)&&!parseQuery(state.query).active;
+const foldFacts=(key,agents)=>({open:!runwayFolded(key),count:agents.length,waiting:agents.filter(runwayWaiting).length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
+function runwayFoldHTML(chat,fold) {
+  if(!fold)return '';
+  const count=fold.count+' agent'+(fold.count===1?'':'s'),waiting=fold.waiting?', '+fold.waiting+' waiting':'',failed=fold.failed?', '+fold.failed+' failed':'';
+  return '<button type="button" data-runway-slot="fold" class="runway-fold" data-action="fold" data-key="'+esc(chat.key)+'" aria-expanded="'+fold.open+'" aria-label="'+esc(count+waiting+failed)+'"><span class="runway-fold-count">'+count+'</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>'+(waiting?'<span class="runway-fold-waiting">'+waiting+'</span>':'')+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'</button>';
 }
 
 /* ---------- stat strip (section N) ---------- */
@@ -1810,7 +1837,7 @@ function runwayTitle(chat,agent=false) {
   }
   return runwayCapTitle(title||chat.title)||'Untitled';
 }
-function runwayTelemetryHTML(chat,agent=false) {
+function runwayTelemetryHTML(chat,agent=false,fold=null) {
   const currentEvidence=runwayCurrentEvidenceFresh()||chat.retainedRun===true;
   const st=ownState(chat);
   const childWaiting=(chat.descendants||[]).some(runwayWaiting),childRunning=(chat.descendants||[]).some(runwayRunning);
@@ -1824,7 +1851,8 @@ function runwayTelemetryHTML(chat,agent=false) {
   const modelChanged=runwayModelRecentlyChanged(chat);
   const modelEvent=state.modelVersions.get(chat.key||[chat.provider,chat.id].join(':'))?.highlightEventAt;
    const modelColor=chat.provider==='Claude'?'is-claude-model':'is-codex-model';
-   const modelHTML=currentEvidence&&modelText&&chat.model&&!chat.telemetryUnavailable?'<span data-runway-slot="model" class="runway-telemetry-model" title="'+esc(modelText)+'"><span class="runway-model-name '+modelColor+(modelChanged?' model-changed':'')+'"'+(modelChanged&&modelEvent?' data-model-change-at="'+modelEvent+'"':'')+'>'+esc(modelText)+'</span></span>':'';
+   const modelName=currentEvidence&&modelText&&chat.model&&!chat.telemetryUnavailable?'<span data-runway-slot="model-name" class="runway-model-name '+modelColor+(modelChanged?' model-changed':'')+'"'+(modelChanged&&modelEvent?' data-model-change-at="'+modelEvent+'"':'')+'>'+esc(modelText)+'</span>':'';
+   const modelHTML=modelName||fold?'<span data-runway-slot="model" class="runway-telemetry-model" title="'+esc(modelName?modelText:'')+'">'+modelName+runwayFoldHTML(chat,fold)+'</span>':'';
   const directionText=runwayMessageDirection(chat);
   const statusCode=runwayWaiting(chat)?'needs-input':effectiveStatus;
   const messageCapable=Boolean(agent&&hasTreeParent(chat)),hasRecentMessage=currentEvidence&&messageCapable&&runwayAgentHasNewMessage(chat);
@@ -1869,16 +1897,24 @@ function runwayTelemetryHTML(chat,agent=false) {
     // The branch says which work this is; the folder is the fallback and stays in the tooltip.
     const branch=typeof chat.branch==='string'?chat.branch.trim():'';
     const branchTitle=(isCodexChat(chat)?'Branch when this session started · ':'Branch · ')+branch+(workspacePath?'\n'+workspaceTitle:'');
-    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(branchTitle)+'" aria-label="'+esc('Branch: '+branch+(workspacePath?'. '+workspaceLabel:''))+'"><span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(workspaceTitle)+'" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
+    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(branchTitle)+'" aria-label="'+esc('Branch: '+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(workspaceTitle)+'" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
     const contextValue=context?'<span data-runway-slot="context" class="runway-refined-context">'+context+'</span>':'';
     // Without a token count the cache share has nothing to be a share of.
-    const cacheValue=!context?'':warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+warning.tone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
+    // A coloured token count says why in the same colour: the cost warning, else how full the window is.
+    const pair=runwayContextPair(chat),full=pair.tokens!=null&&pair.windowSize>0?Math.round(pair.tokens*100/pair.windowSize):null;
+    const windowTone=full==null?'':pair.tokens*100/pair.windowSize>75?'err':pair.tokens*100/pair.windowSize>50?'attn':'';
+    const reasonTone=warning?.tone==='err'||windowTone==='err'?'err':warning?.tone||windowTone;
+    const cacheValue=!context?'':warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'" title="'+esc(cachePercent==null?'':'Cache '+cachePercent+'%')+'">'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
     const visibleActivityHTML=!timerMode&&status&&['Compacting','Waiting for input','Agents running'].some(label=>activityHTML===runwayActivityMarkup(label))?'':activityHTML;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
     const awaitingSample=!contextValue&&!cacheValue&&ownCurrent&&currentEvidence&&!chat.telemetryUnavailable;
     const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" title="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';
-     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed">'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span></div>';
+    const failed=effectiveStatus==='failed'&&!runwayWaiting(chat)&&!runwayRunning(chat);
+    const provider=chat.provider==='Claude'?'cl':'cx';
+    const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
+    const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" aria-hidden="true"><b></b></i>').join('');
+     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
 
@@ -1935,8 +1971,8 @@ const isVisibleAgent = a => !runwayStoppedRun(a)&&(a.retainedRun===true||runwayV
 function trayState(chat) {
   return chat.descendants.some(isVisibleAgent)?"active":"resting";
 }
-function agentRowEntry(agent, query, visibleParent=null, visibleDepth=null) {
-  return {key:agent.key,cls:'ag runway-agent'+(query.active&&matchesQuery(agent,query)?' match':''),attrs:{'data-sub':agent.key,'data-provider':agent.provider,'data-visible-parent':visibleParent,style:'--agent-depth:'+Math.max(0,(visibleDepth??agent.depth??1)-1)},html:'<div class="runway-agent-glance">'+runwayTelemetryHTML(agent,true)+'</div>'};
+function agentRowEntry(agent, query, visibleParent=null, visibleDepth=null, fold=null) {
+  return {key:agent.key,cls:'ag runway-agent'+(fold?' has-kids':'')+(query.active&&matchesQuery(agent,query)?' match':''),attrs:{'data-sub':agent.key,'data-provider':agent.provider,'data-visible-parent':visibleParent,style:'--agent-depth:'+Math.max(0,(visibleDepth??agent.depth??1)-1)},html:'<div class="runway-agent-glance">'+runwayTelemetryHTML(agent,true,fold)+'</div>'};
 }
 const QUIET_AFTER_MS=150000,QUIET_MAX_MS=1800000;
 // A Claude chat whose process is alive but which has said nothing for a while.
@@ -1988,8 +2024,12 @@ function trayEntries(chat, query) {
   const children=new Map();
   for(const agent of agents){let parent=treeParentKey(agent),seen=new Set([agent.key]);while(parent!==chat.key&&!visible.has(parent)&&all.has(parent)&&!seen.has(parent)){seen.add(parent);parent=treeParentKey(all.get(parent));}if(!visible.has(parent))parent=chat.key;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(agent);}
   const entries=[];
-  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){entries.push(agentRowEntry(agent,query,parent.key,depth));visit(agent,depth+1);}}
-  visit(chat);return entries;
+  const below=agent=>(children.get(agent.key)||[]).flatMap(child=>[child,...below(child)]);
+  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(agent.key,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));if(!fold||fold.open)visit(agent,depth+1);}}
+  visit(chat);
+  // Later cards sit under earlier ones, so each needs its place in the stack.
+  entries.forEach((entry,index)=>{entry.attrs.style+=';--i:'+Math.min(index,28);});
+  return entries;
 }
 function traySummaryHTML(chat) { return ''; }
 
@@ -1997,7 +2037,7 @@ function traySummaryHTML(chat) { return ''; }
 /* ---------- chat list ---------- */
 function chatBlockHTML(chat, query) {
   const tray=chat.descendants.some(isVisibleAgent)?'<div class="tray runway-expanded"><div class="tray-sum"></div><div class="tray-full"><div class="tray-clip">'+trayEntries(chat,query).map(e=>'<div class="'+e.cls+'" data-key="'+esc(e.key)+'"'+attrString(e.attrs)+'>'+e.html+'</div>').join('')+'</div></div></div>':'';
-  return '<div class="chat" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
+  return '<div class="chat'+(tray?' has-agents'+(runwayFolded(chat.key)?' is-folded':''):'')+'" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
 }
 function emptyHTML(forest, providers) {
   if(notch.quiet)return "";
@@ -2024,6 +2064,8 @@ function updateChatEl(el, chat, query) {
   row.title=chat.title||"";
   const has=chat.descendants.some(isVisibleAgent);
   tray.hidden=!has;
+  cls(el,'has-agents',has);cls(el,'is-folded',has&&runwayFolded(chat.key));
+  cls(el,'is-lit',Boolean(row.querySelector?.('.runway-wash.is-live')));
   if(!has)return;
   const [sum,full]=tray.children;
   if(tray.className!=='tray runway-expanded')tray.className='tray runway-expanded';
@@ -2372,7 +2414,7 @@ function questionRowFor(anchor) {
 }
 function clearQuestionRow(pop) {
   const row=pop?.__questionRow;
-  if(row){row.style.marginBottom='';row.classList?.remove?.('has-question');}
+  if(row){row.style.paddingBottom='';row.classList?.remove?.('has-question');}
   if(pop)pop.__questionRow=null;
 }
 function placeInlineQuestion(pop, anchor) {
@@ -2389,13 +2431,14 @@ function placeInlineQuestion(pop, anchor) {
   // The panel starts where the row's name does, so the tree lines to its left stay in view.
   const title=row.querySelector?.('.runway-refined-title,.runway-agent-name')?.getBoundingClientRect?.();
   const indent=Math.max(0,Math.round((title?title.left:r.left+24)-r.left)-12);
-  pop.style.left=(r.left+indent-view.left)+'px';pop.style.top=(r.bottom-view.top)+'px';pop.style.width=Math.max(0,r.width-indent-2)+'px';
+  const grown=parseFloat(row.style.paddingBottom)||0,under=r.bottom-grown;
+  pop.style.left=(r.left+indent-view.left)+'px';pop.style.top=(under-view.top)+'px';pop.style.width=Math.max(0,r.width-indent-2)+'px';
   const height=pop.offsetHeight||0;
-  if(row.style.marginBottom!==height+'px'){row.style.marginBottom=height+'px';scheduleNotchSize();}
+  if(row.style.paddingBottom!==height+'px'){row.style.paddingBottom=height+'px';scheduleNotchSize();}
   row.classList?.add?.('has-question');pop.__questionRow=row;
   // Scrolled under the title bar or past the footer, the panel is cut exactly where its row is.
-  const edge=Math.max(box?box.top:-Infinity,Number.isFinite(headBottom)?headBottom:-Infinity);
-  const top=Number.isFinite(edge)?Math.max(0,edge-r.bottom):0,bottom=box?Math.max(0,r.bottom+height-box.bottom):0;
+  const edge=Math.max(box?box.top:-Infinity,!own&&Number.isFinite(headBottom)?headBottom:-Infinity);
+  const top=Number.isFinite(edge)?Math.max(0,edge-under):0,bottom=box?Math.max(0,under+height-box.bottom):0;
   pop.style.clipPath=top||bottom?'inset('+Math.min(top,height)+'px 0 '+Math.min(bottom,height)+'px 0)':'';
   return true;
 }
@@ -3031,7 +3074,42 @@ function jumpTo(target, sub) {
   focus.classList.remove("flash");void focus.offsetWidth;focus.classList.add("flash");
   setTimeout(()=>focus.classList.remove("flash"),1300);
 }
+// The card and every card above it in the tree.
+function runwayLineage(key) {
+  const rows=state.forest?.rows||[],byKey=new Map(rows.map(chat=>[chat.key,chat])),keys=[],seen=new Set();
+  for(let chat=byKey.get(key);chat&&!seen.has(chat.key);chat=byKey.get(treeParentKey(chat))){seen.add(chat.key);keys.push(chat.key);}
+  return keys;
+}
+function setFolded(keys,folded) {
+  let changed=false;
+  for(const key of keys){if(state.folded.has(key)===folded)continue;changed=true;if(folded)state.folded.add(key);else state.folded.delete(key);}
+  if(!changed)return false;
+  saveFolded();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
+  return true;
+}
+function toggleFold(key) {
+  const opening=state.folded.has(key);
+  setFolded([key],!opening);
+  const root=[...($('#chat-list')?.children||[])].find(el=>el.dataset?.key===key);
+  if(!opening||reducedMotion())return;
+  if(root)slideTray(root);
+  else{const card=[...(document.querySelectorAll?.('.ag.runway-agent[data-sub]')||[])].find(el=>el.dataset.sub===key);
+    for(const next of runwaySheetsBelow(card))runwayMotionOnce(next,'sheet-arrived','runway-sheet-in');}
+}
+function runwaySheetsBelow(card) {
+  const out=[];if(!card?.style)return out;
+  const depth=el=>Number(el.style.getPropertyValue('--agent-depth'));
+  for(let next=card.nextElementSibling;next&&depth(next)>depth(card);next=next.nextElementSibling)out.push(next);
+  return out;
+}
+// The tray grows over a few hundred milliseconds; size the window for where it will end up.
+function slideTray(root) {
+  root._unfolding=true;clearTimeout(root._unfoldTimer);
+  root._unfoldTimer=setTimeout(()=>{root._unfolding=false;scheduleNotchSize();},420);
+  scheduleNotchSize();
+}
 function handleClick(event) {
+  const hadPopover=Boolean(state.popover);
   const button=event.target.closest("[data-action]");
   const pop=$("#popover");
   // A question set aside by search or Insights is dismissed by any click that is not part of those.
@@ -3046,8 +3124,14 @@ function handleClick(event) {
     else if(asking&&['dashboard','open-settings'].includes(button?.dataset.action))parkQuestion();
     else closePopover();
   }
-  if(!button)return;
+  if(!button){
+    // The whole parent card folds, but never while a question is open, text is selected or a control was hit.
+    const card=!hadPopover&&!event.target?.closest?.('button,a,input,#popover,[data-action]')&&event.target?.closest?.('.chat.has-agents>.row,.ag.has-kids');
+    if(card&&!String(window.getSelection?.()||'')){const fold=card.querySelector?.('.runway-fold');if(fold)toggleFold(fold.dataset.key);}
+    return;
+  }
   const {action,key}=button.dataset;
+  if(action==='fold'){toggleFold(key);return;}
   if(action==='widget-lock'){void toggleWidgetLock();return;}
   if(action==='open-settings'){openDashboard('settings');return;}
   if(action==='jump-waiting'){jumpToWaiting();return;}
@@ -3063,6 +3147,8 @@ function handleClick(event) {
   else if(action==="open"){openInCodex(button.dataset.thread,button);return;}
   else if(action==="runway-question"){
     const chat=state.forest?.rows.find(item=>item.key===key);if(!chat||!runwayWaiting(chat))return;
+    // A waiting question opens its chat: the card it sits under has to be on screen.
+    setFolded(runwayLineage(chat.key).filter((item,index,all)=>index>0||all.length===1),false);
     if(!isCodexChat(chat)){openQuestion(chat,button);return;}
     openInCodex(chat.id,button);return;
   }
@@ -3097,10 +3183,10 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,toggleFold,paceHTML,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
-  setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,runwayTreePathGeometry,
+  setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,
   normalizeStatus,statusRank,contextTone,fmt,money,safeNumber,agentLabel,modelLabel,runwayStatus,runwayActivityAge,runwayActivityEvidence,runwayDetailHTML,runwayTelemetryHTML,jumpTo,isAutoReview,setWindow,filesHTML,optionsHTML,copyAndOpenAnswer,queueAnswer,analyticsHTML,renderAnalytics,renderGreeterStatus};
 Object.assign(window.__tokenTrackerTest,{sourceNames,effectiveSource,setSource,updateSourceSwitch,providersFor,limitProvidersFor,liveIdentity,resumeCommand,runwayExecutionView,runwayWaiting,isAsking,runwayVisibleActive,applyIdentityPayload,policyWarningHTML,validPublicProviderPolicy,initialActiveSource,openDashboard,closeDashboard,dashboardState});window.__tokenTrackerTest.bankedResetView=bankedResetView;Object.assign(window.__tokenTrackerTest,{setProviderDisplay,providerDisplayOf,policySourceNames,shownLimits,treeProvidersFor,renderLimits,applyWatcherLimits,quotaBootstrapTargets});window.__tokenTrackerTest.widgetLock=widgetLock;window.__tokenTrackerTest.loadQuota=loadQuota;window.__tokenTrackerTest.loadProviderPolicy=loadProviderPolicy;window.__tokenTrackerTest.quotaBootstrap=quotaBootstrap;window.__tokenTrackerTest.quotaLoader=quotaLoader;window.__tokenTrackerTest.validQuotaMetadata=validQuotaMetadata;
 if(!window.__TOKEN_TRACKER_TEST__){

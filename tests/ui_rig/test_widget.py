@@ -498,8 +498,7 @@ def test_parent_and_child_job_titles_ellipsis_on_one_line(page):
             <span class="runway-refined-status t-live"><span class="runway-status-timer" title="Running"><span class="runway-refined-elapsed">1h 05m</span></span></span><span class="runway-refined-activity"></span>
             <span class="runway-refined-path"></span><span class="runway-refined-tokens"></span>
           </div>`;
-          document.querySelector('#chat-list').innerHTML = `<div class="chat"><div class="row">${row('r-title', title, 'feature/branch')}</div></div>
-            <div class="ag runway-agent"><div class="runway-agent-glance">${childRow(title)}</div></div>`;
+          document.querySelector('#chat-list').innerHTML = `<div class="chat"><div class="row">${row('r-title', title, 'feature/branch')}</div><div class="tray"><div class="tray-full"><div class="tray-clip"><div class="ag runway-agent" style="--agent-depth:0"><div class="runway-agent-glance">${childRow(title)}</div></div></div></div></div></div>`;
         }""")
         metrics = page.locator("#chat-list .runway-refined-title > span").evaluate_all("""els => els.map(el => {
           const label=el.querySelector('.runway-agent-label'), style=getComputedStyle(label), titleStyle=getComputedStyle(el), box=el.getBoundingClientRect();
@@ -519,8 +518,8 @@ def test_parent_and_child_job_titles_ellipsis_on_one_line(page):
         # The child keeps the parent's single band: its timer sits beside its title, not on a lower line.
         assert child["titleTop"] - 1 <= child["timingMid"] <= child["titleBottom"] + 1, (width, metrics)
         assert child["rowHeight"] <= parent["rowHeight"] + 1, (width, metrics)
-        # The child name takes over the freed timing column.
-        assert child["titleWidth"] >= parent["titleWidth"] + 50, (width, metrics)
+        # A card has no separate timing column: a child name keeps its track, less only its sheet's inset.
+        assert child["titleWidth"] >= parent["titleWidth"] - 24, (width, metrics)
 
 
 def test_recent_standalone_failure_is_visible_with_muted_age(page):
@@ -546,7 +545,7 @@ def test_child_timer_takes_the_status_column_in_the_dot_tone(page):
           document.body.classList.add('runway-compact'); document.body.dataset.notchMode='inspect';
           const parent=`<div class="runway-refined-row"><span class="runway-refined-title"><span class="r-title"><span class="runway-agent-label">Job title</span></span></span><span class="runway-refined-timing"><span class="runway-refined-elapsed">2m 00s</span></span><span class="runway-refined-status t-live">Running</span><span class="runway-refined-activity"><span class="runway-activity">Reading app.js</span></span><span class="runway-refined-path">feature/branch</span><span class="runway-refined-tokens"></span></div>`;
           const child=`<div class="runway-refined-row"><span class="runway-refined-title"><span class="runway-agent-name"><span class="runway-agent-label">Child job</span></span></span><span class="runway-refined-status t-attn"><button class="runway-waiting-link runway-status-timer"><span class="runway-refined-elapsed">1m 00s</span></button></span><span class="runway-refined-activity"><span class="runway-activity">Waiting for input</span></span><span class="runway-refined-path"></span><span class="runway-refined-tokens"></span></div>`;
-          document.querySelector('#chat-list').innerHTML=`<div class="chat"><div class="row">${parent}</div><div class="ag runway-agent"><div class="runway-agent-glance">${child}</div></div></div>`;
+          document.querySelector('#chat-list').innerHTML=`<div class="chat"><div class="row">${parent}</div><div class="tray"><div class="tray-full"><div class="tray-clip"><div class="ag runway-agent" style="--agent-depth:0"><div class="runway-agent-glance">${child}</div></div></div></div></div></div>`;
         }""")
         cells = page.locator("#chat-list .runway-refined-status").evaluate_all("""els => els.map(el => {
           const r=el.getBoundingClientRect(), row=el.closest('.runway-refined-row'), timer=row.querySelector('.runway-refined-elapsed'), t=timer.getBoundingClientRect(), a=row.querySelector('.runway-activity').getBoundingClientRect();
