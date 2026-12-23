@@ -639,6 +639,23 @@ def verification_debt_bytes(conn: sqlite3.Connection, providers: list[str]) -> i
     return total
 
 
+def oldest_debt_epoch(conn: sqlite3.Connection, providers: list[str]) -> float | None:
+    """When the oldest verification still open among these providers was first deferred."""
+    if not providers:
+        return None
+    placeholders = ",".join("?" for _ in providers)
+    oldest = None
+    for (raw,) in conn.execute(f"SELECT state FROM sources WHERE provider IN ({placeholders}) "
+                               "AND state LIKE '%\"verification_debt\"%'", providers):
+        try:
+            since = json.loads(raw)["verification_debt"]["first_deferred_epoch"]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if oldest is None or since < oldest:
+            oldest = since
+    return oldest
+
+
 def unverified_sources(conn: sqlite3.Connection, provider: str) -> list[dict[str, Any]]:
     """Persisted sources of one provider whose state holds provisional facts or an open verification."""
     rows = conn.execute("SELECT path_key, generation, byte_offset, head_key, state FROM sources WHERE provider=? "
