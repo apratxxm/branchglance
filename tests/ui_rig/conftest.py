@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "screenshots"))
-from fixture_server import Handler, fixtures  # noqa: E402
+from fixture_server import Handler, breakdown, fixtures  # noqa: E402
 
 
 def pytest_configure(config):
@@ -45,12 +45,15 @@ class RigHandler(Handler):
         super().do_GET()
 
 
-@pytest.fixture(scope="session")
+# One per test: the fictional chats are stamped when the server starts, and the list drops rows from a stale snapshot.
+@pytest.fixture
 def server():
     responses = fixtures()
     responses.update({
         "/api/ledger": {"ok": True},
-        "/api/ledger/status": {"ok": True, "state": "disabled"},
+        "/api/ledger/status": {"ok": True, "state": "live", "pendingBytes": 0, "purging": [], "lastPurge": None,
+                               "collect": {}},
+        "/api/ledger/breakdown": breakdown,  # called per request with the requested range
         "/api/features": {"ok": True, "features": {}},
         "/api/statusline": {"ok": True, "connected": False},
         "/api/debug-report": {"report": "Fictional debug report"},

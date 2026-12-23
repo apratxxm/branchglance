@@ -8,7 +8,6 @@ CONTENT = "#dashboard-content"
 SETTINGS_SCROLLER = "#dashboard-settings"
 RANGE = "[data-dashboard-range]"
 METRIC = "[data-dashboard-metric]"
-PROVIDERS = "[data-dashboard-provider]"
 HERO = ".dash-hero"
 ACTION = '[data-dashboard-action="{}"]'
 CLOCK = "[data-dashboard-clock]"

@@ -1129,8 +1129,9 @@ def test_dashboard_assets_expose_insights_controls_without_settings_token_access
     assert 'window.TokenTrackerSetClockFormat' in dashboard
     assert 'TokenTrackerFormatModel' in dashboard
     assert 'X-Branchglance-Settings-Token' not in dashboard and 'settingsToken' not in dashboard
-    assert '.dash-views' in styles and 'prefers-reduced-motion:reduce' in styles
-    assert '.area-fill.claude' in styles and '.area-fill.codex' in styles
+    assert '.iw' in styles and 'prefers-reduced-motion:reduce' in styles
+    assert '/api/ledger/breakdown?range=' in dashboard
+    assert '--cx' in styles and '--cl' in styles
 
 
 @pytest.mark.parametrize("during", ["http", "limit_reset", pytest.param("window", marks=pytest.mark.skipif(

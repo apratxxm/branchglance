@@ -101,31 +101,22 @@ def test_dashboard_fills_its_box(fixed, tab, width, height):
     shot(fixed, tab)
 
 
-@pytest.mark.parametrize("height", [609, 548, 478])
-@pytest.mark.parametrize("view", ["usage", "models", "work"])
-def test_every_graph_is_whole_or_reachable(fixed, height, view):
+@pytest.mark.parametrize("height", [616, 554, 478])
+def test_every_insights_panel_is_whole_or_reachable(fixed, height):
     fixed.evaluate("()=>{window.pywebview.api.set_notch=async()=>{};window.tokenTrackerOpenDashboard('insights')}")
-    fixed.wait_for_timeout(400)
+    fixed.wait_for_selector("#dashboard-insights .iw:not(.loading) .i-p")
     box(fixed, 806, height)
-    fixed.evaluate("""() => {
-      const s=TokenTrackerDashboard.state, kinds=['build','review','research','check','chore','lead','design'];
-      s.insights.providers.forEach(p => ['a','b','c','d'].forEach((x,i) => p.models.push({name:p.name==='Codex'?`gpt-5.${i}-codex`:`claude-${x}-5-5`,tokens:1e6*(i+2),apiEquivalentCost:i+1})));
-      const models=s.insights.providers.flatMap(p=>p.models.map(m=>[p.name,m.name,m.tokens]));
-      s.ledger={rows:models.flatMap(([provider,modelId,t],i)=>kinds.map((kind,j)=>({provider,modelId,kind,totalTokens:Math.round(t/(1+(i+j)%5)),knownCostUsd:1,costComplete:true}))),coverage:{},service:{}};
-      s.ledgerRange=s.range; s.renderKey=''; TokenTrackerDashboard.render();
-    }""")
-    fixed.locator(f'[data-dashboard-view="{view}"]').click()
     fixed.wait_for_timeout(500)
-    result = fixed.evaluate("""view => {
-      const stage=document.querySelector('.dash-stage').getBoundingClientRect(), pane=document.querySelector(`.dash-pane[data-pane="${view}"]`);
-      const panel=document.querySelector('#dashboard-insights');
-      const parts=[...pane.querySelectorAll('.dash-chart,.dash-date,.dash-slice-row,.dash-slice-detail.is-on > *')].map(el=>el.getBoundingClientRect());
-      const bottom=Math.max(...parts.map(r=>r.bottom));
+    assert not inside(fixed, "#dashboard-insights .i-hero, #dashboard-insights .i-p")
+    result = fixed.evaluate("""() => {
+      const panel=document.querySelector('#dashboard-insights'), over=panel.scrollHeight-panel.clientHeight;
       panel.scrollTop=panel.scrollHeight;
-      return {count:parts.length, below:bottom-stage.bottom, hidden:document.querySelector('.dash-stage').getBoundingClientRect().bottom-panel.getBoundingClientRect().bottom,
-        chart:pane.querySelector('.dash-chart')?.getBoundingClientRect().height ?? null};
-    }""", view)
-    assert result["count"] > 1, result
-    assert result["below"] <= 1 and result["hidden"] <= 1, result
-    if view == "usage":
-        assert result["chart"] >= 150, result
+      const parts=[...panel.querySelectorAll('.i-p')], bottom=Math.max(...parts.map(e=>e.getBoundingClientRect().bottom));
+      // Each panel's own content is inside it, not cut off.
+      const cut=parts.filter(e=>{const r=e.getBoundingClientRect(), b=e.querySelector('.i-b').getBoundingClientRect(); return b.bottom>r.bottom+1;}).map(e=>e.dataset.id);
+      return {count:parts.length, over, hidden:bottom-panel.getBoundingClientRect().bottom, cut};
+    }""")
+    assert result["count"] == 3 and result["hidden"] <= 1 and not result["cut"], result
+    # 616 is the window the page asks for: 40 of header and the rest at 1.12. A shorter screen scrolls.
+    if height == 616:
+        assert result["over"] <= 1, result
