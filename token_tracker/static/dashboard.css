@@ -292,7 +292,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .lb:hover>rect,.iw .lb.me>rect{stroke:rgb(206 212 232/.55);}
 .iw .i-wl,.iw .i-wl i{position:absolute;top:0;pointer-events:none;}
 .iw .i-wl i{inset:0;overflow:hidden;mask-repeat:no-repeat;mask-size:100% 100%;}
-.iw .i-wl u{position:absolute;top:0;bottom:0;left:0;width:110px;opacity:0;background:linear-gradient(90deg,transparent,var(--c) 45%,#fff 70%,transparent);}
+.iw .i-wl u{position:absolute;top:0;bottom:0;left:0;width:180px;opacity:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--c) 75%,transparent) 30%,color-mix(in srgb,var(--c) 62%,#fff) 55%,color-mix(in srgb,var(--c) 75%,transparent) 78%,transparent);}
 .iw .hit{fill:transparent;stroke:transparent;stroke-width:7;pointer-events:all;}
 .iw .lb,.iw .li{transition:opacity 200ms;}
 .iw .no{opacity:.7;}
@@ -313,14 +313,15 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .nn{fill:var(--sub);}
 .iw .v{fill:#fff;font-weight:600;}
 .iw .off{opacity:.2;}
-.iw .rs{position:absolute;right:0;width:70px;height:22px;transition:opacity 200ms;}
+.iw .rs{position:absolute;right:0;width:104px;height:22px;display:flex;align-items:center;gap:6px;transition:opacity 200ms;}
 .iw .rs.no{opacity:.4;}
-.iw .rs div{position:absolute;left:0;bottom:0;display:flex;gap:1px;height:4px;}
-.iw .rs i{position:relative;border-radius:2px;overflow:hidden;transition:width 260ms;}
+.iw .rs>div{flex:none;display:flex;gap:1px;height:4px;}
+.iw .rs i{display:block;position:relative;border-radius:2px;overflow:hidden;transition:width 260ms;}
 .iw .rs i::before{content:"";position:absolute;inset:0;background:var(--c);opacity:.25;}
 .iw .rs u{position:absolute;inset:0 auto 0 0;background:var(--c);transition:width 260ms;}
-.iw .cn,.iw .hi{position:absolute;left:0;top:1px;font-size:12px;line-height:14px;white-space:nowrap;font-weight:600;transition:opacity 200ms;}
-.iw .cn{display:flex;gap:7px;opacity:0;}
+.iw .tl{display:grid;}
+.iw .cn,.iw .hi{grid-area:1/1;font-size:12px;line-height:14px;white-space:nowrap;font-weight:600;transition:opacity 200ms;}
+.iw .cn{display:flex;gap:5px;opacity:0;}
 .iw .cn b:empty{display:none;}
 .iw .rs:hover .cn,.iw .rs:focus .cn,.iw .rs.me .cn,.iw.kept .rs:not(.no) .cn{opacity:1;}
 .iw .rs:hover .hi,.iw .rs:focus .hi,.iw .rs.me .hi,.iw.kept .rs:not(.no) .hi{opacity:0;}

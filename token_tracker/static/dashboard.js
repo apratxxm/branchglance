@@ -247,7 +247,7 @@ const InsightsPage=(()=>{
   const PROVIDERS=["Codex","Claude"];
   const COLOR={Codex:"var(--cx)",Claude:"var(--cl)"},TEXT={Codex:"var(--d-codex-text)",Claude:"var(--d-claude-text)"};
   const colorOf=p=>COLOR[p]||"var(--sub)",textOf=p=>TEXT[p]||"var(--sub)";
-  const PART=["Writing answers","Reading new text","Re-reading old text"],PART_SHORT=["Writing","New text","Re-reading"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"];
+  const PART=["Writing answers","Reading new text","Re-reading old text"],PART_SHORT=["Writing","New text","Re-read"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"];
   const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
   const RESULT=["ok","mid","bad"],RESULT_COLOR=["var(--grn)","var(--yel)","var(--red)"],CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
   const still=()=>reducedMotion();
@@ -395,7 +395,7 @@ const InsightsPage=(()=>{
 
   // ---- Models, work and results: which model did which work, and how that work ended
   // Each model and kind is a block; fine wires join them, more of them for more spend.
-  const WIRES=7,PULSE_W=110,PULSE_MS=1300,PULSE_A=.95;
+  const WIRES=7,PULSE_W=180,PULSE_MS=2000,PULSE_A=.9;
   let pulses=[],hoverWork=false,lightWires=null;
   function workPanel(w){
     const m=M(),jobs=m.jobs,tagged=m.tagged,results=tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
@@ -406,7 +406,7 @@ const InsightsPage=(()=>{
     const rest=k=>k==="~"||k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
     const mo=order(byModel),ko=order(byKind);
     const rcol=results&&!nar,pitch=nar?40:27,bh=nar?34:22,H=Math.max(mo.length,ko.length,nar?0:CAP)*pitch;
-    const lw=nar?Math.round(w*.38):168,kw=nar?Math.round(w*.34):136,rw=rcol?70:0,x1=w-kw-(rw?rw+12:0),span=x1-lw;
+    const lw=nar?Math.round(w*.38):168,kw=nar?Math.round(w*.34):136,rw=rcol?104:0,x1=w-kw-(rw?rw+12:0),span=x1-lw;
     const cy=(list,n)=>list.indexOf(n)*pitch+bh/2;
     const providerOf=n=>n==="~"?null:providerOfModel(n);
     // Wires leave and arrive evenly spaced, in the order of the block at the other end, so they do not cross at a block.
@@ -431,9 +431,11 @@ const InsightsPage=(()=>{
     // Results share one scale, so one job looks like one job.
     const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>jobs.some(j=>kindKeyOf(j)===k)):[],baseCount=new Map(jobKinds.map(k=>[k,count(k,()=>true)]));
-    const px=70/Math.max(10,...jobKinds.map(k=>tot(baseCount.get(k))));
-    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${ko.indexOf(k)*pitch}px"><span class="cn">${RESULT.map((_,i)=>`<b style="color:${RESULT_COLOR[i]}"></b>`).join("")}</span>${k==="Review"?'<b class="hi red"></b>':""}<div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><u></u></i>`).join("")}</div></div>`).join(""):"";
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
+    // The words after a bar (the counts, or "N high") share one slot; the longest bar fills what is left of the column.
+    const words=k=>{const c=baseCount.get(k).filter(Boolean);return Math.max(c.join("").length*7+5*(c.length-1),k==="Review"?(String(found(j=>kindKeyOf(j)===k)[0]).length+5)*6.5:0);};
+    const px=(rw-8-Math.max(30,...jobKinds.map(words)))/Math.max(10,...jobKinds.map(k=>tot(baseCount.get(k))));
+    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${ko.indexOf(k)*pitch}px"><div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><u></u></i>`).join("")}</div><span class="tl"><span class="cn">${RESULT.map((_,i)=>`<b style="color:${RESULT_COLOR[i]}"></b>`).join("")}</span>${k==="Review"?'<b class="hi red"></b>':""}</span></div>`).join(""):"";
     const matches=s=>{if(!s||kindOfSel(s)==="x")return ()=>true;const g=weight(s);return j=>g(j)>0;};
     const reviewText=(v,short)=>`${short?"":"Found "}<span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`;
     const light=`<div class="i-wl" aria-hidden="true" style="left:${lw}px;width:${span}px;height:${H}px">${PROVIDERS.map(p=>`<i data-p="${p}" style="--c:${colorOf(p)}"><u></u></i>`).join("")}</div>`;
@@ -489,7 +491,7 @@ const InsightsPage=(()=>{
     const at=lightWires;if(!at)return;
     for(const layer of $$(".i-wl i",el)){
       const d=[...chosen.values()].filter(r=>r.c===layer.dataset.p).map(r=>r.d).join("");
-      const url=d?`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${at.w}" height="${at.h}" viewBox="${at.x} 0 ${at.w} ${at.h}"><path d="${d}" fill="none" stroke="#000" stroke-width="1.7"/></svg>`)}")`:"";
+      const url=d?`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${at.w}" height="${at.h}" viewBox="${at.x} 0 ${at.w} ${at.h}"><path d="${d}" fill="none" stroke="#000" stroke-width="5" stroke-opacity=".18"/><path d="${d}" fill="none" stroke="#000" stroke-width="1.6"/></svg>`)}")`:"";
       if(layer.dataset.url!==url){layer.dataset.url=url;layer.style.maskImage=url;layer.style.webkitMaskImage=url;layer.hidden=!url;}
     }
   }
@@ -500,7 +502,8 @@ const InsightsPage=(()=>{
     const el=panels.work?.el;
     if(still()||document.hidden||!el||!lightWires)return;
     for(const u of $$(".i-wl i:not([hidden]) u",el)){
-      const a=u.animate?.([{transform:`translateX(${-PULSE_W}px)`,opacity:PULSE_A},{transform:`translateX(${lightWires.w}px)`,opacity:PULSE_A}],{duration:PULSE_MS,iterations:times,easing:"linear"});
+      // It fades in and out inside the wires, so no pass starts or ends with a jump.
+      const a=u.animate?.([{transform:`translateX(${-PULSE_W*.6}px)`,opacity:0},{opacity:PULSE_A,offset:.25},{opacity:PULSE_A,offset:.75},{transform:`translateX(${lightWires.w-PULSE_W*.4}px)`,opacity:0}],{duration:PULSE_MS,iterations:times,easing:"ease-in-out"});
       if(a)pulses.push(a);
     }
   }
