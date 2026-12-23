@@ -583,13 +583,11 @@ def test_overflowing_job_list_stays_keyboard_scrollable_without_a_more_cue(page)
 
 def test_locked_widget_dims_recenter_and_explains_why(page):
     page.evaluate("() => window.tokenTrackerInspect()")
-    lock = page.locator("#widget-lock")
-    expect(lock).to_be_visible()
-    if lock.get_attribute("aria-pressed") != "true":
-        lock.click()
+    expect(page.locator("#widget-lock")).to_have_count(0)
+    page.evaluate("() => window.tokenTrackerSetWidgetLock({locked: true, expanded: true, revision: 1000000})")
     recenter = page.locator("#window-recenter")
     expect(recenter).to_have_attribute("aria-disabled", "true")
-    expect(recenter).to_have_attribute("title", "Unlock the widget to move it")
+    expect(recenter).to_have_attribute("title", "Position is held. Turn off Hold position in Settings to move the widget.")
     assert recenter.evaluate("el => el.disabled && Number.parseFloat(getComputedStyle(el).opacity) < 1")
 
 

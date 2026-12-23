@@ -3,7 +3,6 @@ function waitForBridge(promise,timeoutMs=10000,message="Native action timed out.
 function updateQueueCapability(){const root=typeof document!=="undefined"?document.documentElement:null,api=typeof window!=="undefined"?window.pywebview?.api:null;if(root?.classList)root.classList.toggle("queue-capable",typeof api?.queue_message==="function");}
 if(typeof window!=="undefined")window.addEventListener?.("pywebviewready",updateQueueCapability);
 updateQueueCapability();
-const RUNWAY_REFRESH_ICON='<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.55L13 6M13 3v3h-3"/></svg>';
 function preferredClockCycle(){try{return localStorage.getItem('branchglanceClockFormat')==='24'?'h23':'h12';}catch{return 'h12';}}
 let compactClockFormatter=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hourCycle:preferredClockCycle()});
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
@@ -70,20 +69,10 @@ const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:f
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
 const dashboardState={open:false,returnMode:null,restoreMode:null,closing:false,swapping:false,generation:0,timer:null,returnHeight:110,height:608};
 let compactInputModality='pointer';
-const lockIcon=locked=>'<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7.2" width="9" height="6.3" rx="1.6"/>'+(locked?'<path d="M5.5 7.2V5a2.5 2.5 0 0 1 5 0v2.2"/>':'<path d="M5.5 7.2V5a2.5 2.5 0 0 1 4.8-1"/>')+'</svg>';
-function updateWidgetLockButton() {
-  const button=$('#widget-lock');if(!button)return;
-  const label=widgetLock.locked?'Release position':'Hold position';
-  const title=widgetLock.locked?'Release position to move the widget. Prevents automatic repositioning.':'Lock widget position. Prevents automatic repositioning.';
-  button.disabled=widgetLock.pending||!widgetLock.known;
-  button.setAttribute?.('aria-pressed',String(widgetLock.locked));button.setAttribute?.('aria-label',label);button.title=title;
-  if(button.innerHTML!==lockIcon(widgetLock.locked))button.innerHTML=lockIcon(widgetLock.locked);
-  updateRecenterButton();
-}
 function updateRecenterButton() {
   const button=$('#window-recenter');if(!button)return;
   button.disabled=!widgetLock.known||widgetLock.pending||widgetLock.locked;button.setAttribute?.('aria-disabled',String(button.disabled));
-  button.title=widgetLock.locked?'Unlock the widget to move it':'Recenter widget';
+  button.title=widgetLock.locked?'Position is held. Turn off Hold position in Settings to move the widget.':'Recenter widget';
 }
 function updateKeepOpenButton() {
   const button=$('#widget-keep-open');if(!button)return;
@@ -156,7 +145,7 @@ function applyWidgetLock(value) {
   if(!value||typeof value.locked!=='boolean'||typeof value.expanded!=='boolean'||!Number.isSafeInteger(value.revision)||value.revision<0||value.revision<widgetLock.revision)return false;
   widgetLock.known=true;widgetLock.revision=value.revision;widgetLock.locked=value.locked;widgetLock.expanded=value.expanded;
   if(typeof value.keepOpen==='boolean'&&Number.isSafeInteger(value.keepOpenRevision))applyKeepOpen({keepOpen:value.keepOpen,keepOpenRevision:value.keepOpenRevision});
-  updateWidgetLockButton();setNotch(notch.expanded,true);return true;
+  updateRecenterButton();setNotch(notch.expanded,true);return true;
 }
 async function syncWidgetLock() {
   const initial=!widgetLock.known;
@@ -167,16 +156,16 @@ async function syncWidgetLock() {
   }catch{return null;}
 }
 async function setWidgetLock(locked) {
-  const button=$('#widget-lock'),api=window.pywebview?.api?.set_widget_lock;
+  const api=window.pywebview?.api?.set_widget_lock;
   if(widgetLock.pending||!widgetLock.known||typeof locked!=='boolean'||typeof api!=='function')return false;
   const expectedRevision=widgetLock.revision;
-  widgetLock.pending=true;updateWidgetLockButton();
+  widgetLock.pending=true;updateRecenterButton();
   try{
     const result=await waitForBridge(api(locked,notch.expanded,null,expectedRevision),10000,"Widget lock update timed out.");
     if(!applyWidgetLock(result))return false;
     return widgetLock.locked===locked;
   }catch{return false;}
-  finally{widgetLock.pending=false;updateWidgetLockButton();}
+  finally{widgetLock.pending=false;updateRecenterButton();}
 }
 async function toggleWidgetLock(){if(widgetLock.pending)return false;return setWidgetLock(!widgetLock.locked);}
 async function recenterWidget(){
@@ -339,7 +328,7 @@ function setNotch(expanded, treeSynced=false) {
   const dashboardView=$('#dashboard-view'),dashboardVisible=mode==='dashboard';
   if(dashboardView){put(dashboardView,'hidden',!dashboardVisible&&!dashboardState.swapping);put(dashboardView,'inert',!dashboardVisible);attr(dashboardView,'aria-hidden',String(!dashboardVisible));}
   const hidden=!notch.expanded,sections=[$('.chats'),$('.totals')].filter(Boolean);
-  if(hidden&&sections.some(section=>section.contains?.(document.activeElement)))$('#sync-age')?.focus?.({preventScroll:true});
+  if(hidden&&sections.some(section=>section.contains?.(document.activeElement)))$('#dashboard-open')?.focus?.({preventScroll:true});
   for(const section of sections){if(section.inert!==hidden)section.inert=hidden;if(section.getAttribute?.('aria-hidden')!==String(hidden))section.setAttribute?.('aria-hidden',String(hidden));}
   for(const name of ['idle','rest','controls','inspect','dashboard'])cls(document.body,'compact-'+name,mode===name);
   clearTimeout(pageBox.leaveTimer);pageBox.leaveTimer=null;
@@ -508,7 +497,7 @@ function setupNotch() {
   window.addEventListener('pywebviewready',()=>{notch.sent=null;compactBridge.appliedSignature=null;compactBridge.pending=null;void syncKeepOpen();void syncWidgetLock().then(()=>syncMonitors());});
   if(window.pywebview?.api?.get_widget_lock)void syncWidgetLock().then(()=>syncMonitors());
   $('#window-recenter')?.addEventListener('click',()=>{void recenterWidget();});
-  updateWidgetLockButton();updateKeepOpenButton();void syncKeepOpen();
+  updateRecenterButton();updateKeepOpenButton();void syncKeepOpen();
   syncMonitors();
   setInterval(syncMonitors,10000);
   setNotch(false);
@@ -1742,9 +1731,9 @@ function runwayContextFactsHTML(chat) {
   if(tokens==null||windowSize==null)return '';
   const pct=windowSize>0&&tokens!=null?tokens*100/windowSize:null;
   const tone=pct==null?'':pct>75?'err':pct>50?'attn':'';
-  const headroom=tokens!=null&&windowSize!=null?Math.max(0,windowSize-tokens):null;
+  const over=tokens>windowSize,headroom=Math.abs(windowSize-tokens);
   const observed=pair.observed;
-  return '<div class="facts runway-context-facts"><div><span class="f-l">Recorded usage</span><span class="f-v"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+fmt(windowSize)+'</span></span></div><div><span class="f-l">Headroom</span><span class="f-v">'+fmt(headroom)+'</span></div></div>';
+  return '<div class="facts runway-context-facts"><div><span class="f-l">Recorded usage</span><span class="f-v"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+fmt(windowSize)+'</span></span></div><div><span class="f-l">'+(over?'Over limit by':'Headroom')+'</span><span class="f-v'+(over?' t-err':'')+'">'+fmt(headroom)+'</span></div></div>';
 }
 function runwayDetailHTML(chat, agent=false) {
   const currentEvidence=runwayCurrentEvidenceFresh(),run=currentEvidence?runInfo(chat):null,note=currentEvidence?runwayStateNote(chat):'';
@@ -1930,7 +1919,10 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const pair=runwayContextPair(chat),full=pair.tokens!=null&&pair.windowSize>0?Math.round(pair.tokens*100/pair.windowSize):null;
     const windowTone=full==null?'':pair.tokens*100/pair.windowSize>75?'err':pair.tokens*100/pair.windowSize>50?'attn':'';
     const reasonTone=warning?.tone==='err'||windowTone==='err'?'err':warning?.tone||windowTone;
-    const cacheValue=!context?'':warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'" title="'+esc(cachePercent==null?'':'Cache '+cachePercent+'%')+'">'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
+    // Past the model's window both facts share the second line, each in its own colour.
+    const over=pair.tokens!=null&&pair.windowSize>0&&pair.tokens>pair.windowSize;
+    const overValue=!over||!context?'':'<span data-runway-slot="cache" class="runway-refined-cache t-err'+(warning?' is-over-cost':'')+'" title="'+esc('Over this model\u2019s context limit.'+(warning?' '+warning.title:''))+'">'+(warning?'Over \u00b7 <span class="runway-context-cost t-'+warning.tone+'">'+esc(warning.text)+'</span>':'Over limit')+'</span>';
+    const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'" title="'+esc(cachePercent==null?'':'Cache '+cachePercent+'%')+'">'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
     const visibleActivityHTML=!timerMode&&status&&['Compacting','Waiting for input','Agents running'].some(label=>activityHTML===runwayActivityMarkup(label))?'':activityHTML;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
@@ -2320,7 +2312,7 @@ function acceptSnapshotCache(snapshot,now=Date.now()){
 }
 function refreshControlTitle(){
   const parts=[];if(state.refreshing||state.loading||state.initialBootstrapPending)parts.push('Loading usage');
-  parts.push(state.refreshedAt?'Last successful refresh at '+clock(state.refreshedAt):'Refresh usage');
+  parts.push(state.refreshedAt?'Last successful refresh at '+clock(state.refreshedAt):'No usage read yet');
   const cache=state.snapshotCache;
   if(state.snapshotCacheInvalid)parts.push('Snapshot metadata unavailable');
   else if(cache){if(cache.stale)parts.push('Snapshot stale · '+runSpan(cache.ageSeconds));if(cache.building)parts.push('Snapshot building');if(cache.lastFailureCategory)parts.push('Snapshot build failed: '+cache.lastFailureCategory);}
@@ -2342,9 +2334,9 @@ function renderTitle(providers) {
   const name=$("#brand-name");if(name)name.textContent="Branchglance";
   syncCompactClock();
   renderUpdatedMarker();
-  const age=$("#sync-age");if(!age)return;
-  if(state.refreshing||state.loading||state.initialBootstrapPending){if(age.innerHTML!==RUNWAY_REFRESH_ICON)age.innerHTML=RUNWAY_REFRESH_ICON;age.title=refreshControlTitle();age.className="sync-age is-loading";age.setAttribute?.("aria-busy","true");return;}
-  if(age.innerHTML!==RUNWAY_REFRESH_ICON)age.innerHTML=RUNWAY_REFRESH_ICON;age.title=refreshControlTitle();age.className="sync-age";age.setAttribute?.("aria-busy","false");
+  // The clock carries what the Refresh button said: loading, and why data is old or missing.
+  const age=$("#toolbar-clock");if(!age)return;
+  age.title=refreshControlTitle();age.setAttribute?.("aria-busy",String(Boolean(state.refreshing||state.loading||state.initialBootstrapPending)));
 }
 const PHASES={account_changed:"Account changed, re-arm to keep greeting",waiting_for_exhaustion:"waiting for limit",armed_waiting_for_reset:"armed for reset",reset_observed_sending:"sending",needs_login:"sign-in expired",blocked_weekly:"held · weekly used",greeting_sent:"greeting sent",keepalive_scheduled:"scheduled",greeting_verifying:"verifying"};
 function applyIdentityPayload(payload) {
@@ -2481,7 +2473,7 @@ function restoreQuestionFocus(anchor) {
     const usable=anchor?.isConnected&&!anchor.closest?.('[inert]');
     if(usable){anchor.focus?.({preventScroll:true});return;}
     const current=key?[...document.querySelectorAll?.('[data-action="runway-question"]')||[]].find(item=>item.dataset.key===key):null;
-    const target=current&&!current.closest?.('[inert]')?current:$('#sync-age');target?.focus?.({preventScroll:true});
+    const target=current&&!current.closest?.('[inert]')?current:$('#dashboard-open');target?.focus?.({preventScroll:true});
   },0);
 }
 function closePopover({restoreFocus=false,updateNotch=true}={}) {
@@ -3083,7 +3075,7 @@ function openSearch(open) {
   header?.classList?.toggle("searching",open);
   setNotch(false);
   if(open)input?.focus?.();
-  else {if(state.query){state.query="";if(input)input.value="";queueSelectionRefresh();}if($('.widget')?.contains?.(document.activeElement))$('#sync-age')?.focus?.({preventScroll:true});}
+  else {if(state.query){state.query="";if(input)input.value="";queueSelectionRefresh();}if($('.widget')?.contains?.(document.activeElement))$('#dashboard-open')?.focus?.({preventScroll:true});}
 }
 function jumpTo(target, sub) {
   if(parseQuery(state.query).active&&state.forest&&!visibleRoots(state.forest).some(c=>c.key===target))openSearch(false);

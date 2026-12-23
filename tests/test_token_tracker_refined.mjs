@@ -393,7 +393,7 @@ context.window.pywebview.api.begin_drag = async mode => {
 context.window.pywebview.api.end_drag = async (generation, commit) => { dragEnds.push([generation, commit]); return true; };
 const dragTarget = (interactive = false) => ({ closest(selector) {
   if (selector === ".compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region") return {};
-  if (selector.includes("button,input,textarea")) return interactive ? {} : null;
+  if (selector.startsWith("button,a,")) return interactive ? {} : null;
   return null;
 } });
 const settleDrag = () => new Promise(resolve => setImmediate(resolve));
@@ -427,7 +427,7 @@ const beginCount = dragBegins.length, endCount = dragEnds.length;
 startDrag(dragTarget(true)); endDrag();
 // The second gesture uses a non-left button and must also be ignored.
 dispatchDocument("mousedown", { target: dragTarget(false), button: 2 }); endDrag(); await settleDrag();
-assert.equal(dragBegins.length, beginCount, "buttons and non-left clicks are excluded from compact drag");
+assert.equal(dragBegins.length, beginCount, "a click on a button and non-left clicks start no compact drag");
 acceptCompactDrag = false; startDrag(dragTarget(false)); await settleDrag(); endDrag(); await settleDrag();
 assert.equal(dragEnds.length, endCount, "a native drag without an accepted generation never ends");
 
@@ -453,7 +453,7 @@ assert.match(node("#chat-list").innerHTML, /<div class="empty tree-empty">No act
 node("#popover").hidden = true; T.state.popover = null; T.state.searchOpen = false; T.state.query = "";
 T.state.snapshot = null; T.state.loading = false; T.state.refreshing = false; T.state.refreshPending = false;
 T.state.refreshPendingForce = false; T.state.live = null; T.state.watcher = null; T.notch.active = 0;
-const syncAge = node("#sync-age"), pendingStats = [];
+const syncAge = node("#toolbar-clock"), pendingStats = [];
 const freshSnapshot = { generatedAt: new Date(testNow).toISOString(), enabledProviders: ["Codex"], providers: [{ ...provider, chats: [] }] };
 context.fetch = async url => {
   if (url.startsWith("/api/stats")) return await new Promise(resolve => pendingStats.push(resolve));
@@ -464,16 +464,12 @@ const clickRefresh = async () => {
   T.handleClick({ target: { closest: selector => selector === "[data-action]" ? { dataset: { action: "refresh" } } : null } });
   await Promise.resolve();
   assert.equal(pendingStats.length, 1, "refresh waits on its stats request");
-  assert.match(syncAge.innerHTML, /<svg class="ic"/);
-  assert.match(syncAge.className, /\bis-loading\b/);
   assert.equal(syncAge.getAttribute("aria-busy"), "true");
 };
 await clickRefresh();
 pendingStats.shift()({ ok: true, json: async () => freshSnapshot });
 await new Promise(resolve => setImmediate(resolve));
-assert.doesNotMatch(syncAge.className, /\bis-loading\b/);
 assert.equal(syncAge.getAttribute("aria-busy"), "false");
-assert.match(syncAge.innerHTML, /<svg class="ic"/);
 const beforeClockTick = JSON.stringify(T.state.snapshot), beforeClockIntervals = intervalCalls.length;
 const expectedLocalTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hourCycle: "h12" }).format(new Date(testNow));
 T.tick();
@@ -484,9 +480,7 @@ assert.equal(intervalCalls.length, beforeClockIntervals, "the local clock reuses
 await clickRefresh();
 pendingStats.shift()({ ok: false, status: 503, json: async () => ({}) });
 await new Promise(resolve => setImmediate(resolve));
-assert.doesNotMatch(syncAge.className, /\bis-loading\b/);
 assert.equal(syncAge.getAttribute("aria-busy"), "false");
-assert.match(syncAge.innerHTML, /<svg class="ic"/);
 
 // Tall-root classification is driven by positive, visible layout geometry and settles through the existing RAF pass.
 const forestForGeometry = T.buildForest([{ ...provider, chats: [parent, child] }]);

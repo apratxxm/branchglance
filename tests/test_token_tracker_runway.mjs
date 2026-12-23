@@ -18,13 +18,13 @@ assert.doesNotMatch(page,/Active work|data-action="pin"/);
 assert.match(page,/id="hidden-chats-toggle"[^>]*data-action="show-hidden"/);
 assert.doesNotMatch(page,/<div class="ch-normal">|class="ch-title"[^>]*>Chats/);
 assert.match(page,/<div class="ch-search">[\s\S]*id="hidden-chats-toggle"[^>]*data-action="show-hidden"/);
-assert.match(page,/id="sync-age"[^>]*data-action="refresh"[^>]*aria-label="Refresh usage"/);
+assert.doesNotMatch(page,/id="sync-age"|id="widget-lock"/,"the bar has no Refresh or Lock button");
 assert.doesNotMatch(page,/id="monitor-toggle"|id="toolbar-more"|id="toolbar-menu"/,"the dock has no monitor item or overflow menu");
 assert.match(page,/id="dashboard-open"[^>]*data-action="dashboard"[^>]*aria-label="Open Insights dashboard"/);
 assert.match(page,/id="window-recenter" class="icon-btn" aria-label="Recenter widget" title="Recenter widget"><svg class="ic"/,"the dock renders the Recenter icon button");
 assert.match(page,/id="chat-list" class="chat-list" tabindex="0" role="region" aria-label="Job list; scroll for more jobs"/,"the job list exposes keyboard scrolling and a continuation label");
 assert.match(page,/id="dashboard-settings-open" class="icon-btn" data-action="open-settings" aria-label="Open Settings" title="Settings"><svg class="ic"/,"the dock renders the Settings icon button");
-assert.ok(page.indexOf('id="dashboard-open"')<page.indexOf('id="dashboard-settings-open"')&&page.indexOf('id="dashboard-settings-open"')<page.indexOf('id="sync-age"')&&page.indexOf('id="sync-age"')<page.indexOf('id="widget-lock"')&&page.indexOf('id="widget-lock"')<page.indexOf('id="widget-keep-open"')&&page.indexOf('id="widget-keep-open"')<page.indexOf('id="window-recenter"')&&page.indexOf('id="window-recenter"')<page.indexOf('class="tb-fill'),"dock order is Insights, Settings | Refresh | Lock, Keep open, Recenter");
+assert.ok(page.indexOf('id="dashboard-open"')<page.indexOf('id="dashboard-settings-open"')&&page.indexOf('id="dashboard-settings-open"')<page.indexOf('id="widget-keep-open"')&&page.indexOf('id="widget-keep-open"')<page.indexOf('id="window-recenter"')&&page.indexOf('id="window-recenter"')<page.indexOf('class="tb-fill'),"dock order is Insights, Settings | Refresh | Lock, Keep open, Recenter");
 assert.match(page,/id="dashboard-refresh" type="button" aria-label="Refresh Insights" title="Refresh"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4\.8A4\.5 4\.5 0 1 0 10 7"/);
 assert.match(dashboardCss,/\.dashboard-controls #dashboard-refresh\{[^}]*position:relative[^}]*width:28px[^}]*height:28px/);
 assert.match(dashboardCss,/\.dashboard-controls #dashboard-refresh::before\{[^}]*position:absolute;left:6px;top:6px/,"the refresh glyph is explicitly centred inside its button");
@@ -40,8 +40,6 @@ assert.match(page,/id="dashboard-view"[^>]*aria-label="Insights and Settings das
 assert.match(page,/src="dashboard.js"><\/script>\s*<script src="app.js"/);
 assert.match(dashboardCss,/data-notch-mode="dashboard"/);assert.match(dashboardCss,/prefers-reduced-motion/);
 assert.match(dashboardScript,/31-day totals/,"fallback totals disclose their actual 31-day coverage");assert.match(dashboardScript,/aria-label="Providers"/);
-assert.match(page,/id="widget-lock"[^>]*data-action="widget-lock"[^>]*aria-pressed="false"[^>]*aria-label="Lock widget"[^>]*title="Lock widget"/);
-assert.match(page,/id="widget-lock"[^>]*><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3\.5" y="7\.2" width="9" height="6\.3" rx="1\.6"\/><path d="M5\.5 7\.2V5a2\.5 2\.5 0 0 1 4\.8-1"\/><\/svg>/,"the initial lock button shows the unlocked icon on the shared 16px grid");
 assert.doesNotMatch(page,/<header class="titlebar pywebview-drag-region"/);
 assert.match(page,/<span id="notch-counts"/);
 assert.doesNotMatch(page,/id="notch-toggle"|aria-controls="chat-list"/);
@@ -193,9 +191,7 @@ assert.match(node('#notch-counts').innerHTML,/data-count-slot="waiting"[^>]*is-e
   T.render(snapshot);assert.equal(writes,0,'an identical roster does not rewrite count slots');
 }
 assert.equal(node('#totals').innerHTML,'');assert.equal(node('#totals').hidden,true);
-assert.match(node('#sync-age').innerHTML,/svg class="ic"/);
-assert.match(node('#sync-age').title,/Last successful refresh at/);
-assert.doesNotMatch(node('#sync-age').textContent,/stale|offline|unavailable|—/i);
+assert.match(node('#toolbar-clock').title,/Last successful refresh at/);
 let html=node("#chat-list").innerHTML;
 assert.match(html,/Live parent/);
 assert.match(html,/ctx-tokens" title="Context occupancy: 160000 \/ 258400 tokens"/);
@@ -1229,11 +1225,10 @@ context.window.pywebview.api.recenter=async()=>{
 await T.syncWidgetLock();
 T.render(lifecycleSnapshot);T.notch.manual=true;T.notch.inspecting=true;T.setNotch(true);assert.equal(T.notch.expanded,true);
 failLockWrite=true;T.handleClick({target:{closest:selector=>selector==='[data-action]'?{dataset:{action:'widget-lock'}}:null}});await settle();failLockWrite=false;
-assert.equal(T.widgetLock.locked,false);assert.equal(node('#widget-lock').getAttribute('aria-pressed'),'false','failed native writes do not optimistically change the lock button');
+assert.equal(T.widgetLock.locked,false);
 assert.equal(await T.setWidgetLock(true),true);assert.deepEqual(lockWriteArgs,[true,true,null,nativeLock.revision-1]);
-assert.equal(T.widgetLock.locked,true);assert.equal(node('#widget-lock').getAttribute('aria-pressed'),'true');
-assert.equal(node('#window-recenter').disabled,true,'the dock Recenter button is disabled while the position is locked');assert.equal(node('#window-recenter').getAttribute('aria-disabled'),'true');assert.equal(node('#window-recenter').title,'Unlock the widget to move it');
-assert.match(node('#widget-lock').innerHTML,/M5\.5 7\.2V5a2\.5 2\.5 0 0 1 5 0v2\.2/,'the locked button uses the closed shackle icon');
+assert.equal(T.widgetLock.locked,true);
+assert.equal(node('#window-recenter').disabled,true,'the dock Recenter button is disabled while the position is locked');assert.equal(node('#window-recenter').getAttribute('aria-disabled'),'true');assert.equal(node('#window-recenter').title,'Position is held. Turn off Hold position in Settings to move the widget.');
 assert.equal(dragBrand.classList.contains('pywebview-drag-region'),true);assert.equal(dragFill.classList.contains('pywebview-drag-region'),true,"compact position lock still allows deliberate dragging");
 widgetEvents.get('pointerleave')();T.syncNotch(0,[]);
 assert.equal(T.notch.expanded,true,'an open lock survives zero active work and pointer exit');assert.equal(T.notch.autoTimer,null);
@@ -1264,7 +1259,6 @@ assert.equal(nativeLock.locked,false);assert.equal(T.widgetLock.locked,false,'re
 assert.equal(nativeLock.revision,revisionBeforePendingRecenter+2,'the native recenter revision supersedes an accepted queued lock write');
 releaseLockWrite();assert.equal(await lateLockAck,false);deferLockWrite=false;
 assert.equal(T.widgetLock.locked,false,'a late acknowledgement from before recenter cannot reinstate the lock');
-assert.match(page,/id="widget-lock"/);
 
 const openedDashboards=[];context.window.TokenTrackerDashboard={open:options=>openedDashboards.push(options),close(){}};context.window.tokenTrackerCloseDashboard();
 T.handleClick({target:{closest:selector=>selector==="[data-action]"?{dataset:{action:"open-settings"}}:null}});
@@ -1272,7 +1266,7 @@ assert.deepEqual(openedDashboards.map(options=>options.tab),["settings"],"the do
 // A failed first snapshot retries quickly while visible, without quota fetches until data exists.
 T.state.snapshot=null;T.state.loading=false;T.state.refreshPending=false;T.state.bootstrapRetryMs=2000;
 const bootstrapCalls=[];
-const syncAge=node("#sync-age"),syncAttributes={};syncAge.setAttribute=(name,value)=>syncAttributes[name]=String(value);
+const syncAge=node("#toolbar-clock"),syncAttributes={};syncAge.setAttribute=(name,value)=>syncAttributes[name]=String(value);
 let finishInitialStats;
 context.fetch=async url=>{
   bootstrapCalls.push(url);
@@ -1280,11 +1274,11 @@ context.fetch=async url=>{
   assert.equal(url,"/api/limit-reset");return {ok:true,json:async()=>({enabled:false,running:false,providers:{}})};
 };
 const firstRefresh=context.window.tokenTrackerRefresh();await settle();
-assert.equal(syncAge.textContent,"");assert.match(syncAge.className,/is-loading/);assert.equal(syncAttributes["aria-busy"],"true");
+assert.equal(syncAttributes["aria-busy"],"true");
 finishInitialStats({ok:false,status:503});await firstRefresh;
 assert.equal(bootstrapCalls.filter(call=>call.startsWith("/api/stats?background=1")).length,1);
 assert.equal(bootstrapCalls.filter(call=>call==="/api/limit-reset").length,0);
-assert.doesNotMatch(syncAge.className,/is-loading/);assert.equal(syncAttributes["aria-busy"],"false");
+assert.equal(syncAttributes["aria-busy"],"false");
 assert.equal(scheduledTimers.get(T.state.bootstrapRetryTimer).delay,2000);
 scheduledTimers.get(T.state.bootstrapRetryTimer).callback();
 await settle();await settle();

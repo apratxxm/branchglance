@@ -21,7 +21,7 @@ assert.match(refined,/\.ag\[data-provider="Claude"\]>.runway-agent-glance>.runwa
 assert.match(refined,/--claude-accent:var\(--claude\)/);assert.match(refined,/--tree-claude-surface:#19130f/);
 assert.match(refined,/var\(--claude-accent\) 12%/);assert.match(refined,/var\(--source-glow-primary\) 11%/);
 assert.doesNotMatch(refined,/\.runway-refined-row\{[^}]*background-color:/);
-assert.doesNotMatch(refined,/\.chat>\.row::after\{content:"/,"the static parent glow is gone");assert.match(refined,/#chat-list \.chat>\.row \.runway-wash\.cl\.is-live\{--c:rgb\(240 138 72\/\.27\)/,"a live Claude card carries its provider light");assert.match(refined,/#chat-list \.chat>\.row \.runway-wash\.cx\.is-live\{--c:rgb\(124 116 255\/\.31\)/,"a live Codex card carries its provider light");
+assert.doesNotMatch(refined,/\.chat>\.row::after\{content:"/,"the static parent glow is gone");assert.match(refined,/#chat-list \.chat>\.row \.runway-wash\.cl\.is-live\{--c:rgb\(240 138 72\/\.15\)/,"a live Claude card carries its provider light");assert.match(refined,/#chat-list \.chat>\.row \.runway-wash\.cx\.is-live\{--c:rgb\(124 116 255\/\.185\)/,"a live Codex card carries its provider light");
 assert.match(refined,/#chat-list \.chat>\.row\{position:sticky;top:-10px;[^}]*background:linear-gradient\(/);assert.match(refined,/\.layout\{[^}]*background:#0e1017;/);
 assert.match(refined,/radial-gradient\(ellipse 90px 18px at 80px 50%,[^}]*var\(--claude-accent\) 12%[^}]*transparent 100%/);
 assert.match(refined,/radial-gradient\(ellipse 90px 18px at 80px 50%,[^}]*var\(--source-glow-primary\) 11%[^}]*transparent 100%/);

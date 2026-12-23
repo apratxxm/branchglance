@@ -32,7 +32,7 @@ def test_clickables_hold_their_place_when_the_widget_opens(page):
         bar(page)
         page.set_viewport_size({"width": width, "height": 478})
         places[width] = page.evaluate(PLACES)
-    assert len(places[328]) >= 8
+    assert {"dashboard-open", "dashboard-settings-open", "widget-keep-open", "window-recenter", "window-minimize", "window-close"} <= set(places[328])
     assert places[328] == places[560]
 
 
@@ -85,3 +85,28 @@ def test_an_elements_blur_does_not_end_the_drag(page):
     page.mouse.move(x + 6, y)
     page.mouse.up()
     assert seen(page) == [["begin", "end:true"], 0]
+
+
+CONTEXT = """([tokens, size, model, hasParent]) => { const now = new Date().toISOString();
+  const chat = {id: 'ctx', key: 'Claude:ctx', provider: 'Claude', title: 'ctx', model, contextModel: model, contextTokens: tokens, contextWindow: size,
+    contextObservedAt: now, status: 'running', statusSource: 'transcript', executionStatus: 'running', executionSource: 'transcript', executionObservedAt: now,
+    executionSince: now, activeRunStartedAt: now, updatedAt: now, retainedRun: true, descendants: [],
+    treeParentKey: hasParent ? 'Claude:p' : null};
+  const row = document.createElement('div'); row.innerHTML = window.__tokenTrackerTest.rowHTML(chat);
+  const used = row.querySelector('.runway-context-used'), note = row.querySelector('[data-runway-slot="cache"]');
+  return [used.className.replace('runway-context-used', '').trim(), row.querySelector('.runway-context-total').textContent, note ? note.textContent : '']; }"""
+
+
+@pytest.mark.parametrize("case, args, shown", [
+    ("under", [40000, 200000, "claude-opus-5-6", True], ["", "200K", ""]),
+    ("near", [180000, 200000, "claude-opus-5-6", True], ["t-err", "200K", "90% full"]),
+    ("over", [214000, 200000, "claude-opus-5-6", True], ["t-err", "200K", "Over limit"]),
+    ("over and costly", [214000, 200000, "claude-haiku-5-5", True], ["t-err", "200K", "Over \u00b7 5x price"]),
+    ("over, big root", [214000, 200000, "claude-opus-5-6", False], ["t-err", "200K", "Over \u00b7 Past 200K"]),
+    ("unknown limit", [86000, None, "claude-opus-5-6", True], ["", "\u2014", ""]),
+])
+def test_context_past_its_window_says_so(page, case, args, shown):
+    got = page.evaluate(CONTEXT, args)
+    if not shown[2]:
+        got[2] = "" if "Cache" in got[2] else got[2]
+    assert got == shown, case
