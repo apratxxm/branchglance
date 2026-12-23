@@ -95,19 +95,19 @@ def test_running_subagent_takes_description_from_its_meta_file(tmp_path):
         "agentType": "sonnet-builder", "description": "Meta pending title",
         "toolUseId": "toolu_C", "model": "claude-test-model", "finished": False}), encoding="utf-8")
     assert claude_provider._agent_descriptions(parent) == {}
-    assert claude_provider._agent_meta_description(parent, "run123") == "Meta pending title"
-    assert claude_provider._agent_meta_description(parent, "missing1") is None
-    assert claude_provider._agent_meta_description(parent, "../escape") is None
-    assert claude_provider._agent_meta_description(None, "run123") is None
+    assert claude_provider._agent_meta(parent, "run123")[0] == "Meta pending title"
+    assert claude_provider._agent_meta(parent, "missing1")[0] is None
+    assert claude_provider._agent_meta(parent, "../escape")[0] is None
+    assert claude_provider._agent_meta(None, "run123")[0] is None
 
 
 def test_meta_file_reader_ignores_bad_or_oversized_files(tmp_path):
     bad = tmp_path / "agent-bad.meta.json"
     bad.write_text("{not json", encoding="utf-8")
-    assert claude_provider._read_agent_meta_description(bad) is None
+    assert claude_provider._read_agent_meta(bad) == (None, None)
     listish = tmp_path / "agent-list.meta.json"
     listish.write_text(json.dumps(["Not a dict"]), encoding="utf-8")
-    assert claude_provider._read_agent_meta_description(listish) is None
+    assert claude_provider._read_agent_meta(listish) == (None, None)
     big = tmp_path / "agent-big.meta.json"
     big.write_text(json.dumps({"description": "x" * (claude_provider._AGENT_META_MAX_BYTES + 1)}), encoding="utf-8")
-    assert claude_provider._read_agent_meta_description(big) is None
+    assert claude_provider._read_agent_meta(big) == (None, None)

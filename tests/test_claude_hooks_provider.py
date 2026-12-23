@@ -1015,3 +1015,103 @@ def test_saved_parent_row_is_never_quiet():
     row = {"id": "x", "silentSince": "2026-10-06T12:00:00Z"}
     assert agent_links._saved_parent(row)["silentSince"] is None and row["silentSince"]
     assert agent_links._saved_parent(None) is None
+
+
+def agent_meta(world, aid, parent=None, **extra):
+    folder = world.projects / SID / "subagents"
+    folder.mkdir(parents=True, exist_ok=True)
+    meta = dict(extra, **({} if parent is None else {"parentAgentId": parent}))
+    (folder / f"agent-{aid}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def chat_with_agents(world, agents, events=()):
+    """One running chat plus ``agents`` = {aid: parentAgentId or None}, each started a while ago."""
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1")])
+    records = [ev(NOW - 90, "UserPromptSubmit")]
+    for offset, (aid, parent) in enumerate(agents.items()):
+        records.append(ev(NOW - 80 + offset, "SubagentStart", agent_id=aid, agent_type="worker"))
+        agent_meta(world, aid, parent)
+    world.hooks(records + list(events))
+
+
+def test_agent_started_by_an_agent_sits_under_it_to_any_depth(world):
+    chat_with_agents(world, {"one": None, "two": "one", "three": "two"})
+    rows = world.rows()
+    assert rows[f"{SID}:one"]["parentId"] == SID
+    assert rows[f"{SID}:two"]["parentId"] == f"{SID}:one"
+    assert rows[f"{SID}:three"]["parentId"] == f"{SID}:two"
+
+
+@pytest.mark.parametrize("parent", ["ghost", "kid", "../one", "x" * 129, 7, ["one"], {"id": "one"}, ""])
+def test_bad_parent_falls_back_to_the_chat(world, parent):
+    chat_with_agents(world, {"one": None, "kid": parent})
+    assert world.rows()[f"{SID}:kid"]["parentId"] == SID
+
+
+def test_parents_that_loop_fall_back_to_the_chat_and_hangers_on_stay_put(world):
+    chat_with_agents(world, {"a": "b", "b": "c", "c": "a", "d": "a"})
+    rows = world.rows()
+    assert [rows[f"{SID}:{aid}"]["parentId"] for aid in "abc"] == [SID] * 3
+    assert rows[f"{SID}:d"]["parentId"] == f"{SID}:a"
+
+
+@pytest.mark.parametrize("body", ["not json", "[1]", "[" * 100_000, " " * (64 * 1024) + '{"parentAgentId": "one"}'])
+def test_unreadable_meta_falls_back_to_the_chat(world, body):
+    chat_with_agents(world, {"one": None, "kid": "one"})
+    (world.projects / SID / "subagents" / "agent-kid.meta.json").write_text(body, encoding="utf-8")
+    assert world.rows()[f"{SID}:kid"]["parentId"] == SID
+
+
+def test_parent_long_finished_stays_as_long_as_its_child_runs(world):
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1")])
+    old = NOW - claude_provider.CHILD_WINDOW_SECONDS - 600
+    for aid, parent in (("top", None), ("mid", "top"), ("leaf", "mid"), ("gone", None)):
+        agent_meta(world, aid, parent)
+    records = [ev(NOW - 5000, "UserPromptSubmit")]
+    for aid in ("top", "mid", "gone"):
+        records += [ev(old - 10, "SubagentStart", agent_id=aid), ev(old, "SubagentStop", agent_id=aid)]
+    records += [ev(NOW - 40, "SubagentStart", agent_id="leaf")]
+    world.hooks(records)
+    rows = world.rows()
+    assert rows[f"{SID}:leaf"]["parentId"] == f"{SID}:mid" and rows[f"{SID}:mid"]["parentId"] == f"{SID}:top"
+    assert rows[f"{SID}:top"]["parentId"] == SID and f"{SID}:gone" not in rows
+    assert rows[f"{SID}:mid"]["executionStatus"] != "running"
+
+
+def test_starter_is_seen_working_while_the_agent_it_started_reports(world):
+    # The widget folds a running agent away after 150 s without an event; waiting on a child is not silence.
+    world.transcript(SID, [user(NOW - 900), assistant(NOW - 800, "m1")])
+    agent_meta(world, "boss")
+    agent_meta(world, "hand", "boss")
+    world.hooks([ev(NOW - 700, "UserPromptSubmit"), ev(NOW - 600, "SubagentStart", agent_id="boss"),
+                 ev(NOW - 500, "SubagentStart", agent_id="hand"),
+                 ev(NOW - 10, "PreToolUse", agent_id="hand", tool_name="Read", tool_use_id="t1")])
+    rows = world.rows()
+    assert rows[f"{SID}:boss"]["executionStatus"] == "running"
+    assert rows[f"{SID}:boss"]["executionObservedAt"] == claude_events.iso(NOW - 10)
+
+
+def test_running_agent_keeps_a_chat_whose_own_events_are_a_day_old(world):
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1")])
+    day = claude_provider.ROW_WINDOW_SECONDS
+    records = [ev(NOW - day - 100, "UserPromptSubmit"), ev(NOW - 40, "SubagentStart", agent_id="late")]
+    (world.events / claude_events.day_names(NOW - day - 100)[1]).write_text(
+        json.dumps(records[0]) + "\n", encoding="utf-8")
+    world.hooks(records[1:])
+    rows = world.rows()
+    assert rows[f"{SID}:late"]["executionStatus"] == "running" and SID in rows
+
+
+@pytest.mark.parametrize("model,used,window,percent", [
+    ("claude-fable-5-2", 500_000, 1_000_000, 50), ("claude-opus-5-6", 500_000, 1_000_000, 50),
+    ("claude-sonnet-5-6", 500_000, 1_000_000, 50), ("claude-haiku-5-5", 500_000, 1_000_000, 50),
+    ("claude-opus-4-7", 500_000, 1_000_000, 50), ("claude-haiku-4-5", 100_000, 200_000, 50),
+    ("claude-haiku-4-5", 260_000, 200_000, 130), ("claude-opus-5-6", 1_100_000, 1_000_000, 110),
+    ("claude-opus-4-6", 150_000, None, None), ("claude-sonnet-4-6", 150_000, None, None),
+    ("claude-sonnet-4-6", 300_000, 1_000_000, 30),
+])
+def test_chat_context_uses_the_models_window_and_goes_over_100(world, model, used, window, percent):
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1", model=model, use=usage(used, 0, 0, 1))])
+    world.hooks([ev(NOW - 20, "UserPromptSubmit")])
+    row = world.rows()[SID]
+    assert (row["contextWindow"], row["contextPercent"]) == (window, percent)

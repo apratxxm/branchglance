@@ -3588,10 +3588,23 @@ def _claude_context_window(model: str | None) -> int | None:
     canonical = _normalise_model_id(model)
     aliased = PRICE_MODEL_ALIASES.get(canonical, canonical)
     value = "".join(char for char in (aliased or "").lower() if char.isalnum())
-    # https://platform.claude.com/docs/en/build-with-claude/context-windows (checked 2026-11-02).
+    # The model's documented window, checked 2026-12-23: https://platform.claude.com/docs/en/models/overview
+    # Claude Code can give one chat less (https://code.claude.com/docs/en/model-config#extended-context):
+    # CLAUDE_CODE_DISABLE_1M_CONTEXT, and 4.6 models without the [1m] suffix. Transcripts record neither (see _claude_chat_window).
     if any(key in value for key in ("fable5", "opus5", "opus48", "opus47", "opus46", "sonnet5", "sonnet46", "haiku5")): return 1_000_000
     if any(key in value for key in ("opus45", "sonnet45", "haiku45")): return 200_000
     return None
+
+
+def _claude_chat_window(model: str | None, tokens: int | None) -> int | None:
+    """The window of one Claude Code chat, or None where records cannot tell.
+
+    Opus 4.6 and Sonnet 4.6 get 200K there unless the plan-dependent [1m] variant was picked,
+    and transcripts record the model without that suffix. More than 200K in use proves the 1M one.
+    """
+    if re.search(r"(opus|sonnet)[- ]?4[-.]6", (model or "").lower()) and (tokens or 0) <= 200_000:
+        return None
+    return _claude_context_window(model)
 
 
 _BRANCH_FORBIDDEN = frozenset("\\~^:?*[")
@@ -3803,14 +3816,14 @@ class ClaudeDesktopProvider:
     def _chat_row(session_id: str, transcript: dict[str, Any], **overrides: Any) -> dict[str, Any]:
         context = transcript.get("contextTokens") or None
         model = transcript.get("model") or overrides.pop("fallbackModel", None) or "Claude"
-        window = _claude_context_window(model)
+        window = _claude_chat_window(model, context)
         row = {
             "id": session_id, "title": transcript.get("title") or "Untitled session", "model": model,
             "status": transcript.get("status") or "idle", "pendingQuestion": transcript.get("question"),
             "statusSource": "transcript" if transcript else "unavailable",
             "updatedAt": transcript.get("updatedAt"), "tokens": transcript.get("tokens") or None,
             "turns": transcript.get("turns"), "contextTokens": context, "contextWindow": window,
-            "contextPercent": min(100, round(context * 100 / window)) if context and window else None,
+            "contextPercent": round(context * 100 / window) if context and window else None,
             "contextSource": "Last recorded input; model capacity inferred", "tokenScope": "31-day recorded usage",
             "compactions": transcript.get("compactions"), "lastCompactionAt": transcript.get("lastCompactionAt"),
             "lastTool": transcript.get("lastTool"),
@@ -4655,7 +4668,7 @@ class CodexProvider:
             last_tokens = None
             context_model = None
         context_percent = (
-            min(100, round(last_tokens * 100 / context_window)) if context_window and last_tokens is not None else None
+            round(last_tokens * 100 / context_window) if context_window and last_tokens is not None else None
         )
         declared_turns = row.get("turnCount")
         if not isinstance(declared_turns, int) or declared_turns <= 0:
@@ -5884,8 +5897,8 @@ def _deferred_live_row(key: str, indexed: dict[str, Any], modified: float) -> di
     """
     provider = key.split(":", 1)[0]
     # Parent id and provider are one pair. Codex uses the detailed row's own choice. A hook-backed Claude
-    # subagent carries its parent session id (claude_provider sets parentId); the index holds that same
-    # pair, and detailed Claude rows set no parentProvider, so the deferred row copies what the index holds.
+    # subagent carries the id of the chat or agent that started it (claude_provider sets parentId); the index
+    # holds that same pair, and detailed Claude rows set no parentProvider, so the deferred row copies what the index holds.
     if provider == "Codex":
         parent_id, parent_provider = _codex_parent_pair(None, indexed)
     else:
@@ -6248,7 +6261,7 @@ def live_state(budget_seconds: float | None = None) -> dict[str, Any]:
                 "trackerUpdateAt": insights.get("trackerUpdateAt"),
                 "contextTokens": retained_context("contextTokens", context_tokens),
                 "contextWindow": retained_context("contextWindow", window),
-                "contextPercent": retained_context("contextPercent", min(100, round(context_tokens * 100 / window)) if context_tokens is not None and window else None),
+                "contextPercent": retained_context("contextPercent", round(context_tokens * 100 / window) if context_tokens is not None and window else None),
                 "contextObservedAt": retained_context("contextObservedAt", event.get("timestamp") if context_valid else None),
                 "contextModel": retained_context("contextModel", context_model),
                 "contextDelta": retained_context("contextDelta", event.get("contextDelta") if context_valid else None),
