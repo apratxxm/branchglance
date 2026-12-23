@@ -403,3 +403,35 @@ assert.equal(dashboard.state.loadError,true);
 }
 
 console.log("Insights view contracts passed");
+
+// Agent counts: distinct threads under a selection, filtered like the rows.
+{
+  const core=new Function(source.slice(source.indexOf("/* insights-core:start */"),source.indexOf("/* insights-core:end */"))+";return InsightsCore;")();
+  const start=Math.floor(Date.parse("2026-12-20T00:00:00")/1000);
+  const payload={range:{name:"7d",start,localStart:start,end:start+3*86400},tagged:true,
+    models:[["Claude","opus"],["Claude","sonnet"],["Codex","sol"]],kinds:["lead","review"],
+    chats:[{id:null,provider:null,title:null,group:"other"},{id:"a",provider:"Claude",title:"A",group:null},{id:"b",provider:"Claude",title:"B",group:null}],
+    columns:["h","model","kind","chat","past","requests","tokOut","tokNew","tokRead","costOut","costNew","costRead","flags"],rows:[],jobColumns:[],jobs:[],
+    // agent 0 leads chat a on two models; 1 leads and reviews; 2 reviews from a chat past the cap; 3 reviews in chat b.
+    agents:[[0,1,0,0,[1,2,30]],[0,1,1,0,[31]],[1,2,0,0,[1]],[1,2,0,1,[50]],[2,0,2,1,[2]],[3,2,1,1,[30]]]};
+  const M=core.decode(payload),hidden=core.decode(payload,{hiddenChats:new Set(["Claude:b"])});
+  const count=(sels,model=M)=>core.agentCount(model,sels,list=>core.combine(list,s=>core.weight(s,false)));
+  const [day0,day1]=["b:0","b:1"],part=`s:0_${M.agents[0].q}`;
+  assert.equal(count(["k:Lead"]),2,"an agent on two models and many hours counts once");
+  assert.equal(count(["k:Review"]),3,"one agent counts in each kind it did");
+  assert.equal(count([]),4,"so kind counts are not summed");
+  assert.equal(count(["m:opus"]),2);assert.equal(count([day0]),3);assert.equal(count([part]),3);assert.equal(count([`q:${M.agents[0].q}`,"k:Lead"]),2);
+  assert.equal(count(["r:opus|Review"]),1);assert.equal(count(["c:Claude:a"]),1);assert.equal(count(["p:Codex"]),1);assert.equal(count([`t:${start+3600}`]),2);
+  assert.equal(count(["m:sonnet","k:Review"]),1,"two types narrow");
+  assert.equal(count(["m:opus","m:sonnet","k:Review"]),2,"one type adds, another narrows");
+  assert.equal(count([day1,"c:Claude:a","k:Lead"]),1);
+  assert.equal(count(["x:0","k:Lead"]),null,"no count for a part of an answer");
+  assert.equal(count(["over100k:1"]),null,"nor for a filter the entries cannot answer");
+  assert.equal(count(["c:other"]),1,"a chat past the cap is under Other");
+  assert.equal(count(["c:other"],hidden),3,"as is a hidden one");
+  assert.equal(count(["c:Claude:b"],hidden),0);
+  const {agents,...without}=payload,none=core.decode(without);
+  assert.equal(none.agents,null);assert.equal(count(["k:Lead"],none),null,"missing agents is no count, not zero");
+  assert.equal(core.agentText("Lead",23),"23 chats");assert.equal(core.agentText("Lead",1),"1 chat");assert.equal(core.agentText("Your chats",2),"2 chats");
+  assert.equal(core.agentText("Review",32),"32 agents");assert.equal(core.agentText("Review",1),"1 agent");assert.equal(core.agentText("Review",0),"");assert.equal(core.agentText("Lead",null),"");
+}

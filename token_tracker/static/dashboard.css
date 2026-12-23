@@ -238,11 +238,16 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-hl>.i-note~.xp{margin-left:0;}
 .iw .i-hl>.i-sel{display:flex;flex:1;flex-direction:column;align-self:center;min-width:0;line-height:17px;}
 .iw .i-hl .i-note{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.iw .i-hist{outline:0;}
+.iw .i-hist:focus-visible{outline:2px solid #9bb0ff;outline-offset:-2px;border-radius:5px;}
 /* What is chosen: two rows fit the line, and any more scroll inside it. */
 .iw .i-hl .nm{display:flex;flex:1;flex-wrap:wrap;align-content:safe center;align-items:center;align-self:center;gap:0 5px;min-width:0;max-height:40px;overflow:hidden auto;color:#fff;font-size:12px;line-height:20px;}
 /* A narrow line cannot hold the names beside the total, so they take their own rows under it. */
 .iw.nar.kept .i-hl{flex-wrap:wrap;height:auto;min-height:40px;row-gap:3px;}
 .iw.nar .i-hl>.i-sel{order:1;flex:1 0 100%;gap:2px;}
+/* At rest the notes have no room beside the total either, so they take the line under it. */
+.iw.nar:not(.kept) .i-hl{flex-wrap:wrap;height:auto;min-height:40px;row-gap:3px;}
+.iw.nar .i-hl>.i-note{order:1;flex:1 0 100%;margin-left:0;white-space:normal;line-height:17px;}
 .iw .i-sel .nm{flex:none;align-self:stretch;max-height:none;}
 .iw .nm em{font-style:normal;color:var(--sub);}
 #dashboard-view .iw .i-chip{display:flex;align-items:center;gap:5px;max-width:100%;min-width:0;height:20px;padding:0 7px;border-radius:6px;color:#fff;background:#ffffff1c;}
@@ -305,6 +310,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw text.top{fill:#fff;}
 .iw .mid{text-anchor:middle;}
 .iw .e2{text-anchor:end;}
+.iw text.ct{font-size:12px;}
 .iw line.rule{stroke:#20242f;}
 .iw .lm{fill:var(--red);transition:opacity 200ms;}
 .iw .gh{opacity:0;transition:opacity 200ms;}

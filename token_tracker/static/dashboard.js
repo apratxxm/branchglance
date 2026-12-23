@@ -100,12 +100,20 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
     jobs.push({at:start+h*3600,i:bucket(h,dt),h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:row[jc.provider],m:mod?mod.key:null,
       k:kindLabel(kinds[row[jc.kind]],tagged),c:chat.key,r:row[jc.result]||null,v:f.every(x=>x==null)?null:f.map(x=>x||0)});
   }
+  // One entry per thread and hour it worked in, mapped like a row, so a selection filters both alike. Null when not sent.
+  const agents=Array.isArray(payload.agents)?payload.agents.flatMap(([a,ci,mi,ki,hours])=>{
+    const mod=mods[mi];
+    if(!mod)throw new Error('insights-core: bad model index');
+    const c=chatOf(ci).key,k=kindLabel(kinds[ki],tagged);
+    return hours.map(h=>{const dt=new Date(Math.max(start+h*3600,ls)*1000);
+      return{a,i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,k,c};});
+  }):null;
   const chats=new Map([...seen.values()].map(({info,first})=>{const dt=new Date(first);
     return[info.key,{key:info.key,name:info.name??'Unnamed, '+MON(dt),provider:info.provider,group:info.group,first:dt}]}));
   const obs=payload.coverage?payload.coverage.observedFrom:null;
   const obsMs=obs==null?NaN:typeof obs==='number'?obs*1000:parseStamp(obs);
   const since=obsMs>lsMs?new Date(obsMs):null;
-  return{range:name,hourly,n,buckets,since,facts,jobs,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+  return{range:name,hourly,n,buckets,since,facts,jobs,agents,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
 }
 
 // ---- payload-free usage (history off): /api/insights only, day or hour per point
@@ -133,7 +141,7 @@ function decodeUsage(insights,range,{modelName=String,hidden=new Set()}={}){
     usd:isNum(x.m.apiEquivalentCost)?x.m.apiEquivalentCost:null,partial:!!(x.m.unpriced||x.m.lowerBound)}));
   for(const x of mk)models.set(x.key,{key:x.key,provider:x.provider,name:x.key});
   modelTotals.sort((a,b)=>b.t-a.t);
-  return{range,hourly,n,buckets,since:null,facts,jobs:[],chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
+  return{range,hourly,n,buckets,since:null,facts,jobs:[],agents:null,chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
 }
 
 // Map(bucket index -> providers) for recorded limit hits, by local date
@@ -198,6 +206,20 @@ function drawnShares(values,at=2,cap=.5){
   return{widths:values.map((v,i)=>i===at?cap:v/rest*(1-cap)),cut:true};
 }
 const value=(f,useCost)=>useCost?(f.usd||0):f.t;
+// Distinct agents among the entries a weight keeps. A part of an answer (or anything else not known here) has no count: null.
+const AGENT_DIMS=new Set(['b','s','q','m','k','r','c','p','t']);
+function agentCount(M,sels,weightOf){
+  if(!M.agents||!sels.every(s=>AGENT_DIMS.has(split(s)[0])))return null;
+  const w=weightOf(sels),ids=new Set();
+  for(const e of M.agents)if(w(e)>0)ids.add(e.a);
+  return ids.size;
+}
+// Lead threads are the user's chats; every other kind is done by agents.
+function agentText(kind,n){
+  if(!n)return'';
+  const noun=kind==='Lead'||kind==='Your chats'?'chat':'agent';
+  return n.toLocaleString('en-US')+' '+noun+(n===1?'':'s');
+}
 // missing: a cost total hides some unknown cost; atLeast / incomplete: some row is a lower bound or has a gap
 function totals(facts,useCost){
   let v=0,missing=false,atLeast=false,incomplete=false;
@@ -252,7 +274,7 @@ function planMultiple(M,prices){
 }
 
 return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
-  usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares};
+  usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares,agentCount,agentText};
 })();
 /* insights-core:end */
 /* insights-page:start */
@@ -286,7 +308,7 @@ const InsightsPage=(()=>{
   const TIP="At least this much. Some usage could not be fully priced.";
   const floor=rows=>{if(!cost||unpriced(rows))return false;const t=C.totals(rows,true);return t.missing||t.atLeast;};
   // A row's label replaces its contents for a screen reader, so a floor is said there too.
-  const describe=(e,money,more)=>e.setAttribute("aria-label",label(e.dataset.s)+(more?`, at least ${money}. Some usage could not be fully priced.`:""));
+  const describe=(e,money,more,count="")=>e.setAttribute("aria-label",label(e.dataset.s)+(count?`, ${count}`:"")+(more?`, at least ${money}. Some usage could not be fully priced.`:""));
   const modelKeyOf=f=>folded.m?.has(f.m)?"~":f.m,kindKeyOf=f=>folded.k?.has(f.k)?"~":f.k;
   const modelLabel=m=>m==="~"?"Other models":m,kindLabelOf=k=>k==="~"?"Other work":k;
   const providerOfModel=m=>M().models.get(m)?.provider||null;
@@ -308,7 +330,15 @@ const InsightsPage=(()=>{
     const mine=weight(s),skip=["m","k"].includes(kindOfSel(s))?[C.dim(s),"r"]:[C.dim(s)];
     const read=sels=>{const g=narrowedBy(sels),rows=[];let v=0;for(const f of facts){const x=mine(f)*g(f);if(x>0){rows.push(f);v+=value(f)*x;}}return {v,rows};};
     const lit=read(pins);
-    return lit.rows.length?lit:read(pins.filter(p=>!skip.includes(C.dim(p))));
+    if(lit.rows.length)return {...lit,sels:pins};
+    const sels=pins.filter(p=>!skip.includes(C.dim(p)));
+    return {...read(sels),sels};
+  }
+  // How many agents did one kind of work, under the same selections as its figure.
+  function agentsOf(s,o){
+    if(kindOfSel(s)!=="k"||!o.rows.length||pins.some(p=>kindOfSel(p)==="x"))return "";
+    const mine=weight(s);
+    return C.agentText(arg(s),C.agentCount(M(),[...o.sels,s],()=>{const g=narrowedBy(o.sels);return e=>mine(e)*g(e);}));
   }
   const figure=o=>({money:unpriced(o.rows)?"unpriced":o.rows.length?fmt(o.v):"none",more:o.rows.length>0&&floor(o.rows)});
   function label(s){
@@ -447,7 +477,9 @@ const InsightsPage=(()=>{
     // Listed out, the models take as many rows as they need, plus one to fold them again.
     const open=unfolded&&Boolean(others.m),modelRows=mo.length+(open?1:0),size=list=>list===mo?modelRows:list.length;
     const rcol=results&&!nar,rows=Math.max(modelRows,ko.length),H=nar?rows*40:open?Math.max(CAP,rows)*27:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
-    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142,rw=rcol?76:0,x1=w-kw-(rw?rw+18:0);
+    // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
+    const cw=m.agents&&!nar?72:0;
+    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?76:0,x1=w-kw-(rw?rw+18:0);
     // The shorter side sits centred against the longer one.
     const top=(list,n)=>(H-size(list)*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
     const providerOf=n=>n==="~"?null:providerOfModel(n);
@@ -465,9 +497,11 @@ const InsightsPage=(()=>{
     // A floor's "+" sits in the gap beside the figures, so digits and names stay put. Without results the kinds end at the edge.
     const hangs=t=>!nar&&(t==="m"||rcol);
     const block=(names,t,x,bw)=>names.map(n=>{
-      const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),own=facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n),max=Math.floor((bw-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
+      const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),own=facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n),tail=t==="k"?cw:0,max=Math.floor((bw-tail-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
+      // A narrow column too small for both keeps the count in the tooltip.
+      const agents=t==="k"&&m.agents&&(!nar||bw>=120)?`<text class="ct e2" x="${x+bw}" y="${y+(nar?32:16)}"></text>`:"";
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"${n==="~"&&t==="m"?' aria-expanded="false"':""}><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw}" y="${y+(nar?32:16)}"></text></g>`;
+      return `<g class="lb" data-s="${t}:${esc(n)}"${n==="~"&&t==="m"?' aria-expanded="false"':""}><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${agents}</g>`;
     }).join("");
     const lessY=(H-modelRows*pitch)/2+mo.length*pitch+(pitch-bh)/2;
     const less=open?`<g class="i-fold" data-i="fold" tabindex="0" role="button" aria-expanded="true" aria-label="Show fewer models"><rect class="hit" x="0" y="${lessY}" width="${lw-10}" height="${Math.max(24,bh)}"/><text x="0" y="${lessY+16}">Show fewer</text></g>`:"";
@@ -507,8 +541,9 @@ const InsightsPage=(()=>{
         for(const e of $$(".lb",this.el)){
           const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,all=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
           e.classList.toggle("no",!v&&(kept||!unpriced(all)));
-          const {money,more}=figure(own(id));
-          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);describe(e,money,more);
+          const o=own(id),{money,more}=figure(o),agents=agentsOf(id,o),slot=$(".ct",e);
+          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);describe(e,money,more,agents);
+          if(slot)slot.textContent=agents;
         }
         const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
@@ -584,7 +619,14 @@ const InsightsPage=(()=>{
   }
 
   // ---- hero line
-  const note=()=>view.notes.length?`<span class="i-note" title="${esc(view.notes.map(n=>n.title||n.text).join(" "))}">${view.notes.map(n=>n.fail?`<span class="dash-fail">${esc(n.text)}</span>${n.detail?`<span class="dash-fail-time">${esc(n.detail)}</span>`:""}`:esc(n.text)).join(", ")}</span>`:"";
+  // The history line has its own tooltip (the empty page has none, so there it is a title), and says it to a screen reader.
+  const noteHTML=n=>n.fail?`<span class="dash-fail">${esc(n.text)}</span>${n.detail?`<span class="dash-fail-time">${esc(n.detail)}</span>`:""}`
+    :n.tip?`<span class="i-hist" tabindex="0" data-tip="${esc(n.tip.join("\n"))}" title="${panels.days?"":esc(n.tip.join(" "))}">${esc(n.text)}<span class="sr-only">. ${esc(n.tip.join(", "))}</span></span>`:esc(n.text);
+  function note(){
+    if(!view.notes.length)return "";
+    const title=view.notes.filter(n=>!n.tip).map(n=>n.title||n.text).join(" ");
+    return `<span class="i-note"${title?` title="${esc(title)}"`:""}>${view.notes.map(noteHTML).join(", ")}</span>`;
+  }
   function planHTML(){
     if(!cost||view.mode!=="full")return "";
     const month=C.planMultiple(M(),view.prices);
@@ -680,11 +722,12 @@ const InsightsPage=(()=>{
   let tipAt=null;
   function tipHTML(s,id){
     const o=own(s),{money,more}=figure(o),extra=(panels[id]?.say?.(s)||"").replace(/^, /,""),known=money!=="unpriced"&&money!=="none";
-    return `<b>${esc(label(s))}</b><span>${money}${more?"+":""}${known?`, ${C.pct(total?o.v/total:0)} of total`:""}</span>${extra?`<span>${extra}</span>`:""}${s==="m:~"?"<span>Click to list them</span>":""}${more?`<span class="fl">${TIP}</span>`:""}`;
+    const agents=agentsOf(s,o);
+    return `<b>${esc(label(s))}</b><span>${money}${more?"+":""}${known?`, ${C.pct(total?o.v/total:0)} of total`:""}</span>${agents?`<span>${agents}</span>`:""}${extra?`<span>${extra}</span>`:""}${s==="m:~"?"<span>Click to list them</span>":""}${more?`<span class="fl">${TIP}</span>`:""}`;
   }
   function tipShow(){
     const tip=root&&$(".i-tip",root);if(!tip||!hovered)return;
-    tip.innerHTML=tipHTML(hovered.dataset.s,hovered.closest(".i-p")?.dataset.id);tip.hidden=false;tipPlace();
+    tip.innerHTML=hovered.dataset.tip!=null?hovered.dataset.tip.split("\n").map(line=>`<span>${esc(line)}</span>`).join(""):tipHTML(hovered.dataset.s,hovered.closest(".i-p")?.dataset.id);tip.hidden=false;tipPlace();
   }
   // Above the pointer (or the focused item), below it when there is no room above; never outside the page.
   function tipPlace(){
@@ -845,13 +888,13 @@ const InsightsPage=(()=>{
       // Scrubbing swaps the chosen time and leaves the other selections.
       if(!pins.includes(s)&&valid(s)){pins=[...pins.filter(p=>C.dim(p)!=="b"),s];remember();paint();}
     });
-    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(play?null:event.target.closest("[data-s]"),event.clientX==null?null:{x:event.clientX,y:event.clientY});watch(Boolean(event.target.closest("[data-id=work]")));}});
+    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(play?null:event.target.closest("[data-s],[data-tip]"),event.clientX==null?null:{x:event.clientX,y:event.clientY});watch(Boolean(event.target.closest("[data-id=work]")));}});
     el.addEventListener("pointermove",event=>{if(hovered&&event.pointerType!=="touch"){tipAt={x:event.clientX,y:event.clientY};tipPlace();}});
     el.addEventListener("pointerleave",()=>{if(panels.days){over(null);watch(false);}});
     // Scrolling moves the item away from its tooltip; the browser reports what is under the pointer afterwards.
     host.addEventListener?.("scroll",()=>{if(panels.days&&hovered)over(null);},{passive:true});
     document.addEventListener?.("visibilitychange",()=>{if(document.hidden&&panels.days)rest();});
-    el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible"))over(event.target);});
+    el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible,[data-tip]:focus-visible"))over(event.target);});
     el.addEventListener("focusout",()=>{if(panels.days)over(null);});
     el.addEventListener("keydown",event=>{
       const fold=event.target.closest("g[data-i=fold]");
@@ -888,10 +931,10 @@ const InsightsPage=(()=>{
   }
   function draw(how){
     if(!host||!view)return;
-    const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i;
+    const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i,onHistory=active?.dataset?.tip!=null;
     hovered=null;
     const glow=new Map(lights.map(s=>[s.el.dataset?.id,s]));
-    drawn={M:view.M,key:keyOf(view)};
+    drawn={M:view.M,key:keyOf(view),frame:keyOf(view,null)};
     lastWidth=host.clientWidth||0;width=(lastWidth||720)-32;narrow=width<600;panels={};lights=[];
     if(!view.M){root=null;facts=[];total=0;host.innerHTML=view.loading?skeleton():"";root=host.firstElementChild||null;replayButton();return;}
     facts=M().facts;total=facts.reduce((a,f)=>a+value(f),0);
@@ -943,9 +986,10 @@ const InsightsPage=(()=>{
     else if(focused==="m:~"&&unfolded)$("[data-i=fold]",root)?.focus();
     else if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
     else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
+    else if(onHistory)$(".i-hist",root)?.focus();
   }
   // Everything a drawing depends on besides the decoded model itself.
-  const keyOf=v=>JSON.stringify([v.mode,v.range,v.cost,v.loading,v.notes,v.prices,v.limits,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
+  const keyOf=(v,notes=v.notes)=>JSON.stringify([v.mode,v.range,v.cost,v.loading,notes,v.prices,v.limits,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
   function render(el,next,how=0){
     if(host!==el){host=el;drawn=null;observer?.disconnect?.();bind(el);}
     const metricChanged=cost!==next.cost;
@@ -953,7 +997,16 @@ const InsightsPage=(()=>{
     // Nothing moves on a hidden page; it is drawn when it shows again.
     if(el.hidden){rest();return;}
     // The same data is already on screen: leave it, and whatever is moving on it, alone.
-    if(!how&&root?.isConnected&&drawn&&drawn.M===next.M&&drawn.key===keyOf(next))return;
+    if(!how&&root?.isConnected&&drawn&&drawn.M===next.M){
+      if(drawn.key===keyOf(next))return;
+      // Only the notes moved (the history time does on every read): the hero line is updated where it is.
+      if(next.M&&panels.days&&!play&&drawn.frame===keyOf(next,null)){
+        const onHistory=document.activeElement?.dataset?.tip!=null;
+        drawn.key=keyOf(next);paint();
+        if(onHistory)$(".i-hist",root)?.focus();
+        return;
+      }
+    }
     if(play){cancelAnimationFrame(play);play=0;pins=[];}
     if(metricChanged||how===2)shown=0;
     draw(how);
@@ -1105,18 +1158,27 @@ const InsightsPage=(()=>{
   const hiddenChats=()=>{try{const value=JSON.parse(localStorage.getItem("tokenTrackerRunwayHiddenChats")||"[]");return Array.isArray(value)?value:[];}catch{return [];}};
   const plainModelName=raw=>modelName(raw).replace(/\s*·\s*long context$/i,"");
   const planPrices=()=>Object.fromEntries(PLAN_PROVIDERS.map(name=>[name,planPrice(name)]));
-  // The status of usage history. A short coverage note is shown whenever the history is anything short of complete.
-  function workNote(work){
-    const coverage=work.coverage||{};
-    if(work.service?.state==="error")return {text:"Usage history paused",title:"Usage history hit an error and is retrying; figures are from its last pass."};
-    if(coverage.status==="catching-up")return {text:"Catching up",title:"Still reading older transcripts; totals will grow."};
-    if(coverage.status==="verifying"){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";return {text:"Rechecking",title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`};}
-    if(coverage.status!=="partial")return null;
-    const causes=[[coverage.gapCount,"gap","gaps"],[coverage.unknownUsageRecords,"turn without usage","turns without usage"],[coverage.readFailures,"read failure","read failures"]]
-      .filter(([count])=>finite(count)>0).map(([count,one,many])=>`${number(count)} ${count===1?one:many}`);
-    const missing=Array.isArray(coverage.providersNotCollected)&&coverage.providersNotCollected.length?[`${coverage.providersNotCollected.join(", ")} not collected`]:[];
-    const all=[...causes,...missing];
-    return {text:`Partial${all.length?`, ${all[0]}`:""}`,title:`Some usage could not be counted exactly: ${all.join(", ")||"see coverage"}.`};
+  const RECHECK_AFTER=15*60000,READ_FAILURE_SHOWN=24*3600000;
+  // A server that does not send verifyingSince keeps the old rule: any open re-check.
+  const rechecking=coverage=>coverage.verifyingSince===undefined?coverage.status==="verifying":Date.now()-Date.parse(coverage.verifyingSince)>RECHECK_AFTER;
+  const readAt=value=>{const date=value?new Date(value):null;if(!date||Number.isNaN(date.getTime()))return "";const day=localDate(date);return day===localDate(new Date())?clockTime(value):`${dayLabel(day)}, ${clockTime(value)}`;};
+  // The notes on usage history: what it is doing now, what it cannot see, and how far it has read.
+  function workNotes(work){
+    const coverage=work.coverage||{},state=work.service?.state,notes=[];
+    if(state==="error")notes.push({text:"Usage history paused",title:"Usage history hit an error and is retrying; figures are from its last pass."});
+    else if(state==="backfilling"||coverage.status==="catching-up")notes.push({text:"Catching up",title:"Still reading older transcripts; totals will grow."});
+    else if(rechecking(coverage)){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";notes.push({text:"Rechecking",title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`});}
+    const missing=Array.isArray(coverage.providersNotCollected)&&coverage.providersNotCollected.length?`${coverage.providersNotCollected.join(", ")} not collected`:"";
+    if(missing)notes.push({text:missing,title:`${missing} in usage history.`});
+    const failedAt=coverage.lastReadFailureAt;
+    if(failedAt&&Date.now()-Date.parse(failedAt)<=READ_FAILURE_SHOWN)notes.push({text:"Read failure",title:`Usage history could not read a file at ${readAt(failedAt)}.`});
+    const counted=[[coverage.gapCount,"gap","gaps"],[coverage.unknownUsageRecords,"turn without usage","turns without usage"],[coverage.omissions,"record left out","records left out"],[coverage.readFailures,"read failure","read failures"]]
+      .map(([count,one,many],i)=>({count:finite(count),lasting:i<3,text:`${number(count)} ${count===1?one:many}`})).filter(c=>c.count>0);
+    // An old read failure is listed, but it is not a sign that anything is still missing.
+    const lasting=counted.some(c=>c.lasting),to=readAt(coverage.lastIngestedAt);
+    const causes=[...counted.map(c=>c.text),...(missing?[missing]:[])];
+    if(to||lasting)notes.push({text:to?`History to ${to}${lasting?", some missing":""}`:"Some history missing",tip:causes.length?["Not counted exactly:",...causes]:["Usage history is read up to this time."]});
+    return notes;
   }
   let modelCache={key:"",M:null};
   function decoded(key,build){
@@ -1141,8 +1203,7 @@ const InsightsPage=(()=>{
     const notes=[];
     if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",title:"Use Refresh to retry."});}
     if(mode==="full"){
-      const note=history==="paused"?workNote({service:{state:"error"}}):workNote(state.breakdown.value);
-      if(note)notes.push(note);
+      notes.push(...workNotes(history==="paused"?{...state.breakdown.value,service:{state:"error"}}:state.breakdown.value));
       if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
     }else{
       notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",title:"These totals come from recent transcripts, not from usage history."});
@@ -1173,14 +1234,18 @@ const InsightsPage=(()=>{
       // Compare what the page shows: ingestion stamps move on every read without changing a figure.
       // The window's edges move on every fetch; only a quarter hour can move a bar or a date.
       const rg=value.range||{},edges=[rg.name,rg.start,Math.floor(rg.localStart/900),Math.floor((rg.end-1)/900)];
-      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected]);
+      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected,value.agents,rechecking(coverage)]);
       if(value.service?.state==="error")history="paused";
     }else{
       const reason=String(value?.error||"");
       history=/is off/i.test(reason)?"off":/starting/i.test(reason)?"starting":state.breakdown?.range===range?"paused":"unavailable";
       key=history==="paused"?state.ledgerKey:history;
     }
-    if(history===state.history&&key===state.ledgerKey)return;
+    if(history===state.history&&key===state.ledgerKey){
+      // Same figures: keep the newer stamps, and let the page update its history line if that reads differently.
+      if(good){state.breakdown={range,value};if(state.open&&state.tab==="insights")drawInsights();}
+      return;
+    }
     if(good){state.breakdown={range,value};state.ledgerVersion=(state.ledgerVersion||0)+1;}
     else if(history!=="paused")state.breakdown=null;
     state.history=history;state.ledgerKey=key;
@@ -1434,5 +1499,5 @@ const InsightsPage=(()=>{
   window.addEventListener("blur",()=>{setTimeout(()=>{frameFocused=!!state.frame&&document.activeElement===state.frame;},0);});
   window.addEventListener("focus",()=>{if(frameFocused){frameFocused=false;return;}if(state.open&&state.tab==="settings")void loadSettings();});
   window.TokenTrackerDashboard={open,close,windowHeight,settingsHeight,setSource,setSnapshot,selectTab,render,loadSettings,state};
-  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={setHoldPosition,compactPanel,windowHeight,pageView,costAvailable,settingsHTML,statusText,normalizeStats,storedRange,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,loadBreakdown,workNote,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
+  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={setHoldPosition,compactPanel,windowHeight,pageView,costAvailable,settingsHTML,statusText,normalizeStats,storedRange,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,loadBreakdown,workNotes,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
 })();
