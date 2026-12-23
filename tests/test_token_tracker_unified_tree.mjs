@@ -601,29 +601,30 @@ console.log("unified agent tree contract checks passed");
   assert.doesNotMatch(row('/Users/a/proj'),/>\/U proj/);
 }
 
-// Cards: folding is a real button, remembered per chat and bounded; live cards carry lamps; pace never guesses.
+// Cards: agent trees are closed at rest and nothing is remembered; live cards carry lamps; pace never guesses.
 {
   const {T,node,context}=boot();
-  const stored=new Map();context.localStorage.setItem=(key,value)=>stored.set(key,value);
+  const stored=new Map(),removed=[];context.localStorage.setItem=(key,value)=>stored.set(key,value);
   const worker={id:'w',key:'Claude:w',parentKey:'Claude:op',title:'Worker',model:'claude-haiku-5-5',status:'needs-input',pendingQuestion:'Which one?',pendingQuestionAt:ago(0),updatedAt:ago(1),...quota};
   const chats=[claudeParent,worker];
   const providers=[{name:'Claude',connected:true,chats,...quota}];
   T.state.snapshot={generatedAt:ago(0),providerPolicies:policy,providers,graph:{revision:1,edges:{'Claude:op':null,'Claude:w':'Claude:op'}}};
   T.renderChats(providers);
   const markup=()=>node('#chat-list').innerHTML;
-  assert.match(markup(),/<button type="button"[^>]*class="runway-fold" data-action="fold" data-key="Claude:op" aria-expanded="true"/,'agents are open by default');
-  assert.match(markup(),/data-sub="Claude:w"/);
-  T.toggleFold('Claude:op');
-  assert.match(markup(),/data-key="Claude:op" aria-expanded="false" aria-label="1 agent, 1 waiting"/,'a folded parent still counts who waits');
+  assert.match(markup(),/<button type="button"[^>]*class="runway-fold" data-action="fold" data-key="Claude:op" aria-expanded="false" aria-label="1 agent, 1 waiting"/,'closed at rest, and it still counts who waits');
+  assert.match(markup(),/class="runway-fold-waiting">, 1 waiting<\/span><svg/,'the arrow follows the whole label');
   assert.match(markup(),/class="chat has-agents is-folded" data-key="Claude:op"/);
-  assert.match(css,/#chat-list \.chat\.is-folded \.tray-full\{grid-template-rows:0fr;visibility:hidden;/,'folded agents take no height and leave the tab order');
-  assert.equal(stored.get('tokenTrackerRunwayFolded'),'["Claude:op"]','the choice is remembered');
-  for(let i=0;i<260;i++)T.toggleFold('Claude:x'+i);
-  const kept=JSON.parse(stored.get('tokenTrackerRunwayFolded'));
-  assert.equal(kept.length,200,'the remembered folds are bounded');assert.equal(kept.at(-1),'Claude:x259');assert.ok(!kept.includes('Claude:op'),'the oldest choice is dropped first');
-  const click=target=>T.handleClick({target:{closest:selector=>selector==='[data-action]'?target:null}});
-  click({dataset:{action:'fold',key:'Claude:op'}});
-  assert.ok(JSON.parse(stored.get('tokenTrackerRunwayFolded')).includes('Claude:op'),'the fold button folds');
+  assert.match(markup(),/data-sub="Claude:w"/,'closed agents stay rendered, so they can slide');
+  assert.match(css,/#chat-list \.chat\.is-folded \.tray-full\{grid-template-rows:0fr;visibility:hidden;/,'closed agents take no height and leave the tab order');
+  const click=(target,pointerType='mouse')=>T.handleClick({pointerType,target:{closest:selector=>selector==='[data-action]'?target:null}});
+  const fold={dataset:{action:'fold',key:'Claude:op'}};
+  click(fold);assert.equal(T.state.openTree,null,'a mouse click on the arrow does nothing');
+  click(fold,'touch');assert.equal(T.state.openTree,'Claude:op','a tap opens');
+  T.renderChats(providers);
+  assert.match(markup(),/class="chat has-agents" data-key="Claude:op"/);
+  assert.match(markup(),/data-key="Claude:op" aria-expanded="true"/,'a refresh keeps the open tree');
+  click(fold,'touch');assert.equal(T.state.openTree,null,'a second tap closes');
+  assert.equal(stored.has('tokenTrackerRunwayFolded'),false,'nothing is remembered');
 
   assert.match(markup(),/data-runway-slot="wash" class="runway-lamp runway-wash cl is-live"/,'a live card carries its light');
   const failed=T.runwayTelemetryHTML({...claudeParent,provider:'Claude',status:'failed',stateDetail:'errored'},false);
@@ -636,4 +637,4 @@ console.log("unified agent tree contract checks passed");
   assert.equal(T.paceHTML(view(3,4.9*hour),'fiveHour'),'','no verdict in the first minutes of a window');
   for(const extra of [{hasValue:false},{lastKnown:true},{blocked:true},{expired:true}])assert.equal(T.paceHTML(view(80,2.5*hour,extra),'fiveHour'),'');
 }
-console.log("card fold, lamp and pace checks passed");
+console.log("card tree, lamp and pace checks passed");

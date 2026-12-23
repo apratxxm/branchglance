@@ -20,10 +20,8 @@ function loadHiddenChats() {
   } catch { return new Set(); }
 }
 function saveHiddenChats() { try { localStorage.setItem('tokenTrackerRunwayHiddenChats',JSON.stringify([...state.hiddenChats])); } catch {} }
-// Folded cards are remembered per chat or agent; only the newest 200 are kept.
-const FOLDED_KEY='tokenTrackerRunwayFolded',FOLDED_MAX=200;
-function loadFolded() { try { const saved=JSON.parse(localStorage.getItem(FOLDED_KEY));return new Set(Array.isArray(saved)?saved.filter(key=>typeof key==='string'&&/^(?:Codex|Claude):[^:]+(?::[^:]+)*$/.test(key)).slice(-FOLDED_MAX):[]); } catch { return new Set(); } }
-function saveFolded() { while(state.folded.size>FOLDED_MAX)state.folded.delete(state.folded.values().next().value);try { localStorage.setItem(FOLDED_KEY,JSON.stringify([...state.folded])); } catch {} }
+// Agent trees used to remember their folds; they now follow the pointer, so the old choice is dropped.
+try { localStorage.removeItem('tokenTrackerRunwayFolded'); } catch {}
 // Live state every 2s; the full snapshot is throttled. limit=50 so a 7d window is not truncated server-side.
 const CHAT_LIMIT = 50, LIVE_MS = 2000, STRUCTURE_REFRESH_MS = LIVE_MS,
   FULL_REFRESH_MS = 120000, TODAY_REFRESH_MS = 60000;
@@ -33,7 +31,7 @@ const state = { snapshot:null, refreshedAt:null, lastOkAt:null, failSince:null, 
   windowDays:loadWindow(), pins:loadPins(), watcher:null,
   snapshotCache:null,snapshotCacheInvalid:false,watcherFetchError:null,watcherAcceptedSequence:new Map(),
   liveBusy:false, structuralRefreshAt:0, lastWatcherFetchAt:0, outsideSeen:new Map(), pendingOutside:new Map(), refreshPending:false, refreshPendingForce:false, pointerInList:false, lastOrder:null, agentLive:new Map(), finishedAt:new Map(), analyticsOpen:false,
-  hiddenChats:loadHiddenChats(), folded:loadFolded(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
+  hiddenChats:loadHiddenChats(), openTree:null, activityTree:false, quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
   source:loadSource(), sourceManualAt:loadSourceManualAt(), sourceAttention:new Set(), sourceLive:new Set(), sourceBase:new Map(), sourceSwitching:false, sourceHeightHold:null, sourceRelease:null, notchOpeningTimer:null, policyWarnings:[] };
 const watcherLoader={promise:null,pending:false,sequence:0,successSequence:0,errorSequence:0};
 const watcherAcceptedQuota=new Map();
@@ -268,7 +266,8 @@ function notchHeight(mode=notch.mode) {
   const children=[...list.children||[]];
   const content=(children.length?children.reduce((sum,node)=>sum+(node.offsetHeight||0),0):0)||(notch.quiet?0:list.scrollHeight)||[...list.querySelectorAll('.chat')].reduce((sum,row)=>sum+(row.offsetHeight||0),0)||children.reduce((sum,node)=>sum+(node.offsetHeight||0),0);
   const space=window.getComputedStyle?.(list),pad=(parseFloat(space?.paddingTop)||0)+(parseFloat(space?.paddingBottom)||0);
-  const opening=children.reduce((sum,node)=>{const clip=node._unfolding&&node.querySelector?.('.tray-full>.tray-clip');return sum+(clip?Math.max(0,clip.scrollHeight-clip.offsetHeight):0);},0);
+  // A tray still sliding is measured where it will end: its full height when opening, its 16px tuck when closing.
+  const opening=children.reduce((sum,node)=>{const clip=(node._unfolding||node._folding)&&node.querySelector?.('.tray-full>.tray-clip');return sum+(!clip?0:node._unfolding?Math.max(0,clip.scrollHeight-clip.offsetHeight):-Math.max(0,clip.offsetHeight-16));},0);
   const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+pad+opening+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
   return Math.min(runwayMaxNotchHeight(),Math.max(114,measured));
 }
@@ -332,7 +331,7 @@ function setNotch(expanded, treeSynced=false) {
   for(const section of sections){if(section.inert!==hidden)section.inert=hidden;if(section.getAttribute?.('aria-hidden')!==String(hidden))section.setAttribute?.('aria-hidden',String(hidden));}
   for(const name of ['idle','rest','controls','inspect','dashboard'])cls(document.body,'compact-'+name,mode===name);
   clearTimeout(pageBox.leaveTimer);pageBox.leaveTimer=null;
-  const flip=()=>{if(document.body?.dataset&&document.body.dataset.notchMode!==mode)document.body.dataset.notchMode=mode;cls(document.body,'notch-closing',false);};
+  const flip=()=>{if(document.body?.dataset&&document.body.dataset.notchMode!==mode)document.body.dataset.notchMode=mode;cls(document.body,'notch-closing',false);if(mode!=='inspect'){cancelTreeHover();setTree(null);}};
   // Closing the list: it stays in place and fades while the window shrinks over it.
   if(pageBox.fixed&&mode==='controls'&&document.body?.dataset?.notchMode==='inspect'&&!reducedMotion()){
     if(!pageBox.leaveUntil)pageBox.leaveUntil=Date.now()+190;
@@ -352,7 +351,10 @@ function setNotch(expanded, treeSynced=false) {
 function expandForNewWork() {
   if(notch.autoTimer!=null){notch.autoExpanded=true;setNotch(true);return;}
   notch.autoExpanded=true;setNotch(true);notch.autoClosePending=false;
-  notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;setNotch(false);},3000);
+  notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;
+    // The list may stay up (kept open, or looked at); a tree only the pop-up opened still closes with it.
+    if(state.activityTree&&treeHover.zone!==state.openTree){cancelTreeHover();setTree(null);}
+    setNotch(false);},3000);
 }
 // Reveal only on subagent lifecycle (started, finished, back after finishing) and on new questions;
 // messages, turns, token updates and silence never pop the widget. A status flap shorter than
@@ -423,6 +425,8 @@ function syncCompactNotch(count,items) {
     setNotch(false);return;
   }
   // Quiet chats and chats about to go cold keep the list reachable, but only active ones may open it.
+  // What was already running when the page loaded is not an event; only a later one opens its chat's tree.
+  if(newWork&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
   if(newWork&&notch.active)expandForNewWork();else setNotch(false);
 }
 function syncNotch(count,items=[]) {
@@ -461,10 +465,104 @@ function setupRunwayLight(widget) {
   widget.addEventListener('pointerleave',stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 }
+// One agent tree is open at a time. It follows the pointer after a short rest, keyboard focus at once, a tap on
+// touch, and the chat behind an activity pop-up. Timers run only while a hover is waiting to take effect.
+const TREE_DELAY_MS=200;
+const treeHover={last:null,client:null,zone:null,target:null,left:0,timer:null,leaveTimer:null,focus:null};
+const treeOpen=key=>state.openTree===key||parseQuery(state.query).active;
+const treeKeyAt=el=>{const chat=el?.closest?.('#chat-list>.chat');return chat?.classList.contains('has-agents')?chat.dataset.key:null;};
+const treeUnderPointer=()=>treeHover.client?treeKeyAt(document.elementFromPoint?.(treeHover.client.x,treeHover.client.y)):null;
+// An open question or a keyboard-focused control inside a tree holds it.
+function treeHeld() {
+  if(state.popover?.dataset?.action==='runway-question')return true;
+  const focused=document.activeElement;
+  return Boolean(focused?.matches?.(':focus-visible')&&treeKeyAt(focused)&&treeKeyAt(focused)===state.openTree);
+}
+function cancelTreeHover() {
+  clearTimeout(treeHover.timer);clearTimeout(treeHover.leaveTimer);
+  treeHover.timer=treeHover.leaveTimer=treeHover.target=null;treeHover.left=0;
+}
+function setTree(key,{activity=false}={}) {
+  state.activityTree=Boolean(key)&&activity;
+  if(state.openTree===key)return;
+  state.openTree=key;
+  for(const root of [...($('#chat-list')?.children||[])]){
+    if(!root.classList?.contains('has-agents'))continue;
+    const open=treeOpen(root.dataset.key);
+    if(root.classList.contains('is-folded')!==open)continue;
+    root.classList.toggle('is-folded',!open);
+    root.querySelector('.row .runway-fold')?.setAttribute('aria-expanded',String(open));
+    slideTray(root,open);
+  }
+}
+// The tray slides over a few hundred milliseconds; size the window for where it will end up.
+function slideTray(root,opening) {
+  clearTimeout(root._slideTimer);root._unfolding=root._folding=false;
+  if(!reducedMotion()){
+    root._unfolding=opening;root._folding=!opening;
+    root._slideTimer=setTimeout(()=>{root._unfolding=root._folding=false;scheduleNotchSize();},420);
+  }
+  scheduleNotchSize();
+}
+// The pointer really moved into this zone: a chat with agents, or null for anywhere else.
+function moveTreeHover(zone) {
+  treeHover.zone=zone;
+  if(zone===state.openTree){cancelTreeHover();state.activityTree=false;return;}
+  if(treeHover.timer!==null&&treeHover.target===zone)return;
+  const now=performance.now();
+  if(state.openTree&&!treeHover.left)treeHover.left=now;
+  clearTimeout(treeHover.timer);treeHover.target=zone;
+  treeHover.timer=setTimeout(()=>{
+    const target=treeHover.target;cancelTreeHover();
+    if(treeHeld())return;
+    // The list may have moved under a still pointer since: what it brought there was not pointed at.
+    const under=treeUnderPointer();
+    if(target){if(under===target)setTree(target);}else if(under!==state.openTree)setTree(null);
+  },TREE_DELAY_MS);
+  // Passing over other chats does not keep the open tree: it closes once the pointer has been away that long.
+  if(treeHover.left&&now>treeHover.left&&treeHover.leaveTimer===null)treeHover.leaveTimer=setTimeout(()=>{
+    treeHover.leaveTimer=null;treeHover.left=0;
+    if(!treeHeld()&&treeUnderPointer()!==state.openTree)setTree(null);
+  },treeHover.left+TREE_DELAY_MS-now);
+}
+function setupRunwayTrees(widget) {
+  // Screen coordinates tell a moving pointer from a list or window that moved under a still one.
+  const moved=event=>{
+    const point=event.screenX+','+event.screenY;
+    if(event.pointerType==='touch'||point===treeHover.last)return false;
+    treeHover.last=point;return true;
+  };
+  widget.addEventListener('pointermove',event=>{
+    if(!moved(event)||notch.mode!=='inspect')return;
+    treeHover.client={x:event.clientX,y:event.clientY};moveTreeHover(treeKeyAt(event.target));
+  },{passive:true});
+  widget.addEventListener('pointerleave',event=>{if(!moved(event))return;treeHover.client=null;moveTreeHover(null);});
+  widget.addEventListener('focusin',event=>{
+    if(!event.target?.matches?.(':focus-visible')||!event.target.closest?.('#chat-list>.chat'))return;
+    treeHover.focus=treeKeyAt(event.target);cancelTreeHover();setTree(treeHover.focus);
+  });
+  widget.addEventListener('focusout',event=>{
+    const key=treeHover.focus,next=event.relatedTarget;
+    // A window losing focus keeps the control focused: nothing was left.
+    if(!key||treeKeyAt(next)===key||(!next&&document.activeElement===event.target))return;
+    treeHover.focus=null;
+    if(state.openTree===key&&state.popover?.dataset?.action!=='runway-question')setTree(null);
+  });
+}
+// The pop-up opens the tree of the chat that caused it, picked in the order the source switch uses, and
+// closes the others. A tree being looked at is not taken away.
+function openActivityTree(items) {
+  if(treeHeld()||(state.openTree&&treeHover.zone===state.openTree))return;
+  const shown=state.snapshot?sourceNames(state.snapshot):SOURCES;
+  const first=(items||[]).filter(item=>shown.includes(item.provider)).sort((a,b)=>Number(Boolean(b.waiting))-Number(Boolean(a.waiting))||(b.activityAt||0)-(a.activityAt||0))[0];
+  if(!first)return;
+  cancelTreeHover();setTree(first.agents?first.root:null,{activity:true});
+}
 function setupNotch() {
   setupRunwayTreeScrollSync();
   const widget=$('.widget');
   setupRunwayLight(widget);
+  setupRunwayTrees(widget);
   const pointerPoint=event=>Number.isFinite(event.screenX)&&Number.isFinite(event.screenY)?{x:event.screenX,y:event.screenY}:{x:event.clientX,y:event.clientY};
   const inHeader=event=>{
     if(event.target?.closest?.('.titlebar'))return true;
@@ -1754,16 +1852,17 @@ function runwayDetailHTML(chat, agent=false) {
 }
 function rowHTML(chat) {
   const shown=shownAgents(chat);
-  return runwayTelemetryHTML(chat,false,shown.size?foldFacts(chat.key,(chat.descendants||[]).filter(a=>shown.has(a.key))):null);
+  return runwayTelemetryHTML(chat,false,shown.size?foldFacts(treeOpen(chat.key),(chat.descendants||[]).filter(a=>shown.has(a.key))):null);
 }
 const RUNWAY_BRANCH_ICON='<svg class="runway-branch-icon" viewBox="0 0 12 12" aria-hidden="true"><circle cx="3" cy="2.5" r="1.4"/><circle cx="3" cy="9.5" r="1.4"/><circle cx="9" cy="3.5" r="1.4"/><path d="M3 3.9v4.2M9 4.9c0 1.9-2.6 1.6-5.2 3.2"/></svg>';
-// A search shows everything it can match, folded or not.
-const runwayFolded=key=>state.folded.has(key)&&!parseQuery(state.query).active;
-const foldFacts=(key,agents)=>({open:!runwayFolded(key),count:agents.length,waiting:agents.filter(runwayWaiting).length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
+// A search shows everything it can match, open tree or not (see treeOpen). Nested levels open with their chat.
+const foldFacts=(open,agents)=>({open,count:agents.length,waiting:agents.filter(runwayWaiting).length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
 function runwayFoldHTML(chat,fold) {
   if(!fold)return '';
   const count=fold.count+' agent'+(fold.count===1?'':'s'),waiting=fold.waiting?', '+fold.waiting+' waiting':'',failed=fold.failed?', '+fold.failed+' failed':'';
-  return '<button type="button" data-runway-slot="fold" class="runway-fold" data-action="fold" data-key="'+esc(chat.key)+'" aria-expanded="'+fold.open+'" aria-label="'+esc(count+waiting+failed)+'"><span class="runway-fold-count">'+count+'</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>'+(waiting?'<span class="runway-fold-waiting">'+waiting+'</span>':'')+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'</button>';
+  // The arrow is a sign, after the whole label. On a chat it is also the keyboard's way in.
+  const label=esc(count+waiting+failed),inside='<span class="runway-fold-count">'+count+'</span>'+(waiting?'<span class="runway-fold-waiting">'+waiting+'</span>':'')+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
+  return hasTreeParent(chat)?'<span data-runway-slot="fold" class="runway-fold is-open" aria-label="'+label+'">'+inside+'</span>':'<button type="button" data-runway-slot="fold" class="runway-fold" data-action="fold" data-key="'+esc(chat.key)+'" aria-expanded="'+fold.open+'" aria-label="'+label+'">'+inside+'</button>';
 }
 
 /* ---------- stat strip (section N) ---------- */
@@ -2043,7 +2142,7 @@ function trayEntries(chat, query) {
   for(const agent of agents){let parent=treeParentKey(agent),seen=new Set([agent.key]);while(parent!==chat.key&&!visible.has(parent)&&all.has(parent)&&!seen.has(parent)){seen.add(parent);parent=treeParentKey(all.get(parent));}if(!visible.has(parent))parent=chat.key;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(agent);}
   const entries=[];
   const below=agent=>(children.get(agent.key)||[]).flatMap(child=>[child,...below(child)]);
-  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(agent.key,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));if(!fold||fold.open)visit(agent,depth+1);}}
+  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(true,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));visit(agent,depth+1);}}
   visit(chat);
   // Later cards sit under earlier ones, so each needs its place in the stack.
   entries.forEach((entry,index)=>{entry.attrs.style+=';--i:'+Math.min(index,28);});
@@ -2055,7 +2154,7 @@ function traySummaryHTML(chat) { return ''; }
 /* ---------- chat list ---------- */
 function chatBlockHTML(chat, query) {
   const tray=chat.descendants.some(isVisibleAgent)?'<div class="tray runway-expanded"><div class="tray-sum"></div><div class="tray-full"><div class="tray-clip">'+trayEntries(chat,query).map(e=>'<div class="'+e.cls+'" data-key="'+esc(e.key)+'"'+attrString(e.attrs)+'>'+e.html+'</div>').join('')+'</div></div></div>':'';
-  return '<div class="chat'+(tray?' has-agents'+(runwayFolded(chat.key)?' is-folded':''):'')+'" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
+  return '<div class="chat'+(tray?' has-agents'+(treeOpen(chat.key)?'':' is-folded'):'')+'" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
 }
 function emptyHTML(forest, providers) {
   if(notch.quiet)return "";
@@ -2082,7 +2181,7 @@ function updateChatEl(el, chat, query) {
   row.title=chat.title||"";
   const has=chat.descendants.some(isVisibleAgent);
   tray.hidden=!has;
-  cls(el,'has-agents',has);cls(el,'is-folded',has&&runwayFolded(chat.key));
+  cls(el,'has-agents',has);cls(el,'is-folded',has&&!treeOpen(chat.key));
   cls(el,'is-lit',Boolean(row.querySelector?.('.runway-wash.is-live')));
   if(!has)return;
   const [sum,full]=tray.children;
@@ -2154,6 +2253,7 @@ function renderChats(providers) {
   const previousForest=state.forest,forest=buildForest(providers,state.snapshot?.graph,acceptedHostOverlay,hiddenNames);stabilizeRunwayForest(forest,previousForest);
   let roots=visibleRoots(forest);const query=parseQuery(state.query);
   state.forest=forest;providers=providers.filter(provider=>!hiddenNames.includes(provider.name));
+  if(state.openTree&&!forest.roots.some(chat=>chat.key===state.openTree&&chat.descendants.some(isVisibleAgent))){state.openTree=null;state.activityTree=false;}
   if(state.popover?.dataset?.action==='runway-question'&&!runwayCurrentEvidenceFresh())closePopover({restoreFocus:true});
   if(state.popover?.dataset?.action==='runway-question'){
     const source=forest.rows.find(item=>item.key===state.popover.dataset.key);
@@ -2168,7 +2268,8 @@ function renderChats(providers) {
     // Trigger reveals for active lifecycle transitions and new parent messages,
     // not for every transcript or token update on an already-running chat.
       const evidenceFresh=runwayCurrentEvidenceFresh();
-      const itemsOf=roots=>roots.flatMap(chat=>[chat,...chat.descendants]).map(chat=>({
+      const itemsOf=roots=>roots.flatMap(root=>[root,...root.descendants].map(chat=>({root,chat}))).map(({root,chat})=>({
+        root:root.key,agents:root.descendants.some(isVisibleAgent),
         key:chat.key,provider:chat.provider,active:evidenceFresh&&runwayActive(chat)&&!chat.telemetryUnavailable&&chat.statusSource!=='unavailable',subagent:hasTreeParent(chat),
         ended:runwayTerminated(chat)||Boolean(stamp(chat.executionTerminalAt))||!chat.telemetryUnavailable&&chat.statusSource!=='unavailable'&&['idle','failed'].includes(chat.provider==='Claude'&&chat.statusSource==='transcript'?normalizeStatus(chat.status):runwayEffectiveStatus(chat)),
         waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,questionId:runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
@@ -2399,7 +2500,7 @@ function openPopover(html, anchor, {focus=true}={}) {
 }
 function questionFacts(chat){return {key:chat.key,id:chat.pendingQuestionId??chat.questionId??null,at:chat.pendingQuestionAt||null,text:chat.pendingQuestion,options:JSON.stringify(chat.pendingOptions||[])};}
 function openQuestion(chat, button, {focus=true,expand=true}={}) {
-  if(expand){notch.manual=true;setNotch(true);}openPopover(runwayQuestionPopover(chat),button,{focus});
+  if(expand){notch.manual=true;setNotch(true);}setTree(runwayLineage(chat.key).at(-1)??state.openTree);openPopover(runwayQuestionPopover(chat),button,{focus});
   const f=questionFacts(chat);button.__questionId=f.id;button.__questionAt=f.at;button.__questionText=f.text;button.__questionOptions=f.options;
 }
 // Close an open question without dismissing it; restoreParkedQuestion brings it back once its row is on screen.
@@ -3086,6 +3187,7 @@ function jumpTo(target, sub) {
   const el=[...list.children].find(e=>e.dataset.key===target);if(!el)return;
   const focus=sub?[...el.querySelectorAll("[data-sub]")].find(e=>e.dataset.sub===sub)||el:el;
   const behavior=reducedMotion()?"auto":"smooth";
+  if(sub)setTree(target);
   focus.scrollIntoView?.({block:"nearest",behavior});
   // Once layer 2 has opened, bring the whole chat (row, panel, tray) into view.
   setTimeout(()=>{(focus===el?el:focus).scrollIntoView?.({block:"nearest",behavior});},reducedMotion()?0:220);
@@ -3097,34 +3199,6 @@ function runwayLineage(key) {
   const rows=state.forest?.rows||[],byKey=new Map(rows.map(chat=>[chat.key,chat])),keys=[],seen=new Set();
   for(let chat=byKey.get(key);chat&&!seen.has(chat.key);chat=byKey.get(treeParentKey(chat))){seen.add(chat.key);keys.push(chat.key);}
   return keys;
-}
-function setFolded(keys,folded) {
-  let changed=false;
-  for(const key of keys){if(state.folded.has(key)===folded)continue;changed=true;if(folded)state.folded.add(key);else state.folded.delete(key);}
-  if(!changed)return false;
-  saveFolded();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
-  return true;
-}
-function toggleFold(key) {
-  const opening=state.folded.has(key);
-  setFolded([key],!opening);
-  const root=[...($('#chat-list')?.children||[])].find(el=>el.dataset?.key===key);
-  if(!opening||reducedMotion())return;
-  if(root)slideTray(root);
-  else{const card=[...(document.querySelectorAll?.('.ag.runway-agent[data-sub]')||[])].find(el=>el.dataset.sub===key);
-    for(const next of runwaySheetsBelow(card))runwayMotionOnce(next,'sheet-arrived','runway-sheet-in');}
-}
-function runwaySheetsBelow(card) {
-  const out=[];if(!card?.style)return out;
-  const depth=el=>Number(el.style.getPropertyValue('--agent-depth'));
-  for(let next=card.nextElementSibling;next&&depth(next)>depth(card);next=next.nextElementSibling)out.push(next);
-  return out;
-}
-// The tray grows over a few hundred milliseconds; size the window for where it will end up.
-function slideTray(root) {
-  root._unfolding=true;clearTimeout(root._unfoldTimer);
-  root._unfoldTimer=setTimeout(()=>{root._unfolding=false;scheduleNotchSize();},420);
-  scheduleNotchSize();
 }
 function handleClick(event) {
   const hadPopover=Boolean(state.popover);
@@ -3142,14 +3216,15 @@ function handleClick(event) {
     else if(asking&&['dashboard','open-settings'].includes(button?.dataset.action))parkQuestion();
     else closePopover();
   }
+  // Touch has no hover: a tap on a parent card or its arrow opens or closes its tree. A mouse click does neither.
+  const tapped=event.pointerType==='touch'||event.pointerType==='pen';
   if(!button){
-    // The whole parent card folds, but never while a question is open, text is selected or a control was hit.
-    const card=!hadPopover&&!event.target?.closest?.('button,a,input,#popover,[data-action]')&&event.target?.closest?.('.chat.has-agents>.row,.ag.has-kids');
-    if(card&&!String(window.getSelection?.()||'')){const fold=card.querySelector?.('.runway-fold');if(fold)toggleFold(fold.dataset.key);}
+    const card=tapped&&!hadPopover&&!event.target?.closest?.('button,a,input,#popover,[data-action]')&&event.target?.closest?.('.chat.has-agents>.row');
+    if(card){const fold=card.querySelector?.('.runway-fold');if(fold)setTree(state.openTree===fold.dataset.key?null:fold.dataset.key);}
     return;
   }
   const {action,key}=button.dataset;
-  if(action==='fold'){toggleFold(key);return;}
+  if(action==='fold'){if(tapped)setTree(state.openTree===key?null:key);return;}
   if(action==='widget-lock'){void toggleWidgetLock();return;}
   if(action==='open-settings'){openDashboard('settings');return;}
   if(action==='jump-waiting'){jumpToWaiting();return;}
@@ -3166,7 +3241,7 @@ function handleClick(event) {
   else if(action==="runway-question"){
     const chat=state.forest?.rows.find(item=>item.key===key);if(!chat||!runwayWaiting(chat))return;
     // A waiting question opens its chat: the card it sits under has to be on screen.
-    setFolded(runwayLineage(chat.key).filter((item,index,all)=>index>0||all.length===1),false);
+    setTree(runwayLineage(chat.key).at(-1));
     if(!isCodexChat(chat)){openQuestion(chat,button);return;}
     openInCodex(chat.id,button);return;
   }
@@ -3201,7 +3276,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,toggleFold,paceHTML,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,setTree,setupRunwayTrees,paceHTML,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,

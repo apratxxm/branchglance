@@ -80,9 +80,9 @@ def browser():
         browser.close()
 
 
-def _rig_context(browser, server, viewport):
+def _rig_context(browser, server, viewport, **options):
     """A fresh context whose page errors, failed local requests and HTTP errors fail the test."""
-    context = browser.new_context(viewport=viewport, reduced_motion="reduce")
+    context = browser.new_context(viewport=viewport, reduced_motion="reduce", **options)
     errors = []
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(f"page error: {error}"))
