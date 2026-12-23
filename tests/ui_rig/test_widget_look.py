@@ -48,6 +48,7 @@ def box(page, width, height):
 
 def closed(page, count, limits):
     page.set_viewport_size({"width": 840, "height": 1000})
+    page.wait_for_function("window.__tokenTrackerTest.state.snapshot")
     page.evaluate(ROWS, [count, limits])
     page.wait_for_function("document.body.dataset.notchMode === 'controls'")
     page.wait_for_timeout(500)
