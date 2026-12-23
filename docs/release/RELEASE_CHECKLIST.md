@@ -36,7 +36,7 @@ Record each item as **Pass**, **Fail** or **Not run**, with a short result and e
 ### Codex limits, tree and pop-up
 
 - [ ] With Codex signed in, confirm 5-hour and weekly values appear when fresh data is available. Verify both meters count **used** upward and cap at 100%, and that a stale value shows its age in the tooltip and a grey value, never as current.
-- [ ] Confirm the collapsed strip is 328 px wide at 100% scaling and the countdown never overlaps the percentage, including when a value is last-known.
+- [ ] Confirm the collapsed widget is 600 px wide at 100% scaling and the countdown never overlaps the percentage, including when a value is last-known.
 - [ ] Create a synthetic root chat with several child agents. Verify parent/child nesting, observed statuses, activity and elapsed time, and that tree lines stay unbroken at rest and while scrolling with several roots.
 - [ ] Scroll a long subtree. Confirm the parent row sticks with a shadow and its children don't show through it.
 - [ ] Trigger new work or a waiting question in the synthetic session. Confirm the compact pop-up surfaces it and the waiting chat appears under **Needs you**.

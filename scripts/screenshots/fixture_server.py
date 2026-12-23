@@ -515,7 +515,7 @@ class Handler(SimpleHTTPRequestHandler):
             content_type = "text/html; charset=utf-8"
         elif path == "/capture.html":
             data = (b'<!doctype html><style>html,body{margin:0;background:#000} '
-                    b'iframe{display:block;width:328px;height:110px;border:0}</style>'
+                    b'iframe{display:block;width:600px;height:126px;border:0}</style>'
                     b'<iframe src="/runway.html?review=1&amp;capture=collapsed' + (b'&amp;live=1' if self.live else b'') + b'"></iframe>')
             content_type = "text/html; charset=utf-8"
         elif path == "/runway.html":

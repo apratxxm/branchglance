@@ -42,7 +42,7 @@ On Windows, the collapsed widget is 600 px wide at 100% scaling, the same width 
 
 On macOS, the widget collapses into the notch instead. See the [macOS guide](../macos/README.md).
 
-<p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="328"></p>
+<p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="600"></p>
 
 Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on.
 
