@@ -50,6 +50,10 @@ PUBLIC_FIELDS = frozenset({
 })
 # A working chat with no events for longer than this has gone quiet for good.
 QUIET_MAX_SECONDS = 30 * 60
+# How long a tool call with no result yet keeps its row running without further events.
+OPEN_CALL_SECONDS = 15 * 60
+# A held row's observed time is brought up to now once it is this old.
+_OPEN_CALL_REFRESH_SECONDS = 60
 
 
 def claude_home() -> Path:
@@ -596,6 +600,44 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
     return row
 
 
+def _holds_open(entry: dict[str, Any], root_state: dict[str, Any], now: float) -> bool:
+    """Whether an unfinished tool call still proves this running key is working.
+
+    A long command writes no events. It stops counting when the process is gone,
+    the chat was interrupted or ended after it began, or after OPEN_CALL_SECONDS.
+    """
+    if entry["executionStatus"] != "running" or entry["alive"] is False:
+        return False
+    state = entry["state"]
+    tool = claude_events._open_tool(state, state["sub_start"] if entry["aid"] else state["prompt"])
+    if tool is None or not 0 <= now - tool[1] <= OPEN_CALL_SECONDS:
+        return False
+    ended = [root_state["interrupt"], root_state["end"],
+             *(kinds.get("stopped") for kinds in root_state["turns"].values())]
+    return not any(ts is not None and ts >= tool[1] for ts in ended)
+
+
+def _keep_running(rows: list[dict[str, Any]], held: set[str], now: float) -> None:
+    """Mark held rows, and the running chat and agents above them, as observed now."""
+    by_id = {row["id"]: row for row in rows}
+    working: dict[str, dict[str, Any]] = {}
+    for key in held:
+        row = by_id[key]
+        if row["executionStatus"] != "running":
+            continue  # the transcript says it was interrupted or hooks stopped
+        while row is not None:
+            working[row["id"]] = row
+            row = by_id.get(row.get("parentId"))
+    at = claude_events.iso(now)
+    for row in working.values():
+        observed = _epoch(row["executionObservedAt"])
+        if row["executionStatus"] != "running" or observed is None or now - observed <= _OPEN_CALL_REFRESH_SECONDS:
+            continue
+        row["executionObservedAt"] = row["statusObservedAt"] = at
+        if row["silentSince"]:
+            row["silentSince"] = at
+
+
 def _fallback_row(path: Path, sid: str, mtime: float) -> dict[str, Any] | None:
     transcript = transcript_summary(path)
     if not (transcript["turns"] or row_title(transcript)):
@@ -646,6 +688,7 @@ def build_rows(now: float | None = None,
     rows: list[dict[str, Any]] = []
     children: dict[str, dict[str, dict[str, Any]]] = {}
     shown: dict[str, set[str]] = {}
+    held: set[str] = set()
     for entry in entries:
         sid, aid, state = entry["sid"], entry["aid"], entry["state"]
         age = now - (state["last"] or 0)
@@ -656,6 +699,15 @@ def build_rows(now: float | None = None,
         if aid:
             if root_entry is None or chat_age > ROW_WINDOW_SECONDS:
                 continue
+            if state["sub_start"] is None and state["tools"]:
+                # A missed SubagentStart: believe it only if the agent has a transcript in this chat.
+                chat_path = find_transcript(sid, "", projects)
+                if chat_path is None or not _AGENT_META_ID_RE.fullmatch(aid) \
+                        or not (chat_path.with_suffix("") / "subagents" / f"agent-{aid}.jsonl").is_file():
+                    continue
+                entry = {**entry, **claude_events.project_key({**state, "sub_start": state["first"]},
+                                                              alive=entry["alive"])}
+                entry["state"] = {**state, "sub_start": state["first"]}
             children.setdefault(sid, {})[aid] = entry
             if entry["executionStatus"] not in {"running", "waiting"} and age > CHILD_WINDOW_SECONDS:
                 continue
@@ -666,6 +718,8 @@ def build_rows(now: float | None = None,
             if entry["stateDetail"] == "finished" and age > ENDED_WINDOW_SECONDS:
                 continue
             rows.append(_hook_row(entry, root_entry, now, projects, events_path))
+            if _holds_open(entry, state, now):
+                held.add(rows[-1]["id"])
     for sid, wanted in shown.items():
         chat = children[sid]
         parents, kept, described = _agent_tree(chat, wanted, find_transcript(sid, "", projects))
@@ -684,6 +738,9 @@ def build_rows(now: float | None = None,
                     and latest.get(aid, 0) > (entry["state"]["last"] or 0):
                 entry = {**entry, "executionObservedAt": claude_events.iso(latest[aid])}
             rows.append(_hook_row(entry, roots[sid], now, projects, events_path, parents[aid], described[aid]))
+            if _holds_open(entry, roots[sid]["state"], now):
+                held.add(rows[-1]["id"])
+    _keep_running(rows, held, now)
     covered = set(roots)
     base = projects or projects_root()
     fallback: list[tuple[float, Path, str]] = []
