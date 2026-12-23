@@ -6,7 +6,7 @@ Branchglance runs on your machine. A local loopback HTTP server serves its UI. T
 
 | Source | When |
 |---|---|
-| Codex session data and the local Codex app server (chats, subagents, limits) | Always, if Codex is installed |
+| Codex session data, the Codex desktop thread index (`~/.codex/state_5.sqlite`: chat titles, including those Insights shows, and subagent threads, archived ones included) and the local Codex app server (chats, subagents, limits) | Always, if Codex is installed |
 | T3 Code's local database, opened read-only (which chat started which, and Claude chat titles) | Only when its database files exist under `~/.t3/userdata` (the database itself is opened only when its `-wal` and `-shm` files are both present), and only for providers you track and show. The links and titles read from it are not saved to disk |
 | Claude Code transcripts, the small `agent-<id>.meta.json` Claude Code writes beside each subagent's (its description and which agent started it) and Branchglance's hook events | Only after you turn on Claude tracking |
 | The usage cache Claude Code keeps in `~/.claude.json` | Only after you turn on Claude tracking |
