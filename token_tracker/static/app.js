@@ -64,7 +64,7 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null};
+const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
@@ -482,7 +482,7 @@ function setupNotch() {
     const rect=$('.titlebar')?.getBoundingClientRect?.();
     return Boolean(rect&&event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom);
   };
-  const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
+  const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
     const held=keepOpenState.value||state.searchOpen||Boolean(state.popover);
     if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
@@ -650,12 +650,8 @@ function applyMonitorResult(result,requestGeneration,selectionGeneration=monitor
 }
 function setupWindowDrag() {
   let gesture=null,queue=Promise.resolve();
-  document.addEventListener('mousedown',event=>{
-    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('button,input,textarea,select,a,[role="button"],[data-action],[contenteditable="true"]'))return;
-    const api=window.pywebview?.api;
-    if(typeof api?.begin_drag!=='function'||typeof api?.end_drag!=='function')return;
-    let release;
-    const current={ended:false,commit:false,released:new Promise(resolve=>{release=resolve;})};current.release=release;gesture=current;
+  const start=current=>{
+    const api=window.pywebview.api;current.started=true;
     const operation=queue.then(async()=>{
       const result=await waitForBridge(api.begin_drag('compact-v1'),5000,"Widget drag could not start.");
       if(!result||result.accepted!==true||!Number.isSafeInteger(result.generation))return false;
@@ -663,13 +659,43 @@ function setupWindowDrag() {
       await waitForBridge(api.end_drag(result.generation,current.commit),5000,"Widget drag could not finish.");return true;
     });
     queue=operation.catch(()=>false);
-  },true);
-  const endCompact=event=>{
-    if(!gesture||(event?.type==='mouseup'&&event.button!==0))return;
-    const current=gesture;gesture=null;current.commit=event?.type==='mouseup'&&event.button===0;current.ended=true;current.release();
   };
-  document.addEventListener('mouseup',endCompact,true);window.addEventListener('mouseup',endCompact,true);
-  document.addEventListener('pointercancel',endCompact,true);window.addEventListener('blur',endCompact,true);
+  // The host moves the window at 3 physical pixels, so the page calls it a drag from the same distance.
+  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)>=3;
+  const end=commit=>{
+    const current=gesture;if(!current)return;
+    gesture=null;notch.pressed=false;current.commit=commit;current.ended=true;current.release();
+  };
+  // A drag that ends over a button must not also press it.
+  const swallowClick=()=>{
+    const swallow=event=>{event.preventDefault();event.stopImmediatePropagation();};
+    window.addEventListener('click',swallow,true);setTimeout(()=>window.removeEventListener('click',swallow,true),0);
+  };
+  document.addEventListener('mousedown',event=>{
+    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+    const api=window.pywebview?.api;
+    if(typeof api?.begin_drag!=='function'||typeof api?.end_drag!=='function')return;
+    let release;
+    const current={x:event.screenX,y:event.screenY,moved:false,started:false,ended:false,commit:false,released:new Promise(resolve=>{release=resolve;})};current.release=release;gesture=current;notch.pressed=true;
+    // Bare bar: the host holds the window at once. On a button, wait for movement so a click stays a click.
+    if(!event.target.closest('button,a,[role="button"],[data-action]'))start(current);
+  },true);
+  window.addEventListener('mousemove',event=>{
+    if(!gesture||gesture.moved)return;
+    if(!(event.buttons&1)){end(false);return;}  // The release never reached the page.
+    if(!travelled(gesture,event))return;
+    gesture.moved=true;if(!gesture.started)start(gesture);
+  },true);
+  const release=event=>{
+    if(!gesture||(event?.type==='mouseup'&&event.button!==0))return;
+    const up=event?.type==='mouseup';
+    if(up&&(gesture.moved||travelled(gesture,event)))swallowClick();
+    end(up);
+  };
+  document.addEventListener('mouseup',release,true);window.addEventListener('mouseup',release,true);
+  document.addEventListener('pointercancel',release,true);
+  // Only the window losing focus ends a drag; an element's blur passes through this capture listener too.
+  window.addEventListener('blur',event=>{if(!event.target||event.target===window)release(event);},true);
 }
 async function syncMonitors() {
   const requestGeneration=++monitorRequestGeneration,selectionGeneration=monitorSelectionGeneration;
@@ -3183,7 +3209,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,toggleFold,paceHTML,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,setupWindowDrag,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,toggleFold,paceHTML,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,

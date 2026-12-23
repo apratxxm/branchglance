@@ -639,8 +639,6 @@ body.runway-refined.runway-compact.one-limit:not(.phone) .rr{column-gap:4px;}
 
 /* With three counters showing, the small widget closes up its toolbar so the close button stays inside. */
 @container page (max-width:460px){
-body.runway-refined.runway-compact:not(.phone) .compact-toolbar:has(.runway-count:not(.is-empty)~.runway-count:not(.is-empty)~.runway-count:not(.is-empty))>.toolbar-group+.toolbar-group{margin-left:2px;}
-body.runway-refined.runway-compact:not(.phone) .compact-toolbar:has(.runway-count:not(.is-empty)~.runway-count:not(.is-empty)~.runway-count:not(.is-empty)) .runway-count{padding:0 1px;}
 }
 /* The visible page. Everything inside measures against this box, not the browser control, which on Windows is larger (app.js tokenTrackerPageBox). */
 body .widget{container:page / inline-size;contain:layout;}
@@ -686,34 +684,24 @@ body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-m
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) :is(#chat-list,.popover.inline-question,.quiet-line) :is(button,input,textarea,select){font-family:inherit}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) :is(.widget,.layout){background:#000}
 
-/* toolbar: one icon grid */
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .titlebar.compact-toolbar{height:34px;min-height:34px;margin:0 0 -4px;padding:0 7px 0 5px;gap:0;box-sizing:border-box;border-radius:5px 5px 0 0;background:radial-gradient(at 0 0,rgb(112 64 255/.14),transparent 48%),#000;box-shadow:inset 0 1px 0 rgb(81 65 118),inset 1px 0 0 rgb(57 54 77),inset -1px 0 0 rgb(52 64 92)}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:29px;min-width:29px;height:26px;color:#d3daee}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:19px;height:19px;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>.toolbar-group+.toolbar-group{margin-left:10px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .notch-counts{gap:10px;margin:0 0 0 10px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count{gap:4px;height:26px;padding:0;align-items:center;font-size:13px;line-height:14px;font-weight:650;font-variant-numeric:tabular-nums}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count .ic{width:17px;height:17px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .count-value{font-size:13px;line-height:14px;font-weight:650}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{font-size:13px;font-weight:650;line-height:26px;height:26px;margin-right:6px;font-variant-numeric:tabular-nums}
+/* toolbar: one size at 328 and 560, placed from the centre, so nothing you can click moves when the widget opens.
+   Counts (with the clickable waiting badge) | Insights Settings Refresh | Lock Pin Recenter | Minimize Close; the clock takes the spare width. */
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .titlebar.compact-toolbar{height:34px;min-height:34px;margin:0 0 -4px;padding:0 4px 0 max(0px,calc(50% - 159px));gap:0;user-select:none;box-sizing:border-box;border-radius:5px 5px 0 0;background:radial-gradient(at 0 0,rgb(112 64 255/.14),transparent 48%),#000;box-shadow:inset 0 1px 0 rgb(81 65 118),inset 1px 0 0 rgb(57 54 77),inset -1px 0 0 rgb(52 64 92)}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:20px;min-width:20px;height:26px;padding:0;color:#d3daee}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:16px;height:16px;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.toolbar-group,.window-controls){gap:0;margin:0}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>:is(.toolbar-group+.toolbar-group,.window-controls){margin-left:6px;order:0}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #notch-counts{order:-1;flex:0 0 84px;width:84px;min-width:84px;justify-content:flex-end;gap:2px;margin:0 4px 0 0;overflow:visible}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #notch-counts::after{display:none}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count{gap:2px;height:26px;padding:0;align-items:center;font-size:12px;line-height:14px;font-weight:650;font-variant-numeric:tabular-nums}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count .ic{width:11px;height:11px}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .count-value{font-size:12px;line-height:14px;font-weight:650}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{order:1;flex:0 0 56px;width:56px;min-width:56px;max-width:56px;white-space:nowrap;justify-content:flex-end;margin:0 0 0 auto;height:26px;font-size:12px;font-weight:650;line-height:26px;text-align:right;font-variant-numeric:tabular-nums}
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .updated-marker{position:absolute;left:max(0px,calc(50% - 159px));width:84px;margin:0;text-align:right}
+body.runway-refined.runway-compact.data-stale:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #notch-counts{visibility:hidden}
 
-@container page (max-width:500px){
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:24px;min-width:24px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:17px;height:17px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>.toolbar-group+.toolbar-group{margin-left:4px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .notch-counts{gap:6px;margin-left:4px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count{gap:2px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count .ic{width:14px;height:14px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{margin-right:2px}
-}
-@container page (max-width:360px){
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar{padding:0 3px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar :is(.icon-btn,.window-controls button,.compact-keep-open,#sync-age){width:20px;min-width:20px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .ic{width:16px;height:16px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar>.toolbar-group+.toolbar-group{margin-left:2px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .notch-counts{gap:4px;margin-left:2px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count,body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .count-value{font-size:12px}
-body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{flex-basis:52px;width:52px;min-width:52px;max-width:52px;font-size:11px}
+@container page (min-width:500px){
+body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar{padding-right:10px}
 }
 
 /* quota rows: larger percentages and times, with a pace arrow */
