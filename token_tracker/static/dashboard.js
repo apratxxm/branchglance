@@ -180,6 +180,23 @@ function jobMatches(job,sel){
   const[t]=split(sel);
   return t==='x'||weight(sel,false)(job)>0;
 }
+// Selections of one dimension add together; different dimensions narrow each other. Days and day parts are one dimension.
+const dim=sel=>{const t=split(sel)[0];return t==='s'?'b':t};
+// weightOf(sel) gives one selection's weight; the parts of an answer are disjoint, so theirs sum.
+function combine(sels,weightOf){
+  const dims=new Map();
+  for(const s of sels){const d=dim(s);if(!dims.has(d))dims.set(d,[]);dims.get(d).push(weightOf(s))}
+  const list=[...dims].map(([d,ws])=>d==='x'?f=>Math.min(1,ws.reduce((a,w)=>a+w(f),0)):f=>ws.reduce((a,w)=>Math.max(a,w(f)),0));
+  return f=>{let v=1;for(const g of list){v*=g(f);if(!v)break}return v};
+}
+const toggle=(sels,s)=>sels.includes(s)?sels.filter(x=>x!==s):[...sels,s];
+// Bar widths as shares of 1. A part above the cap is drawn at the cap; the others keep their proportions in the rest.
+function drawnShares(values,at=2,cap=.5){
+  const all=values.reduce((a,b)=>a+b,0),rest=all-values[at];
+  if(!(all>0))return{widths:values.map(()=>0),cut:false};
+  if(values[at]/all<=cap||!(rest>0))return{widths:values.map(v=>v/all),cut:false};
+  return{widths:values.map((v,i)=>i===at?cap:v/rest*(1-cap)),cut:true};
+}
 const value=(f,useCost)=>useCost?(f.usd||0):f.t;
 // missing: a cost total hides some unknown cost; atLeast / incomplete: some row is a lower bound or has a gap
 function totals(facts,useCost){
@@ -235,7 +252,7 @@ function planMultiple(M,prices){
 }
 
 return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
-  usd,tokens,pct,r100,nice,planMultiple,heatLevel};
+  usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares};
 })();
 /* insights-core:end */
 /* insights-page:start */
