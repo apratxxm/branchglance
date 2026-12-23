@@ -3006,6 +3006,81 @@ def test_overdue_file_that_fits_the_budget_is_read_without_the_slot(tmp_path, mo
     assert total_requests(ledger) == 9
 
 
+def test_overdue_files_still_being_written_start_no_check_they_cannot_finish(tmp_path, monkeypatch):
+    ledger, _claude, now, paths = busy_files(tmp_path, monkeypatch, 3)
+    for index, path in enumerate(paths):
+        append_jsonl(path, [claude_response(2, f"tail-{index}", output=1)])
+    ledger.ingest(ALL, budget_bytes=4096)
+    now[0] += ledger_ingest.DEADLINE_VERIFY_SECONDS
+    for index, path in enumerate(paths):
+        append_jsonl(path, [claude_response(3, f"more-{index}", output=1)])
+    # Room for one whole file and part of the next.
+    ledger._ingestor._verification_turn = ("Claude", ledger_ingest.path_key(paths[0]))
+    ledger.ingest(ALL, budget_bytes=30_000)
+    assert "verification_debt" not in source(ledger, paths[0])["state"]
+    for path in paths[1:]:
+        assert not source(ledger, path)["state"].get("verify")
+        assert ("Claude", ledger_ingest.path_key(path)) not in ledger._ingestor._partial_verification
+    # The slot goes to the next file, not past the ones that only waited.
+    assert ledger._ingestor._verification_turn == ("Claude", ledger_ingest.path_key(paths[1]))
+
+
+@pytest.mark.parametrize("retrying", [False, True])
+def test_a_clock_set_back_does_not_hold_the_check(tmp_path, monkeypatch, retrying):
+    ledger, _claude, now, (path,) = busy_files(tmp_path, monkeypatch, 1)
+    now[0] += 86400
+    append_jsonl(path, [claude_response(2, "tail", output=1)])
+    ledger.ingest(ALL)
+    cursor = source(ledger, path)
+    assert cursor["state"]["verification_debt"]["first_deferred_epoch"] == now[0]
+    if retrying:
+        cursor["state"]["verification_debt"].update(retry_pending=True, next_attempt_epoch=now[0] + 60)
+        with store.transaction(ledger.conn) as conn:
+            store.save_source(conn, "Claude", ledger_ingest.path_key(path), generation=cursor["generation"],
+                              byte_offset=cursor["byte_offset"], head_key=cursor["head_key"], state=cursor["state"])
+    now[0] -= 86400
+    ledger.ingest(ALL)
+    now[0] += ledger_ingest.IDLE_VERIFY_SECONDS
+    ledger.ingest(ALL)
+    assert total_requests(ledger) == 2
+
+
+def test_a_finished_codex_file_does_not_block_its_threads_next_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(ledger_ingest, "_HASH_CHUNK", 512)
+    data, claude, codex = make_roots(tmp_path)
+    now = [float(HOUR_START + 3600)]
+    ledger = Ledger(data, claude_root=claude, codex_root=codex, clock=lambda: now[0])
+    budget = 65536
+
+    def later(seconds=ledger_ingest.IDLE_VERIFY_SECONDS + 10):
+        now[0] += seconds
+        return ledger.ingest(ALL, budget_bytes=budget)
+
+    def state():
+        return store.load_source(ledger.conn, "Codex", ledger_ingest.path_key(first))["state"]
+
+    pad = {"type": "event_msg", "timestamp": "2026-11-02T00:00:00Z", "payload": {"type": "note", "text": "x" * 1000}}
+    first = codex_file(codex, "a")
+    write_jsonl(first, codex_meta("T1", 1) + [codex_count(2, input_tokens=0, output_tokens=1)] + [pad] * 58)
+    later(30)
+    later(30)
+    append_jsonl(first, [pad] * 60 + [codex_count(3, input_tokens=0, output_tokens=2)])
+    later(30)
+    later()
+    later(30)
+    assert state().get("ordered_tail_pending")  # the check passed with part of the new end still unread
+    append_jsonl(first, [codex_count(4, input_tokens=0, output_tokens=3)])
+    later(30)
+    for _ in range(5):
+        later()
+    assert not state().get("ordered_tail_pending")
+    second = codex_file(codex, "b")
+    write_jsonl(second, codex_meta("T1", 5) + [codex_count(6, input_tokens=0, output_tokens=10)])
+    for _ in range(5):
+        later()
+    assert summary(ledger)["totals"]["outputTotal"] == 10
+
+
 def test_append_during_the_capped_scan_loses_and_doubles_nothing(tmp_path, monkeypatch):
     ledger, _claude, now, (path,) = busy_files(tmp_path, monkeypatch, 1)
     append_jsonl(path, [claude_response(2, "tail", output=1)])

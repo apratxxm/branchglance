@@ -1018,6 +1018,12 @@ class Ingestor:
                             debt["replacement_observed"] = True
                             debt["replacement_boundary"] = info.st_size
                         state_changed = True
+                    # The clock was set back: times still ahead of it would hold the check until it catches up.
+                    for name, limit in (("first_deferred_epoch", now), ("last_change_epoch", now),
+                                        ("next_attempt_epoch", now + VERIFY_RETRY_MAX_SECONDS)):
+                        if float(debt.get(name) or 0) > limit:
+                            debt[name] = now
+                            state_changed = True
                     if debt.get("verified_stamp") == stamp:
                         # Compatibility with persisted round-one state: exact verification succeeded.
                         verified_tail_boundary = int(debt.get("tail_boundary", info.st_size))
@@ -1263,6 +1269,9 @@ class Ingestor:
                 # An oversize record hides the next boundary: hold the gate until it is skipped.
                 state["ordered_tail_pending"] = {"boundary": offset + cut + probe_work,
                                                   "tail_boundary": verified_tail_boundary}
+            else:
+                # Read to the verified end. A marker left by an earlier check would block the thread's later files.
+                state.pop("ordered_tail_pending", None)
         elif ordered is not None and offset + cut >= int(ordered.get("boundary", 0)):
             order_boundary, probe_work = self._next_complete_line(
                 path, offset + cut, int(ordered.get("tail_boundary", info.st_size)))
@@ -1270,6 +1279,7 @@ class Ingestor:
             tail_boundary = int(ordered.get("tail_boundary", info.st_size))
             if order_boundary is None and offset + cut + probe_work >= tail_boundary:
                 state.pop("ordered_tail_pending", None)
+                state_changed = True  # saved even when this pass read nothing new
             elif order_boundary is None:
                 # No complete record before the verified boundary yet (an oversize record is being
                 # skipped): keep the gate until the boundary is passed.
