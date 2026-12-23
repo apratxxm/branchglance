@@ -276,6 +276,8 @@ def settle(page, ms=1200):
 
 
 def hosted(page, keep_open=False):
+    # The page load's pop-up timer is a real one, which the fake clock installed next could not clear.
+    page.evaluate("() => { const n = window.__tokenTrackerTest.notch; clearTimeout(n.autoTimer); n.autoTimer = null; }")
     page.clock.install()
     page.clock.pause_at(dt.datetime.now() + dt.timedelta(seconds=2))
     page.set_viewport_size(SIZE)
@@ -394,9 +396,10 @@ def test_the_pop_up_closing_its_tree_does_not_collapse_a_resting_pointer(page):
     closed = hosted(page)
     born(page, "b2", "b")
     assert opened(page) == [B]
-    page.clock.run_for(2900)
-    page.wait_for_timeout(600)
+    settle(page, 1500)  # the window has finished growing for the tree
+    page.clock.run_for(1400)
     x, y = card(page, F)
+    assert bottom(page) > y
     page.mouse.move(x, y)
     # The pop-up's three seconds end before the pointer's own 200 ms would close the tree.
     page.clock.run_for(120)
