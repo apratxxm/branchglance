@@ -334,7 +334,7 @@ function setNotch(expanded, treeSynced=false) {
   blurPointerToolbarFocus(mode);
   const wasExpanded=notch.expanded;
   notch.mode=mode;notch.expanded=mode==='inspect';
-  if(notch.expanded&&!wasExpanded)beginNotchOpening();else if(!notch.expanded)clearNotchOpening();
+  if(notch.expanded&&!wasExpanded){beginNotchOpening();wakeGlow();}else if(!notch.expanded)clearNotchOpening();
   const dashboardView=$('#dashboard-view'),dashboardVisible=mode==='dashboard';
   if(dashboardView){put(dashboardView,'hidden',!dashboardVisible&&!dashboardState.swapping);put(dashboardView,'inert',!dashboardVisible);attr(dashboardView,'aria-hidden',String(!dashboardVisible));}
   const hidden=!notch.expanded,sections=[$('.chats'),$('.totals')].filter(Boolean);
@@ -453,6 +453,16 @@ function glowStyle(key) {
 function setupGlowVisibility() {
   const sync=()=>cls(document.body,'page-hidden',Boolean(document.hidden));
   document.addEventListener('visibilitychange',sync);sync();
+  const widget=$('.widget');
+  widget.addEventListener('pointerenter',()=>{glow.inside=true;wakeGlow();});
+  widget.addEventListener('pointerleave',()=>{glow.inside=false;wakeGlow();});
+  wakeGlow();
+}
+// The lights cost processor time while they move, so a list left open with nobody at it holds them where they are.
+const GLOW_REST_MS=10000,glow={inside:false,timer:null};
+function wakeGlow(){
+  clearTimeout(glow.timer);glow.timer=null;cls(document.body,'glow-resting',false);
+  if(!glow.inside)glow.timer=setTimeout(()=>{glow.timer=null;cls(document.body,'glow-resting',true);},GLOW_REST_MS);
 }
 // One agent tree is open at a time. It follows the pointer after a short rest, keyboard focus at once, a tap on
 // touch, and the chat behind an activity pop-up. Timers run only while a hover is waiting to take effect.

@@ -124,6 +124,25 @@ def test_the_light_runs_only_while_the_list_is_open_visible_and_motion_is_allowe
     assert lights(page) == []
 
 
+def test_the_light_rests_when_the_list_is_left_open_and_moves_on_from_there(page):
+    page.emulate_media(reduced_motion="no-preference")
+    page.mouse.move(839, 999)
+    closed(page, 5, 1)
+    opened(page)
+    assert len(lights(page)) == 10
+    page.wait_for_function("document.body.classList.contains('glow-resting')", timeout=15000)
+    assert lights(page) == []
+    held = "() => getComputedStyle(document.querySelector('#chat-list .runway-lamp.is-live > b')).transform"
+    place = page.evaluate(held)
+    assert place not in ("none", "")
+    page.wait_for_timeout(300)
+    assert page.evaluate(held) == place
+    area = page.locator("#chat-list > .chat > .row").first.bounding_box()
+    page.mouse.move(area["x"] + 40, area["y"] + 20)
+    page.wait_for_timeout(100)
+    assert len(lights(page)) == 10
+
+
 def test_the_pointer_does_not_drive_the_light(page):
     page.emulate_media(reduced_motion="no-preference")
     closed(page, 3, 1)
