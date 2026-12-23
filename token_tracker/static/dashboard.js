@@ -1074,7 +1074,9 @@ const InsightsPage=(()=>{
     if(good){
       const coverage=value.coverage||{};
       // Compare what the page shows: ingestion stamps move on every read without changing a figure.
-      key=JSON.stringify([range,value.range,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected]);
+      // The window's edges move on every fetch; only a quarter hour can move a bar or a date.
+      const rg=value.range||{},edges=[rg.name,rg.start,Math.floor(rg.localStart/900),Math.floor((rg.end-1)/900)];
+      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected]);
       if(value.service?.state==="error")history="paused";
     }else{
       const reason=String(value?.error||"");

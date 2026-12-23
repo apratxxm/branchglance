@@ -463,7 +463,7 @@ LABELS = f"{ui.INSIGHTS} .i-px div"
 
 def test_the_page_is_loading_until_history_arrives(page):
     held = []
-    page.route("**/api/ledger/breakdown?*", held.append)
+    page.route("**/api/ledger/breakdown?*", lambda route: held.append(route))
     page.locator(ui.OPEN).click()
     page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
     expect(page.locator(f"{PAGE}.loading [data-id=work]")).to_have_count(1)
@@ -475,7 +475,7 @@ def test_the_page_is_loading_until_history_arrives(page):
 def test_data_landing_during_the_opening_does_not_end_it(page):
     page.emulate_media(reduced_motion="no-preference")
     held = []
-    page.route("**/api/insights?*", held.append)
+    page.route("**/api/insights?*", lambda route: held.append(route))
     page.locator(ui.OPEN).click()
     expect(page.locator(f"{PAGE}:not(.loading) [data-id=work]")).to_have_count(1)
     held.pop().continue_()
