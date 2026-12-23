@@ -456,3 +456,80 @@ def test_light_never_runs_under_reduced_motion(page):
     for _ in range(6):
         assert page.locator(LIGHT).count() == 0
         page.wait_for_timeout(150)
+
+
+LABELS = f"{ui.INSIGHTS} .i-px div"
+
+
+def test_the_page_is_loading_until_history_arrives(page):
+    held = []
+    page.route("**/api/ledger/breakdown?*", held.append)
+    page.locator(ui.OPEN).click()
+    page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
+    expect(page.locator(f"{PAGE}.loading [data-id=work]")).to_have_count(1)
+    held.pop().continue_()
+    wait_loaded(page)
+    expect(page.locator(f"{WORK} .lb").first).to_be_attached()
+
+
+def test_data_landing_during_the_opening_does_not_end_it(page):
+    page.emulate_media(reduced_motion="no-preference")
+    held = []
+    page.route("**/api/insights?*", held.append)
+    page.locator(ui.OPEN).click()
+    expect(page.locator(f"{PAGE}:not(.loading) [data-id=work]")).to_have_count(1)
+    held.pop().continue_()
+    page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
+    running = page.evaluate("""() => document.getAnimations().filter(a => a.effect?.target?.closest('.iw')
+      && a.playState === 'running').length""")
+    assert running > 10, running
+    expect(page.locator(LIGHT).first).to_be_attached()
+
+
+def test_a_refresh_with_the_same_figures_keeps_the_page_and_its_light(page):
+    page.emulate_media(reduced_motion="no-preference")
+    seen = []
+
+    def stamped(route):
+        data = route.fetch().json()
+        seen.append(1)
+        data["rigStamp"] = len(seen)
+        route.fulfill(json=data)
+
+    page.route("**/api/insights?*", stamped)
+    open_insights(page)
+    page.locator(f"{WORK} .t").first.hover()
+    expect(page.locator(LIGHT).first).to_be_attached()
+    page.evaluate("() => { window.__drawn = document.querySelector('#dashboard-insights .iw'); }")
+    before = len(seen)
+    page.locator("#dashboard-refresh").dispatch_event("click")
+    page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
+    assert len(seen) > before
+    assert page.evaluate("() => window.__drawn === document.querySelector('#dashboard-insights .iw')")
+    assert page.locator(LIGHT).count()
+
+
+def test_leaving_for_settings_stops_the_light(page):
+    page.emulate_media(reduced_motion="no-preference")
+    open_insights(page)
+    page.locator(f"{WORK} .t").first.hover()
+    expect(page.locator(LIGHT).first).to_be_attached()
+    page.locator("#dashboard-tab-settings").click()
+    expect(page.locator(LIGHT)).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [720, 480, 360])
+def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
+    page.set_viewport_size({"width": width, "height": 608})
+    open_insights(page)
+    pick_metric(page, "cost")
+    shown = page.locator(LABELS).evaluate_all("""els => els.map(e => {
+      const span = e.firstElementChild, box = span.getBoundingClientRect(), own = e.getBoundingClientRect();
+      return {size: parseFloat(getComputedStyle(span).fontSize), width: own.width,
+              hidden: getComputedStyle(span).visibility === 'hidden', over: box.width - own.width};
+    })""")
+    assert len(shown) == 3
+    for label in shown:
+        assert 11 <= label["size"] <= 11.5, shown
+        assert label["hidden"] or label["over"] <= .5, shown
+        assert label["width"] > 110 or label["size"] < 11.2, shown

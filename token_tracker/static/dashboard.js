@@ -247,7 +247,7 @@ const InsightsPage=(()=>{
   const PROVIDERS=["Codex","Claude"];
   const COLOR={Codex:"var(--cx)",Claude:"var(--cl)"},TEXT={Codex:"var(--d-codex-text)",Claude:"var(--d-claude-text)"};
   const colorOf=p=>COLOR[p]||"var(--sub)",textOf=p=>TEXT[p]||"var(--sub)";
-  const PART=["Writing answers","Reading new text","Re-reading old text"],PART_SHORT=["Writing","New text","Re-read"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"];
+  const PART=["Writing answers","Reading new text","Re-reading old text"],PART_SHORT=["Writing","New text","Re-read"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"],PART_TEXT=["#b3c1f0","#f2f5ff","#d3ddfb"];
   const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
   const RESULT=["ok","mid","bad"],RESULT_COLOR=["var(--grn)","var(--yel)","var(--red)"],CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
   const still=()=>reducedMotion();
@@ -255,7 +255,7 @@ const InsightsPage=(()=>{
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
   const kindOfSel=s=>s.slice(0,s.indexOf(":")),arg=s=>s.slice(s.indexOf(":")+1);
 
-  let host=null,view=null,root=null,pin=null,pinAt=null,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
+  let drawn=null,host=null,view=null,root=null,pin=null,pinAt=null,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
   let folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hoverTimer=0,hovered=null,drag=0,downX=0;
   let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null;
 
@@ -331,7 +331,7 @@ const InsightsPage=(()=>{
     }
     const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
     const busy=busiest==null?"":QUARTER[busiest]+"s busiest";
-    const limitNote=hit?`<span class="red">${hit} recorded limit ${hit>1?"days":"day"}</span>`:"";
+    const limitNote=hit?`<span class="red" title="Days Branchglance recorded a limit, earlier ones may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}</span>`:"";
     return {
       title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis,w,H),
       say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?', <span class="red">limit recorded</span>':"",
@@ -557,10 +557,15 @@ const InsightsPage=(()=>{
     return t.incomplete?"at API prices, incomplete":"at API prices";
   }
   function count(to){
-    const from=shown,t0=performance.now(),b=$(".i-hl>b",root);cancelAnimationFrame(countFrame);shown=to;
-    if(still()||play||from===to||!b)return;
-    const f=t=>{const x=Math.max(0,Math.min(1,(t-t0)/420)),e=1-(1-x)**3;b.textContent=fmt(from+(to-from)*e);if(x<1)countFrame=requestAnimationFrame(f);};
-    b.textContent=fmt(from);countFrame=requestAnimationFrame(f);
+    const from=shown;
+    // A redraw part way through a count keeps counting into the new figure.
+    if(countFrame&&from===to)return;
+    cancelAnimationFrame(countFrame);countFrame=0;shown=to;
+    const first=$(".i-hl>b",root);
+    if(still()||play||from===to||!first)return;
+    const t0=performance.now();
+    const f=t=>{countFrame=0;const b=root&&$(".i-hl>b",root);if(!b)return;const x=Math.max(0,Math.min(1,(t-t0)/420)),e=1-(1-x)**3;b.textContent=fmt(from+(to-from)*e);if(x<1)countFrame=requestAnimationFrame(f);};
+    first.textContent=fmt(from);countFrame=requestAnimationFrame(f);
   }
 
   // A section too narrow for its label says less, then nothing: hover and the head still name it.
@@ -624,9 +629,13 @@ const InsightsPage=(()=>{
   }
 
   // ---- motion
-  const animate=(e,from,duration,delay,origin)=>{if(origin)e.style.transformOrigin=origin;e.animate?.([from,{}],{duration,delay,easing:EO,fill:"backwards"});};
-  function enter(open){
+  // An opening lasts under INTRO_MS; new data landing inside it picks it up where it was.
+  const INTRO_MS=2500,clockNow=()=>typeof performance==="object"?performance.now():0;
+  let intro=null,entered=0;
+  const animate=(e,from,duration,delay,origin)=>{if(origin)e.style.transformOrigin=origin;const a=e.animate?.([from,{}],{duration,delay,easing:EO,fill:"backwards"});if(a&&entered)a.currentTime=entered;};
+  function enter(open,elapsed=0){
     if(still()||!root)return;
+    entered=elapsed;
     const k=open?1:.55,at=id=>open?Object.keys(panels).indexOf(id)*55+90:0,all=(id,q,f)=>panels[id]?.el&&$$(q,panels[id].el).forEach(f),n=M().buckets.length;
     if(open)$$(".i-p",root).forEach((e,i)=>animate(e,{opacity:0,transform:"translateY(18px) scale(.975)"},520,i*55,"50% 100%"));
     all("days","[data-b]",(e,i)=>animate(e,{transform:"scaleY(0)"},560*k,at("days")+i*9*k,"50% 100%"));
@@ -751,7 +760,7 @@ const InsightsPage=(()=>{
     });
     el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(event.target.closest("[data-s]"));watch(Boolean(event.target.closest("[data-id=work]")));}});
     el.addEventListener("pointerleave",()=>{if(panels.days){over(null);watch(false);}});
-    document.addEventListener?.("visibilitychange",()=>{if(document.hidden){hoverWork=false;quiet();}});
+    document.addEventListener?.("visibilitychange",()=>{if(document.hidden&&panels.days)rest();});
     el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible"))over(event.target);});
     el.addEventListener("focusout",()=>{if(panels.days)over(null);});
     el.addEventListener("keydown",event=>{
@@ -789,6 +798,8 @@ const InsightsPage=(()=>{
     if(!host||!view)return;
     const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i;
     clearTimeout(hoverTimer);hovered=null;
+    const glow=new Map(lights.map(s=>[s.el.dataset?.id,s]));
+    drawn={M:view.M,key:keyOf(view)};
     lastWidth=host.clientWidth||0;width=(lastWidth||720)-32;narrow=width<600;panels={};lights=[];
     if(!view.M){root=null;facts=[];total=0;host.innerHTML=view.loading?skeleton():"";root=host.firstElementChild||null;replayButton();return;}
     facts=M().facts;total=facts.reduce((a,f)=>a+value(f),0);
@@ -814,41 +825,55 @@ const InsightsPage=(()=>{
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
-      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_COLOR[i]};flex:${partBase[i]} 1 0"><span><em>${PART_SHORT[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,partBase[i],PART_COLOR[i])).join("")}</div>`:"")
+      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${partBase[i]} 1 0"><span><em>${PART_SHORT[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,partBase[i],PART_COLOR[i])).join("")}</div>`:"")
       +`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div></div>`;
     root=host.firstElementChild;
     if(!root)return;
     for(const id in panels){panels[id].el=$(`[data-id=${id}]`,root);if(panels[id].el)roving(panels[id].el);}
     const heroEl=$(".i-hero",root);if(heroEl)roving(heroEl);
-    lights=$$(".i-p",root).map(el=>({el,x:null,y:0,a:0}));
+    lights=$$(".i-p",root).map(el=>{const was=glow.get(el.dataset?.id);return {el,x:was?.x??null,y:was?.y||0,a:was?.a||0};});
+    // The new page starts in its final state: nothing transitions up from unset values.
+    root.classList.add("built");
     paint();
-    if(how)enter(how===2);
+    void root.offsetWidth;root.classList.remove("built");
+    if(how)intro={open:how===2,t0:clockNow()};
+    if(intro){const at=clockNow()-intro.t0;if(at<INTRO_MS)enter(intro.open,how?0:at);else intro=null;}
     // Every opening runs the light once; a redraw with new data lets it carry on.
-    if(how||fresh)pulse(hoverWork?Infinity:1,fresh?450:0);
+    if((how||fresh)&&!document.hidden){pulse(hoverWork?Infinity:1,fresh?450:0);fresh=false;}
     else if(light)dress();
     else if(hoverWork)pulse(Infinity);
-    fresh=false;
     replayButton();wakeLight();
     if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
     else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
   }
+  // Everything a drawing depends on besides the decoded model itself.
+  const keyOf=v=>JSON.stringify([v.mode,v.range,v.cost,v.loading,v.notes,v.prices,v.limits,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
   function render(el,next,how=0){
-    if(play){cancelAnimationFrame(play);play=0;pin=null;}
-    if(host!==el){host=el;observer?.disconnect?.();bind(el);}
+    if(host!==el){host=el;drawn=null;observer?.disconnect?.();bind(el);}
     const metricChanged=cost!==next.cost;
     view=next;cost=next.cost;
-    if(metricChanged||how)shown=0;
+    // Nothing moves on a hidden page; it is drawn when it shows again.
+    if(el.hidden){rest();return;}
+    // The same data is already on screen: leave it, and whatever is moving on it, alone.
+    if(!how&&root?.isConnected&&drawn&&drawn.M===next.M&&drawn.key===keyOf(next))return;
+    if(play){cancelAnimationFrame(play);play=0;pin=null;}
+    if(metricChanged||how===2)shown=0;
     draw(how);
+  }
+  // Hidden or closed: everything stops.
+  function rest(){
+    stop();quiet();hoverWork=false;intro=null;
+    cancelAnimationFrame(lightFrame);lightFrame=0;pointer=null;wave=null;
   }
   // Closing the page forgets the selection; nothing keeps running behind it.
   function reset(){
-    quiet();hoverWork=false;fresh=true;
+    quiet();hoverWork=false;fresh=true;intro=null;drawn=null;lights=[];
     if(play){cancelAnimationFrame(play);play=0;}
-    cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);clearTimeout(hoverTimer);
+    cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);countFrame=0;clearTimeout(hoverTimer);
     pin=null;pinAt=null;pointer=null;wave=null;shown=0;
   }
-  return {render,reset,stop};
+  return {render,reset,stop,rest};
 })();
 /* insights-page:end */
   // Clock-format time of day for a payload stamp ("2:41 PM" or "14:41"); empty when the stamp is missing.
@@ -906,11 +931,13 @@ const InsightsPage=(()=>{
     const segment=(label,buttons)=>`<div class="dash-clock-segment" role="group" aria-label="${esc(label)}">${buttons}</div>`;
     const status=state.settingsStatus?`<p class="dash-status${state.settingsBusy?" sr-only":state.settingsError?" error":""}" role="status">${esc(state.settingsStatus)}</p>`:"";
     const lockReady=Boolean(state.lock&&typeof window.pywebview?.api?.set_widget_lock==="function"),locked=Boolean(state.lock?.locked);
-    const monitorRow=state.monitors.length>1?rowHTML("Monitor",locked?"Unlock the widget to move it":"",`<select class="dash-select" aria-label="Monitor" data-dashboard-action="monitor" ${!lockReady||typeof window.pywebview?.api?.select_monitor!=="function"||locked?"disabled":""}>${state.monitors.map(row=>`<option value="${esc(row.id)}"${row.selected?" selected":""}>${esc(row.label||row.kind||"Monitor")}</option>`).join("")}</select>`):"";
+    const monitorRow=state.monitors.length>1?rowHTML("Monitor",locked?"Turn off Hold position to move it":"",`<select class="dash-select" aria-label="Monitor" data-dashboard-action="monitor" ${!lockReady||typeof window.pywebview?.api?.select_monitor!=="function"||locked?"disabled":""}>${state.monitors.map(row=>`<option value="${esc(row.id)}"${row.selected?" selected":""}>${esc(row.label||row.kind||"Monitor")}</option>`).join("")}</select>`):"";
     const clockRow=rowHTML("Clock","",segment("Clock format",[["12","12-hour"],["24","24-hour"]].map(([value,label])=>`<button type="button" data-dashboard-clock="${value}" aria-pressed="${clock===value}">${label}</button>`).join("")));
+    const lockBridge=typeof window.pywebview?.api?.get_widget_lock==="function"&&typeof window.pywebview?.api?.set_widget_lock==="function";
+    const holdRow=lockBridge?rowHTML("Hold position","",segment("Hold position",[["on","On"],["off","Off"]].map(([value,label])=>`<button type="button" data-dashboard-lock="${value}" aria-pressed="${Boolean(state.lock)&&locked===(value==="on")}" ${state.lock?"":"disabled"}>${label}</button>`).join(""))):"";
     const inspectionStatus={unavailable:"In use by another app",pending:"Shortcut registration is pending",stopping:"The previous shortcut could not be stopped",save_failed:"The shortcut choice could not be saved"}[state.inspection?.status]||"";
     const inspectionRow=typeof window.pywebview?.api?.get_inspection_hotkey==="function"&&typeof window.pywebview?.api?.set_inspection_hotkey==="function"?rowHTML("Open with",esc(state.inspectionMessage||inspectionStatus),segment("Open with",[["ctrl_shift_t","Ctrl+Shift+T"],["ctrl_alt_t","Ctrl+Alt+T"],["off","Off"]].map(([value,label])=>`<button type="button" data-inspection-hotkey="${value}" aria-pressed="${state.inspection?.choice===value}" ${!state.inspection?"disabled":""}>${label}</button>`).join(""))):"";
-    const widget=`<section class="dash-settings-group"><h2>Widget</h2>${monitorRow}${clockRow}${inspectionRow}${error(state.placementError)}</section>`;
+    const widget=`<section class="dash-settings-group"><h2>Widget</h2>${monitorRow}${clockRow}${holdRow}${inspectionRow}${error(state.placementError)}</section>`;
     const planField=name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<label class="dash-plan-field" title="What you pay ${esc(name)} per month. Insights compares it with your usage."><span>$</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Price" aria-label="${esc(name)} plan price per month in USD" data-dashboard-plan="${esc(name)}"><span>/mo</span></label>`;};
     const providerRow=name=>{
       const row=policies.find(item=>item.name===name),on=row?.collect===true&&row?.show===true,shown=window.tokenTrackerProviderDisplay?.(name)||"auto";
@@ -1072,10 +1099,12 @@ const InsightsPage=(()=>{
     let how=state.drawnKey&&shownKey!==state.drawnKey?1:0;
     if(view&&state.introDue&&state.tab==="insights"){
       state.introDue=false;const today=localDate(new Date());
-      if(readPref("branchglanceInsightsIntro",null)!==today){how=2;writePref("branchglanceInsightsIntro",today);}
+      // The full opening once a day, the shorter one after that.
+      if(readPref("branchglanceInsightsIntro",null)!==today){how=2;writePref("branchglanceInsightsIntro",today);}else how=1;
     }
     state.drawnKey=shownKey;
-    InsightsPage.render(panel,view?{...view,cost:state.metric==="cost"}:{M:null,loading:state.loading||(!state.loadError&&!state.insights),cost:state.metric==="cost"},how);
+    // With nothing to show yet, the page is loading until a failure says otherwise: the history may still be on its way.
+    InsightsPage.render(panel,view?{...view,cost:state.metric==="cost",clock:clockPref()}:{M:null,loading:state.loading||!state.loadError,cost:state.metric==="cost"},how);
     updateStatusLine();
   }
   // The Settings window is as tall as its content: header, then the settings themselves.
@@ -1093,6 +1122,15 @@ const InsightsPage=(()=>{
     document.querySelectorAll("[data-dashboard-range]").forEach(button=>{const active=button.dataset.dashboardRange===state.range;button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));});
     const unpriced=state.insights!=null&&!costAvailable();
     document.querySelectorAll("[data-dashboard-metric]").forEach(button=>{const metric=button.dataset.dashboardMetric,active=metric===state.metric,blocked=metric==="cost"&&unpriced;button.classList.toggle("is-active",active);button.classList.toggle("is-unavailable",blocked);button.setAttribute("aria-pressed",String(active));button.setAttribute("aria-disabled",String(blocked));button.title=blocked?"No priced usage for the shown providers":"";});
+  }
+  // The chosen button's highlight slides from where it was.
+  const activePills=()=>[...document.querySelectorAll(".dash-segment button.is-active")].map(button=>[button,button.getBoundingClientRect?.()]);
+  function slidePills(before){
+    if(reducedMotion())return;
+    activePills().forEach(([button,now],i)=>{
+      const [was,old]=before[i]||[];
+      if(was&&was!==button&&old&&now&&now.width)button.animate?.([{transform:`translateX(${old.left-now.left}px) scaleX(${old.width/now.width})`},{transform:"none"}],{duration:300,easing:"cubic-bezier(.2,.8,.2,1)",pseudoElement:"::before"});
+    });
   }
   function selectTab(name){
     if(name!=="insights"&&name!=="settings")return;
@@ -1129,7 +1167,7 @@ const InsightsPage=(()=>{
     const metric=pending.metric==="cost"&&state.insights&&!costAvailable()?state.metric:pending.metric,metricChanged=metric!==state.metric;
     if(rangeChanged){state.range=pending.range;writePref("branchglanceInsightsRange",state.range);}
     if(metricChanged){state.metricExplicit=true;state.metric=metric;writePref("branchglanceInsightsMetric",state.metric);}
-    syncSegments();syncSize();state.renderKey="";
+    const pills=activePills();syncSegments();slidePills(pills);syncSize();state.renderKey="";
     if(rangeChanged)void loadInsights();
     render();
     requestAnimationFrame(()=>{if(generation===state.fadeVersion&&state.open)$("#dashboard-content")?.classList.remove("is-switching");});
@@ -1154,6 +1192,21 @@ const InsightsPage=(()=>{
     catch(error){try{state.lock=await waitForBridge(api.get_widget_lock(),10000,"Widget lock status timed out.");if(state.lock)window.tokenTrackerSetWidgetLock?.(state.lock);}catch{state.lock=null;}state.placementError=error?.message||"Monitor could not be selected.";}
     finally{state.settingsRenderKey="";render();}
   }
+  async function setHoldPosition(locked){
+    const api=window.pywebview?.api;
+    if(state.lockBusy||!state.lock||locked===Boolean(state.lock.locked)||typeof api?.set_widget_lock!=="function"||typeof api?.get_widget_lock!=="function")return;
+    state.lockBusy=true;
+    try{
+      const result=await waitForBridge(api.set_widget_lock(locked,Boolean(state.lock.expanded),null,state.lock.revision),10000,"Widget lock update timed out.");
+      if(!Number.isSafeInteger(result?.revision)||result.locked!==locked)throw new Error("not saved");
+      state.lock=result;state.placementError="";
+    }catch{
+      state.placementError="Hold position could not be saved.";
+      try{state.lock=await waitForBridge(api.get_widget_lock(),10000,"Widget lock status timed out.");}catch{state.lock=null;}
+    }finally{
+      state.lockBusy=false;if(state.lock)window.tokenTrackerSetWidgetLock?.(state.lock);state.settingsRenderKey="";render();
+    }
+  }
   // "Set plan" switches to Settings; render focuses that provider's plan price input once it exists.
   function openPlanPrice(name){state.focusPlanPrice=PLAN_PROVIDERS.includes(name)?name:null;selectTab("settings");}
   function setClockFormat(value){
@@ -1171,7 +1224,7 @@ const InsightsPage=(()=>{
     const settings=$("#dashboard-settings");
     if(settings&&state.tab==="settings"){
       const settingsKey=[state.source,JSON.stringify(state.policy),state.identity?.version,state.identity?.build,state.settingsLoaded,state.settingsStatus,state.settingsBusy,state.settingsError,state.planError,state.manageError,state.inspectionMessage,state.lock?.revision,state.keepOpen?.keepOpenRevision,state.inspection?.choice,state.inspection?.status,readPref("branchglanceClockFormat","12"),state.monitors.map(m=>`${m.id}:${m.label}:${m.selected}`).join("|")].join("|");
-      if(settingsKey!==state.settingsRenderKey){const focus=document.activeElement,selector=focus?.dataset?.dashboardAction?`[data-dashboard-action="${focus.dataset.dashboardAction}"]`:focus?.dataset?.dashboardProviderDisplay?`[data-dashboard-provider-display="${focus.dataset.dashboardProviderDisplay}"][data-provider-name="${focus.dataset.providerName}"]`:focus?.dataset?.dashboardClock?`[data-dashboard-clock="${focus.dataset.dashboardClock}"]`:focus?.dataset?.dashboardPlan?`[data-dashboard-plan="${focus.dataset.dashboardPlan}"]`:focus?.dataset?.inspectionHotkey?`[data-inspection-hotkey="${focus.dataset.inspectionHotkey}"]`:null,oldGroup=settings.querySelector(".dash-reset-group");state.settingsRenderKey=settingsKey;const template=document.createElement("template");template.innerHTML=settingsHTML();const newGroup=template.content.querySelector(".dash-reset-group"),src=group=>group?.querySelector("iframe.reset-embed")?.getAttribute("src");
+      if(settingsKey!==state.settingsRenderKey){const focus=document.activeElement,selector=focus?.dataset?.dashboardAction?`[data-dashboard-action="${focus.dataset.dashboardAction}"]`:focus?.dataset?.dashboardProviderDisplay?`[data-dashboard-provider-display="${focus.dataset.dashboardProviderDisplay}"][data-provider-name="${focus.dataset.providerName}"]`:focus?.dataset?.dashboardClock?`[data-dashboard-clock="${focus.dataset.dashboardClock}"]`:focus?.dataset?.dashboardLock?`[data-dashboard-lock="${focus.dataset.dashboardLock}"]`:focus?.dataset?.dashboardPlan?`[data-dashboard-plan="${focus.dataset.dashboardPlan}"]`:focus?.dataset?.inspectionHotkey?`[data-inspection-hotkey="${focus.dataset.inspectionHotkey}"]`:null,oldGroup=settings.querySelector(".dash-reset-group");state.settingsRenderKey=settingsKey;const template=document.createElement("template");template.innerHTML=settingsHTML();const newGroup=template.content.querySelector(".dash-reset-group"),src=group=>group?.querySelector("iframe.reset-embed")?.getAttribute("src");
         // Moving an iframe in the DOM reloads it, so a mounted reset form stays where it is and only its siblings are replaced.
         if(oldGroup&&newGroup&&src(oldGroup)&&src(oldGroup)===src(newGroup)){const keep=oldGroup.parentNode,nodes=[...newGroup.parentNode.childNodes],at=nodes.indexOf(newGroup);[...keep.childNodes].forEach(node=>{if(node!==oldGroup)node.remove();});oldGroup.before(...nodes.slice(0,at));oldGroup.after(...nodes.slice(at+1));}
         else settings.replaceChildren(template.content);
@@ -1185,7 +1238,9 @@ const InsightsPage=(()=>{
     state.range=storedRange();
     state.metricExplicit=readPref("branchglanceInsightsMetric",null)!==null;state.metric=readPref("branchglanceInsightsMetric","tokens");if(!["tokens","cost"].includes(state.metric))state.metric="tokens";
     const root=$("#dashboard-view");if(root){root.hidden=false;root.inert=false;root.setAttribute("aria-hidden","false");}
-    state.introDue=true;syncTabs();syncSegments();render();const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
+    // Only an opening (no refresh timer yet) earns an entrance.
+    if(state.refreshTimer==null)state.introDue=true;
+    syncTabs();syncSegments();render();const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
     if(state.refreshTimer!=null)clearInterval(state.refreshTimer);
     state.refreshTimer=setInterval(()=>{if(state.open&&!state.loading)void loadInsights();},120000);
   }
@@ -1250,6 +1305,7 @@ const InsightsPage=(()=>{
     const tab=event.target?.closest?.("[data-dashboard-tab]");if(tab){selectTab(tab.dataset.dashboardTab);return;}
     if(event.target?.closest?.("#dashboard-refresh")){void loadInsights();return;}
     const clock=event.target?.closest?.("[data-dashboard-clock]");if(clock){setClockFormat(clock.dataset.dashboardClock);return;}
+    const hold=event.target?.closest?.("[data-dashboard-lock]");if(hold){void setHoldPosition(hold.dataset.dashboardLock==="on");return;}
     const display=event.target?.closest?.("[data-dashboard-provider-display]");if(display){setProviderDisplay(display.dataset.providerName,display.dataset.dashboardProviderDisplay);return;}
     const range=event.target?.closest?.("[data-dashboard-range]");if(range){setRange(range.dataset.dashboardRange);return;}
     const metric=event.target?.closest?.("[data-dashboard-metric]");if(metric){setMetric(metric.dataset.dashboardMetric);return;}
@@ -1279,5 +1335,5 @@ const InsightsPage=(()=>{
   window.addEventListener("blur",()=>{setTimeout(()=>{frameFocused=!!state.frame&&document.activeElement===state.frame;},0);});
   window.addEventListener("focus",()=>{if(frameFocused){frameFocused=false;return;}if(state.open&&state.tab==="settings")void loadSettings();});
   window.TokenTrackerDashboard={open,close,windowHeight,settingsHeight,setSource,setSnapshot,selectTab,render,loadSettings,state};
-  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={compactPanel,windowHeight,pageView,costAvailable,settingsHTML,statusText,normalizeStats,storedRange,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,loadBreakdown,workNote,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
+  if(window.__TOKEN_TRACKER_DASHBOARD_TEST__)window.__tokenTrackerDashboardTest={setHoldPosition,compactPanel,windowHeight,pageView,costAvailable,settingsHTML,statusText,normalizeStats,storedRange,setPlanPrice,setSnapshot,setSource,setRange,setMetric,setClockFormat,loadInsights,loadInsightsOnce,loadBreakdown,workNote,debugIssueURL,previewDebugReport,copyDebugReport,openDebugIssue,chooseMonitor,setInspectionHotkey,waitForBridge,state};
 })();

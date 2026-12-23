@@ -164,6 +164,32 @@ values.delete("branchglancePlanPrice.Codex");
   delete window.pywebview;delete window.tokenTrackerRecenter;delete window.tokenTrackerSelectMonitor;
 }
 
+// Settings > Widget: Hold position writes the widget lock with the revision it read.
+{
+  const calls=[];let lock={locked:true,expanded:false,revision:7},fail=false;
+  window.pywebview={api:{
+    get_widget_lock:async()=>lock,select_monitor:async()=>[],
+    set_widget_lock:async(locked,expanded,height,revision)=>{calls.push([locked,expanded,height,revision]);if(fail)throw new Error("disk full");lock={locked,expanded,revision:revision+1};return lock;}
+  }};
+  const pressed=value=>new RegExp(`data-dashboard-lock="${value}" aria-pressed="true"`);
+  dashboard.state.monitors=[{id:"display-1",label:"Laptop",selected:true},{id:"display-2",label:"Desktop",selected:false}];
+  dashboard.state.lock=lock;dashboard.state.placementError="";
+  assert.match(dashboard.settingsHTML(),pressed("on"),"a lock saved earlier shows as On");
+  await dashboard.setHoldPosition(false);
+  assert.deepEqual(calls.pop(),[false,false,null,7]);assert.match(dashboard.settingsHTML(),pressed("off"));
+  assert.doesNotMatch(dashboard.settingsHTML(),/data-dashboard-action="monitor" disabled/,"off frees the Monitor row");
+  await dashboard.setHoldPosition(true);
+  assert.deepEqual(calls.pop(),[true,false,null,8]);assert.match(dashboard.settingsHTML(),pressed("on"));
+  assert.match(dashboard.settingsHTML(),/data-dashboard-action="monitor" disabled/,"on holds the Monitor row");
+  fail=true;await dashboard.setHoldPosition(false);
+  assert.match(dashboard.settingsHTML(),/dash-setting-error" role="alert">Hold position could not be saved\./);
+  assert.match(dashboard.settingsHTML(),pressed("on"),"a failed save keeps what is saved");
+  window.pywebview={api:{}};
+  assert.doesNotMatch(dashboard.settingsHTML(),/data-dashboard-lock|Hold position<\/span>/,"no bridge, no row");
+  dashboard.state.monitors=[{id:"display-1",label:"Laptop",selected:true}];dashboard.state.lock=null;dashboard.state.placementError="";
+  delete window.pywebview;
+}
+
 // Persisted All migrates to the supported 30-day range; provider selection scopes each section.
 values.set("branchglanceInsightsRange","all");
 assert.equal(dashboard.storedRange(),"30d");assert.equal(values.get("branchglanceInsightsRange"),"30d");
@@ -171,7 +197,7 @@ assert.equal(dashboard.storedRange(),"30d");assert.equal(values.get("branchglanc
 dashboard.state.lock={locked:true};
 assert.doesNotMatch(dashboard.settingsHTML(),/data-dashboard-action="monitor"/,"one monitor renders no select");
 dashboard.state.monitors=[{id:"display-1",label:"Laptop",selected:true},{id:"display-2",label:"Desktop",selected:false}];
-assert.match(dashboard.settingsHTML(),/data-dashboard-action="monitor" disabled/,"a locked two-monitor layout disables the select");assert.match(dashboard.settingsHTML(),/Unlock the widget to move it/);
+assert.match(dashboard.settingsHTML(),/data-dashboard-action="monitor" disabled/,"a locked two-monitor layout disables the select");assert.match(dashboard.settingsHTML(),/Turn off Hold position to move it/);
 dashboard.state.monitors=[{id:"display-1",label:"Laptop",selected:true}];
 dashboard.state.lock=null;
 dashboard.state.insights={generatedAt:new Date(fixedNow-120000).toISOString(),providers:[provider("Claude")]};
