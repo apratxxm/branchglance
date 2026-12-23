@@ -239,7 +239,7 @@ def test_tagged_when_the_tagged_segment_started_before_the_range(tmp_path, monke
     assert payload["jobs"] == [] and payload["tagged"] is True
 
 
-def test_staged_changes_yield_copies(tmp_path):
+def test_staged_changes_leave_yielded_facts_unchanged(tmp_path):
     db = Db(tmp_path / "data")
     db.fact("Claude", "k", inp=1000, prompt=1000)
     db.stage("Claude", "k", inp=150_000, prompt=150_000, merge=True)
@@ -385,6 +385,27 @@ def test_codex_subagent_query_is_bounded_and_survives_a_missing_index(tmp_path, 
                + [("plain", "vscode", "p", 0)])
     assert len(providers._codex_subagent_rows(limit=3)) == 3
     assert {identity for identity, _parent in providers._codex_subagent_rows()} == {f"k{i}" for i in range(5)}
+
+
+def test_codex_subagent_rows_are_reread_only_when_the_index_changes(tmp_path, monkeypatch):
+    codex_home(tmp_path, monkeypatch, [("first", spawned("root"), "a", 0)])
+    database = tmp_path / "cx-home" / "state_5.sqlite"
+    connects = []
+    real = sqlite3.connect
+    monkeypatch.setattr(providers.sqlite3, "connect", lambda *a, **k: connects.append(1) or real(*a, **k))
+    assert providers._codex_subagent_rows() == [("first", "root")]
+    assert providers._codex_subagent_rows() == [("first", "root")]
+    assert len(connects) == 1
+    writer = real(database)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        for identity, updated in (("second", 2_000_000_000), ("third", 2_000_000_001)):
+            with writer:
+                writer.execute("INSERT INTO threads (id, source, updated_at) VALUES (?,?,?)",
+                               (identity, spawned("root"), updated))
+            assert providers._codex_subagent_rows()[0] == (identity, "root")
+    finally:
+        writer.close()
 
 
 def test_names_never_leave_through_snapshot_outputs(tmp_path, monkeypatch, served):  # noqa: F811

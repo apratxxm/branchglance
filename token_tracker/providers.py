@@ -128,15 +128,33 @@ _CODEX_SUBAGENT_ROWS_LIMIT = 2000
 _CODEX_TITLE_PLACEHOLDERS = frozenset({"", "Untitled task", "Local session · title unavailable"})
 
 
+_CODEX_SUBAGENT_LOCK = threading.Lock()
+_CODEX_SUBAGENT_CACHE: tuple[tuple[Any, ...], float, list[tuple[str, str | None]]] | None = None
+_CODEX_SUBAGENT_MAX_AGE_SECONDS = 600.0
+
+
 def _codex_subagent_rows(limit: int = _CODEX_SUBAGENT_ROWS_LIMIT) -> list[tuple[str, str | None]]:
     """(id, parent id) of recent subagent threads in the desktop index, archived included.
 
     The index keeps a thread's source after its rollout file is deleted, which is when the file
-    metadata can no longer say that the thread was a subagent.
+    metadata can no longer say that the thread was a subagent. Re-queried only when the database or WAL
+    stamp changes; a bounded age covers a write that leaves both unchanged.
     """
+    global _CODEX_SUBAGENT_CACHE
     database = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "state_5.sqlite"
-    if not database.is_file():
+    try:
+        # Stamped before the query, so a commit that lands during it is read next time.
+        key = (str(database), limit, _catalog_file_stamp(database),
+               _catalog_file_stamp(database.with_name(database.name + "-wal")))
+    except OSError:
         return []
+    if key[2] is None:
+        return []
+    now = time.monotonic()
+    with _CODEX_SUBAGENT_LOCK:
+        cached = _CODEX_SUBAGENT_CACHE
+        if cached is not None and cached[0] == key and now - cached[1] < _CODEX_SUBAGENT_MAX_AGE_SECONDS:
+            return cached[2]
     try:
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
             records = connection.execute(
@@ -156,6 +174,8 @@ def _codex_subagent_rows(limit: int = _CODEX_SUBAGENT_ROWS_LIMIT) -> list[tuple[
         spawn = sub.get("thread_spawn") if isinstance(sub, dict) else None
         parent = spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
         found.append((identity, parent if isinstance(parent, str) and parent else None))
+    with _CODEX_SUBAGENT_LOCK:
+        _CODEX_SUBAGENT_CACHE = (key, now, found)
     return found
 
 
