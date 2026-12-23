@@ -272,8 +272,9 @@ const InsightsPage=(()=>{
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
   const kindOfSel=s=>s.slice(0,s.indexOf(":")),arg=s=>s.slice(s.indexOf(":")+1);
 
-  let drawn=null,host=null,view=null,root=null,pin=null,pinAt=null,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
-  let folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hoverTimer=0,hovered=null,drag=0,downX=0;
+  let drawn=null,host=null,view=null,root=null,pins=[],stamps=new Map(),panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
+  // others: what "Other models" and "Other work" stand for; folded: what is drawn folded now.
+  let others={m:null,k:null},unfolded=false,folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
   let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null;
 
   const M=()=>view.M;
@@ -282,12 +283,10 @@ const InsightsPage=(()=>{
   // In cost view a group made only of unpriced rows has no known amount; it is never shown as $0.
   const unpriced=rows=>cost&&rows.length>0&&rows.every(f=>f.usd==null);
   // Partly priced: the figure is only a floor. A group with no price at all shows no figure.
-  const TIP="At least this much. Some usage has no published price.";
+  const TIP="At least this much. Some usage could not be fully priced.";
   const floor=rows=>{if(!cost||unpriced(rows))return false;const t=C.totals(rows,true);return t.missing||t.atLeast;};
-  // The rows behind a figure: those the selection picks, else all of them. A part of each answer picks no rows of its own.
-  const picked=(rows,s)=>{if(!s||kindOfSel(s)==="x")return rows;const w=weight(s),some=rows.filter(f=>w(f)>0);return some.length?some:rows;};
   // A row's label replaces its contents for a screen reader, so a floor is said there too.
-  const describe=(e,money,more)=>e.setAttribute("aria-label",label(e.dataset.s)+(more?`, at least ${money}. Some usage has no published price.`:""));
+  const describe=(e,money,more)=>e.setAttribute("aria-label",label(e.dataset.s)+(more?`, at least ${money}. Some usage could not be fully priced.`:""));
   const modelKeyOf=f=>folded.m?.has(f.m)?"~":f.m,kindKeyOf=f=>folded.k?.has(f.k)?"~":f.k;
   const modelLabel=m=>m==="~"?"Other models":m,kindLabelOf=k=>k==="~"?"Other work":k;
   const providerOfModel=m=>M().models.get(m)?.provider||null;
@@ -295,15 +294,23 @@ const InsightsPage=(()=>{
   const bucketDate=i=>M().buckets[i]?.date;
   const bucketName=i=>{const d=bucketDate(i);return !d?"":M().hourly?clockLabel(d.getHours()):shortDate(d);};
 
-  // A selection as a weight per fact (or job). Folded rows are addressed by "~".
+  // A selection as a weight per fact (or job). "~" stands for the folded rows, whether or not they are listed now.
   function weight(s){
-    if(!s)return ()=>1;
     const t=kindOfSel(s),v=arg(s);
-    if(t==="m"&&v==="~")return f=>folded.m?.has(f.m)?1:0;
-    if(t==="k"&&v==="~")return f=>folded.k?.has(f.k)?1:0;
-    if(t==="r")return f=>modelKeyOf(f)+"|"+kindKeyOf(f)===v?1:0;
+    if(t==="m"&&v==="~")return f=>others.m?.has(f.m)?1:0;
+    if(t==="k"&&v==="~")return f=>others.k?.has(f.k)?1:0;
+    if(t==="r"){const[m,k]=v.split("|");return f=>(m==="~"?others.m?.has(f.m):f.m===m)&&(k==="~"?others.k?.has(f.k):f.k===k)?1:0;}
     return C.weight(s,cost);
   }
+  const narrowedBy=sels=>C.combine(sels,weight);
+  // One item's own figure: what the other selections leave of it. Its own dimension never hides it, so a sibling keeps a figure.
+  function own(s){
+    const mine=weight(s),skip=["m","k"].includes(kindOfSel(s))?[C.dim(s),"r"]:[C.dim(s)];
+    const read=sels=>{const g=narrowedBy(sels),rows=[];let v=0;for(const f of facts){const x=mine(f)*g(f);if(x>0){rows.push(f);v+=value(f)*x;}}return {v,rows};};
+    const lit=read(pins);
+    return lit.rows.length?lit:read(pins.filter(p=>!skip.includes(C.dim(p))));
+  }
+  const figure=o=>({money:unpriced(o.rows)?"unpriced":o.rows.length?fmt(o.v):"none",more:o.rows.length>0&&floor(o.rows)});
   function label(s){
     const t=kindOfSel(s),v=arg(s);
     if(t==="b")return bucketName(+v);
@@ -387,10 +394,16 @@ const InsightsPage=(()=>{
         if(chatProvider(key)==="Codex")return "Size not recorded";
         return `<span class="pe">${C.pct((long.get(key)||0)/(whole.get(key)||1))} ${verb()} past 100K</span>`;
       },
-      paint(g,kept,s){
-        const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g),rerank=kept&&s&&kindOfSel(s)!=="c";
-        const top=(rerank?C.rank(lit):all).slice(0,CAP);
-        if(s&&kindOfSel(s)==="c"&&!top.some(x=>x[0]===arg(s)))top.splice(Math.min(top.length,CAP-1),1,[arg(s),0]);
+      paint(g){
+        const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g);
+        const h=narrowedBy(pins.filter(p=>C.dim(p)!=="c")),listed=C.group(facts,f=>f.c,f=>value(f)*h(f)),chosen=pins.filter(p=>kindOfSel(p)==="c").map(arg);
+        let top=(pins.some(p=>C.dim(p)!=="c")?C.rank(listed):all).slice(0,CAP);
+        // A chosen chat stays on the list, taking the place of the smallest unchosen one.
+        const missing=chosen.filter(k=>!top.some(x=>x[0]===k));
+        if(missing.length){
+          const room=Math.max(0,CAP-missing.length-top.filter(x=>chosen.includes(x[0])).length),others=new Set(top.filter(x=>!chosen.includes(x[0])).slice(0,room).map(x=>x[0]));
+          top=[...top.filter(x=>chosen.includes(x[0])||others.has(x[0])),...missing.map(k=>[k,0])].slice(0,CAP);
+        }
         const id=JSON.stringify(top.map(x=>x[0]));
         if(this.id!==id){
           this.id=id;
@@ -407,16 +420,15 @@ const InsightsPage=(()=>{
           const key=top[i][0],v=lit.get(key)||0,l=litLong.get(key)||0,v0=whole.get(key)||0,l0=long.get(key)||0,at=n=>n/max*100+"%",bars=$$("u i",e);
           [[0,v0-l0],[v0-l0,l0],[0,v-l],[v-l,l]].forEach(([a,b],q)=>{bars[q].style.left=at(a);bars[q].style.width=at(b);});
           e.classList.toggle("no",!v);
-          if(!s||kept){
-            const own=facts.filter(f=>f.c===key),money=unpriced(own)?"unpriced":fmt(v||v0),more=floor(picked(own,v?s:null)),b=$("b",e);
-            b.textContent=money+(more?"+":"");b.title=more?TIP:"";describe(e,money,more);
-          }
+          const {money,more}=figure(own("c:"+key));
+          $("b",e).textContent=money+(more?"+":"");describe(e,money,more);
         });
+        if(!C.sum(lit))return "Nothing";
         const sumOf=(map,keys)=>keys.reduce((a,[key])=>a+(map.get(key)||0),0);
         const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
         const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
         if(base)return `<span class="pe">${C.pct(sumOf(litLong,claude)/base)} ${codexShown?"of Claude":verb()} past 100K</span>`;
-        return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${!s||kindOfSel(s)==="p"?"Codex":"this"} ${cost?"cost":"use"}`;
+        return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":"this"} ${cost?"cost":"use"}`;
       }};
   }
 
@@ -432,10 +444,12 @@ const InsightsPage=(()=>{
     // By spend; the rows that stand for "everything else" come last.
     const rest=k=>k==="~"||k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
     const mo=order(byModel),ko=order(byKind);
-    const rcol=results&&!nar,rows=Math.max(mo.length,ko.length),H=nar?rows*40:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
+    // Listed out, the models take as many rows as they need, plus one to fold them again.
+    const open=unfolded&&Boolean(others.m),modelRows=mo.length+(open?1:0),size=list=>list===mo?modelRows:list.length;
+    const rcol=results&&!nar,rows=Math.max(modelRows,ko.length),H=nar?rows*40:open?Math.max(CAP,rows)*27:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
     const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142,rw=rcol?76:0,x1=w-kw-(rw?rw+18:0);
     // The shorter side sits centred against the longer one.
-    const top=(list,n)=>(H-list.length*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
+    const top=(list,n)=>(H-size(list)*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
     const providerOf=n=>n==="~"?null:providerOfModel(n);
     // Lines leave and arrive in the order of the row at the other end, so they do not cross at a name.
     const list=[...edges].filter(e=>e[1]>0).map(([k,v])=>{const[a,b]=k.split("|");return {k,a,b,v,c:providerOf(a)};}).sort((a,b)=>b.v-a.v),big=list[0]?.v||1;
@@ -453,30 +467,34 @@ const InsightsPage=(()=>{
     const block=(names,t,x,bw)=>names.map(n=>{
       const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),own=facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n),max=Math.floor((bw-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"><title>${esc(name)}</title><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw}" y="${y+(nar?32:16)}"></text></g>`;
+      return `<g class="lb" data-s="${t}:${esc(n)}"${n==="~"&&t==="m"?' aria-expanded="false"':""}><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw}" y="${y+(nar?32:16)}"></text></g>`;
     }).join("");
+    const lessY=(H-modelRows*pitch)/2+mo.length*pitch+(pitch-bh)/2;
+    const less=open?`<g class="i-fold" data-i="fold" tabindex="0" role="button" aria-expanded="true" aria-label="Show fewer models"><rect class="hit" x="0" y="${lessY}" width="${lw-10}" height="${Math.max(24,bh)}"/><text x="0" y="${lessY+16}">Show fewer</text></g>`:"";
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
     const inks=[null,...PROVIDERS].map((p,i)=>`<linearGradient id="i-ink-${i}" gradientUnits="userSpaceOnUse" x1="${lw}" x2="${x1}" y1="0" y2="0">${[[0,.15],[.16,1],[.84,1],[1,.15]].map(([at,o])=>`<stop offset="${at}" style="stop-color:${p?colorOf(p):"#98a3c7"};stop-opacity:${o}"/>`).join("")}</linearGradient>`).join("");
     // Small flows are drawn first and fainter, so the big ones read at a glance.
     const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.42+.58*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
-      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10),w,H);
+      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10)+less,w,H);
     // How each kind's finished jobs split; the head gives the counts.
     const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>jobs.some(j=>kindKeyOf(j)===k)):[],baseCount=new Map(jobKinds.map(k=>[k,count(k,()=>true)]));
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
     const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px"><div>${RESULT.map((_,i)=>`<i style="--c:${RESULT_COLOR[i]}"><u></u></i>`).join("")}</div>${k==="Review"?'<b class="hi red"></b>':""}</div>`).join(""):"";
-    const matches=s=>{if(!s||kindOfSel(s)==="x")return ()=>true;const g=weight(s);return j=>g(j)>0;};
+    // Parts of an answer do not narrow jobs.
+    const matches=sels=>{const g=narrowedBy(sels.filter(p=>kindOfSel(p)!=="x"));return j=>g(j)>0;};
     const reviewText=(v,short)=>`${short?"":"Found "}<span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`;
     const counts=a=>[[a[0],"grn","done"],[a[1],"yel","to fix"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
     return {
       title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
       say(s){
         const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
-        const v=found(matches(s)),ended=t==="k"?counts(count(arg(s),()=>true)):"";
+        const other=matches(pins.filter(p=>C.dim(p)!==t&&!(t==="k"&&p[0]==="r"))),mine=weight(s),on=j=>other(j)&&mine(j)>0;
+        const v=found(on),ended=t==="k"?counts(count(arg(s),other)):"";
         return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`:ended&&", "+ended;
       },
-      paint(g,kept,s){
+      paint(g,kept){
         const lit=C.group(facts,key,g),mm=C.group(facts,modelKeyOf,g),kk=C.group(facts,kindKeyOf,g);
         // A partly chosen flow lights that share of its thickness.
         for(const e of $$("[data-r]",this.el)){
@@ -487,28 +505,26 @@ const InsightsPage=(()=>{
         flows=C.rank(lit).filter(x=>x[1]>0&&wires.has(x[0])).slice(0,LIGHTS).map(([k])=>({...wires.get(k),w:thick(wires.get(k).v)}));
         if(hoverWork&&!play&&before!==flows.map(r=>r.d).join())pulse(Infinity);
         for(const e of $$(".lb",this.el)){
-          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,own=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
-          e.classList.toggle("no",!v&&(Boolean(s)||!unpriced(own)));
-          if(s&&!kept)continue;
-          // Siblings of a kept row keep their own amount, dimmed.
-          const sibling=Boolean(s)&&s!==id&&(s[0]===id[0]||(s[0]==="r"&&!arg(s).split("|").includes(n)));
-          const money=unpriced(own)?"unpriced":sibling&&!v?fmt((model?byModel:byKind).get(n)||0):v?fmt(v):"none",more=Boolean(v||sibling)&&floor(picked(own,v?s:null));
-          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);$("title",e).textContent=label(id)+(more?". "+TIP:"");describe(e,money,more);
+          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,all=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
+          e.classList.toggle("no",!v&&(kept||!unpriced(all)));
+          const {money,more}=figure(own(id));
+          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);describe(e,money,more);
         }
-        const on=matches(s),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
+        const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
           const k=arg(e.dataset.s),c=count(k,on),b=baseCount.get(k),full=kept&&tot(c)?c:b;
-          if(k==="Review"&&(!s||kept)){const high=found(on)[0];$(".hi",e).textContent=high?high+" high":"";}
-          e.classList.toggle("no",Boolean(s)&&!tot(c));
+          if(k==="Review"){const high=found(on)[0];$(".hi",e).textContent=high?high+" high":"";}
+          e.classList.toggle("no",kept&&!tot(c));
           $$("i",e).forEach((q,i)=>{q.style.flexGrow=full[i];q.hidden=!full[i];$("u",q).style.width=full[i]?c[i]/full[i]*100+"%":"0%";});
         }
         const a=C.rank(mm)[0],b=C.rank(kk)[0];
         this.el.style.setProperty("--gl",a&&providerOf(a[0])==="Codex"?"108 114 255":"232 129 63");
         if(!a)return "Nothing";
-        if(results&&kept&&s&&"kr".includes(s[0])&&s.endsWith("Review")){const v=found(on);if(tot(v))return reviewText(v,narrow);}
+        const work=pins.filter(p=>p[0]==="k"||p[0]==="r");
+        if(results&&work.length&&work.every(p=>p.endsWith("Review"))){const v=found(on);if(tot(v))return reviewText(v,narrow);}
         if(results)return counts(ended)||"No finished jobs";
         if(!b)return "";
-        if(s&&s[0]==="m")return `Mostly <b>${esc(kindLabelOf(b[0]))}</b>`;
+        if(pins.some(p=>p[0]==="m"))return `Mostly <b>${esc(kindLabelOf(b[0]))}</b>`;
         if(nar)return `Mostly <b>${esc(modelLabel(a[0]))}</b>`;
         const doing=C.rank(C.group(facts.filter(f=>modelKeyOf(f)===a[0]),kindKeyOf,g))[0]?.[0];
         return `Mostly <b>${esc(modelLabel(a[0]))}</b>${doing&&doing!=="Other"&&doing!=="~"?`, on ${esc(kindLabelOf(doing).toLowerCase())}`:""}`;
@@ -560,10 +576,10 @@ const InsightsPage=(()=>{
   }
   function modelsOff(){
     const list=(M().modelTotals||[]).map(m=>({name:m.name,provider:m.provider,v:cost?m.usd:m.t,partial:m.partial})).filter(m=>m.v==null||m.v>0).sort((a,b)=>(b.v||0)-(a.v||0));
-    const shownRows=list.slice(0,CAP),rest=list.slice(CAP);
-    if(rest.length)shownRows[CAP-1]={name:"Other models",provider:null,v:list.slice(CAP-1).reduce((a,m)=>a+(m.v||0),0),partial:list.slice(CAP-1).some(m=>m.partial||m.v==null)};
+    const folds=list.length>CAP,open=folds&&unfolded,shownRows=open?list.slice():list.slice(0,CAP);
+    if(folds&&!open)shownRows[CAP-1]={fold:true,name:"Other models",provider:null,v:list.slice(CAP-1).reduce((a,m)=>a+(m.v||0),0),partial:list.slice(CAP-1).some(m=>m.partial||m.v==null)};
     const max=Math.max(...shownRows.map(m=>m.v||0),1e-9);
-    const html=`<div class="i-totals">${shownRows.map(m=>`<div><span style="color:${textOf(m.provider)}">${esc(m.name)}</span><i><u style="width:${(m.v||0)/max*100}%;--c:${colorOf(m.provider)}"></u></i><b>${m.v==null?"unpriced":(cost&&m.partial?"at least ":"")+fmt(m.v)}</b></div>`).join("")}</div>`;
+    const html=`<div class="i-totals">${shownRows.map(m=>`<div><span style="color:${textOf(m.provider)}">${m.fold?'<button type="button" class="i-less" data-i="fold" aria-expanded="false">Other models</button>':esc(m.name)}</span><i><u style="width:${(m.v||0)/max*100}%;--c:${colorOf(m.provider)}"></u></i><b>${m.v==null?"unpriced":(cost&&m.partial?"at least ":"")+fmt(m.v)}</b></div>`).join("")}${open?'<button type="button" class="i-less" data-i="fold" aria-expanded="true">Show fewer</button>':""}</div>`;
     return {title:"Models",cols:1,html,say:()=>"",paint:()=>""};
   }
 
@@ -586,7 +602,7 @@ const InsightsPage=(()=>{
     if(t.atLeast)return "at API prices, or more";
     return t.incomplete?"at API prices, incomplete":"at API prices";
   }
-  function count(to){
+  function count(to,plus){
     const from=shown;
     // A redraw part way through a count keeps counting into the new figure.
     if(countFrame&&from===to)return;
@@ -594,8 +610,8 @@ const InsightsPage=(()=>{
     const first=$(".i-hl>b",root);
     if(still()||play||from===to||!first)return;
     const t0=performance.now();
-    const f=t=>{countFrame=0;const b=root&&$(".i-hl>b",root);if(!b)return;const x=Math.max(0,Math.min(1,(t-t0)/420)),e=1-(1-x)**3;b.textContent=fmt(from+(to-from)*e);if(x<1)countFrame=requestAnimationFrame(f);};
-    first.textContent=fmt(from);countFrame=requestAnimationFrame(f);
+    const f=t=>{countFrame=0;const b=root&&$(".i-hl>b",root);if(!b)return;const x=Math.max(0,Math.min(1,(t-t0)/420)),e=1-(1-x)**3;b.textContent=fmt(from+(to-from)*e)+plus;if(x<1)countFrame=requestAnimationFrame(f);};
+    first.textContent=fmt(from)+plus;countFrame=requestAnimationFrame(f);
   }
 
   // A section too narrow for its label says less, then nothing: hover and the head still name it.
@@ -605,38 +621,48 @@ const InsightsPage=(()=>{
       for(const cut of ["cut1","cut2","cut3"]){if(e.firstElementChild.offsetWidth<=e.clientWidth+.5)break;e.classList.add(cut);}
     }
   }
-  // s is what is lit. A kept (clicked) selection moves the numbers too.
-  function paint(s=pin){
+  // Every figure follows the selections together.
+  const groupsOf=sels=>{const m=new Map();sels.forEach((p,i)=>{const d=C.dim(p);if(!m.has(d))m.set(d,[]);m.get(d).push([p,i]);});return [...m.values()];};
+  // In plain words: "or" within one dimension, "only" before each further one. While replaying there is nothing to remove.
+  const chosen=()=>groupsOf(pins).map(g=>g.map(([p,i])=>play?`<span>${esc(label(p))}</span>`:`<button type="button" class="i-chip" data-i="drop" data-drop="${i}" aria-label="Remove ${esc(label(p))}"><span>${esc(label(p))}</span></button>`).join("<em>or</em>")).join("<em>only</em>");
+  function paint(){
     if(!root||!panels.days)return;
-    const kept=Boolean(pin),w=weight(s),g=s?f=>value(f)*w(f):value,lit=C.group(facts,f=>f.p,g),base=C.group(facts,f=>f.p,value),v=C.sum(lit);
-    root.classList.toggle("sel",Boolean(s));root.classList.toggle("kept",kept);
+    const kept=pins.length>0,one=pins.length===1?pins[0]:null,w=narrowedBy(pins),g=kept?f=>value(f)*w(f):value,lit=C.group(facts,f=>f.p,g),base=C.group(facts,f=>f.p,value),v=C.sum(lit);
+    root.classList.toggle("sel",kept);root.classList.toggle("kept",kept);
     const heads={};
-    for(const id in panels){const head=panels[id].paint(g,kept,s);if(!s||kept)heads[id]=kept&&OWN[kindOfSel(s)]===id?place(s,id):head;}
+    for(const id in panels){const head=panels[id].paint(g,kept);heads[id]=one&&OWN[kindOfSel(one)]===id?place(one,id):head;}
     const due=!play||performance.now()-headAt>240;if(due)headAt=performance.now();
     if(due)for(const id in heads){panels[id].a=heads[id];head(id);}
     $$(".i-sp i",root).forEach((e,i)=>{$("u",e).style.width=(lit.get(providers[i])||0)/(base.get(providers[i])||1)*100+"%";});
-    const split=view.mode==="full";
-    if(split){
-      const part=PART.map((_,i)=>s&&kindOfSel(s)==="x"?(+arg(s)===i?partBase[i]:0):facts.reduce((a,f)=>a+g(f)*C.weight("x:"+i,cost)(f),0));
-      $$(".i-sp2 i",root).forEach((e,i)=>{$("u",e).style.width=(partBase[i]?part[i]/partBase[i]*100:0)+"%";});
-      if(!s||kept){C.r100(s&&kindOfSel(s)==="x"?partBase:part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});fit();}
-      $$(".i-px div",root).forEach((e,i)=>e.classList.toggle("no",!part[i]));
+    // Rows left by everything but the parts: a part of an answer picks no rows of its own.
+    const whole=narrowedBy(pins.filter(p=>kindOfSel(p)!=="x")),mine=facts.filter(f=>whole(f)>0);
+    if(view.mode==="full"){
+      const part=PART.map((_,i)=>mine.reduce((a,f)=>a+value(f)*whole(f)*C.weight("x:"+i,cost)(f),0));
+      const xs=pins.filter(p=>kindOfSel(p)==="x").map(arg),litPart=part.map((p,i)=>!xs.length||xs.includes(String(i))?p:0);
+      $$(".i-sp2 i",root).forEach((e,i)=>{$("u",e).style.width=(partBase[i]?litPart[i]/partBase[i]*100:0)+"%";});
+      C.r100(part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});fit();
+      $$(".i-px div",root).forEach((e,i)=>e.classList.toggle("no",!litPart[i]));
     }
-    const lifted=s&&kindOfSel(s)==="r"?arg(s).split("|"):null;
-    $$("[data-s]",root).forEach(e=>e.classList.toggle("me",Boolean(s)&&(e.dataset.s===s||Boolean(lifted)&&(e.dataset.s==="m:"+lifted[0]||e.dataset.s==="k:"+lifted[1]))));
-    if(!s||kept){
-      const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
-      $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],own=facts.filter(f=>f.p===p);e.textContent=unpriced(own)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
-      const hl=$(".i-hl",root);
-      const mine=kept?picked(facts,s):facts;
-      const name=kept?`<span class="nm">${esc(label(s))}</span>`:"",part=kept&&floor(mine)?`<span class="i-part" title="${TIP}">${esc(unit(mine))}</span>`:"",share=`<span class="share">${C.pct(total?v/total:0)}</span>`;
-      const tail=kept
-        // A narrow line has no room for the name and the note side by side, so the note goes under the name.
-        ?`${narrow&&part?`<span class="i-sel">${name}${part}</span>${share}`:name+share+part}${play?"":`<button type="button" class="i-button i-all" data-i="all" aria-label="Show all">${narrow?'<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"/></svg>':"Show all"}</button>`}`
-        :`<span>${esc(unit(facts))}</span>${note()}${planHTML()}`;
-      hl.innerHTML=`<b>${s&&unpriced(facts.filter(f=>w(f)>0))?"unpriced":fmt(v)}</b>`+tail;
-      count(v);
+    const me=new Set(pins);
+    for(const p of pins){
+      if(p[0]==="r"){const[m,k]=arg(p).split("|");me.add("m:"+m);me.add("k:"+k);}
+      if(p[0]==="m"&&folded.m?.has(arg(p)))me.add("m:~");
     }
+    $$("[data-s]",root).forEach(e=>e.classList.toggle("me",me.has(e.dataset.s)));
+    const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
+    $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],rows=facts.filter(f=>f.p===p);e.textContent=unpriced(rows)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
+    const hl=$(".i-hl",root);
+    const left=kept?facts.filter(f=>w(f)>0):facts,empty=kept&&!left.length,unknown=kept&&unpriced(left),more=!empty&&!unknown&&floor(mine);
+    const part=kept&&more?`<span class="i-part" title="${TIP}">${esc(unit(mine))}</span>`:"",share=empty?"":`<span class="share">${C.pct(total?v/total:0)}</span>`;
+    const name=kept?`<span class="nm">${chosen()}</span>`:"";
+    const clear=kept&&!play?'<button type="button" class="i-clear" data-i="all">Clear</button>':"";
+    const tail=kept
+      // A narrow line has no room for the names beside the total, so they and the note go under it.
+      ?`${share}${narrow?`<span class="i-sel">${name}${part}</span>`:part+name}${clear}`
+      :`<span>${esc(unit(facts))}</span>${note()}${planHTML()}`;
+    hl.innerHTML=`<b${more?` title="${TIP}"`:""}>${empty?"No match":unknown?"unpriced":fmt(v)+(more?"+":"")}</b>`+(empty?'<span>No usage has all of these</span>':"")+tail;
+    if(empty){cancelAnimationFrame(countFrame);countFrame=0;shown=0;}else if(!unknown)count(v,more?"+":"");
+    if(hovered)hovered.isConnected?tipShow():over(null);
   }
   // A kept item's value is already in the total, so its own panel says where it ranks.
   function place(s,id){
@@ -650,12 +676,30 @@ const InsightsPage=(()=>{
   }
   // A head too long for its panel drops the busiest part of the day; the white row label still shows it.
   const head=(id,html)=>{const el=panels[id]?.el,a=el&&$(".i-a",el);if(!a)return;a.innerHTML=html??panels[id].a??"";if(a.scrollWidth>a.clientWidth)$(".i-busy",a)?.remove();};
-  // The pointer or keyboard preview of one item, in its panel's head.
-  function say(s,id){
-    const g=weight(s),v=facts.reduce((a,f)=>a+value(f)*g(f),0),extra=panels[id].say?.(s)||"",money=unpriced(facts.filter(f=>g(f)>0))?"unpriced":fmt(v);
-    if(id==="chats")return extra;
-    const work=narrow&&id==="work";
-    return `<b>${esc(label(s))}</b> ${money}${work||money==="unpriced"?"":", "+C.pct(total?v/total:0)}${narrow||extra||money==="unpriced"?"":" of total"}${work?"":extra}`;
+  // The pointer or keyboard preview of one item: its own figures in one small tooltip. Nothing else changes.
+  let tipAt=null;
+  function tipHTML(s,id){
+    const o=own(s),{money,more}=figure(o),extra=(panels[id]?.say?.(s)||"").replace(/^, /,""),known=money!=="unpriced"&&money!=="none";
+    return `<b>${esc(label(s))}</b><span>${money}${more?"+":""}${known?`, ${C.pct(total?o.v/total:0)} of total`:""}</span>${extra?`<span>${extra}</span>`:""}${s==="m:~"?"<span>Click to list them</span>":""}${more?`<span class="fl">${TIP}</span>`:""}`;
+  }
+  function tipShow(){
+    const tip=root&&$(".i-tip",root);if(!tip||!hovered)return;
+    tip.innerHTML=tipHTML(hovered.dataset.s,hovered.closest(".i-p")?.dataset.id);tip.hidden=false;tipPlace();
+  }
+  // Above the pointer (or the focused item), below it when there is no room above; never outside the page.
+  function tipPlace(){
+    const tip=root&&$(".i-tip",root);if(!tip||tip.hidden||!hovered)return;
+    const page=root.getBoundingClientRect(),scale=root.offsetWidth?page.width/root.offsetWidth:1,box=hovered.getBoundingClientRect();
+    const x=((tipAt?tipAt.x:box.left+box.width/2)-page.left)/scale,above=((tipAt?tipAt.y:box.top)-page.top)/scale,below=((tipAt?tipAt.y+12:box.bottom)-page.top)/scale;
+    const w=tip.offsetWidth,h=tip.offsetHeight,fits=above-h-8>=(host.scrollTop||0)-root.offsetTop;
+    tip.style.left=Math.max(0,Math.min(root.offsetWidth-w,x-w/2))+"px";
+    tip.style.top=Math.max(0,fits?above-h-8:Math.min(root.offsetHeight-h,below+8))+"px";
+  }
+  function over(el,at=null){
+    tipAt=at;
+    if(el===hovered){tipPlace();return;}
+    hovered=el;
+    if(el)tipShow();else{const tip=root&&$(".i-tip",root);if(tip)tip.hidden=true;}
   }
   function roving(el){
     $$("[data-s]:not(.rs)",el).forEach((e,i)=>{e.setAttribute("tabindex",i?"-1":"0");e.setAttribute("role","button");e.setAttribute("aria-label",label(e.dataset.s));});
@@ -699,7 +743,7 @@ const InsightsPage=(()=>{
   }
   function stop(){
     if(!play)return;
-    cancelAnimationFrame(play);play=0;root?.classList.remove("play");pin=null;pinAt=null;shown=total;paint();replayButton();
+    cancelAnimationFrame(play);play=0;root?.classList.remove("play");pins=[];stamps=new Map();shown=total;paint();replayButton();
   }
   function replay(){
     if(!replayable())return;
@@ -710,9 +754,9 @@ const InsightsPage=(()=>{
       if(x>=1){stop();return;}
       play=requestAnimationFrame(frame);
       const hour=first+Math.floor((last-first)/3600*Math.max(0,x))*3600;
-      if(hour!==was){was=hour;pin="t:"+hour;paint();}
+      if(hour!==was){was=hour;pins=["t:"+hour];paint();}
     };
-    pin=null;play=requestAnimationFrame(frame);replayButton();
+    pins=[];over(null);play=requestAnimationFrame(frame);replayButton();
   }
 
   // ---- light: rests on the widest panel, follows the pointer, and stops drawing once it has settled
@@ -740,47 +784,56 @@ const InsightsPage=(()=>{
   function wakeLight(){if(!lightFrame&&root&&typeof requestAnimationFrame==="function")lightFrame=requestAnimationFrame(lightStep);}
 
   // ---- input
+  // "Other models" opens in place to list them, and closes again. It is not a filter.
+  function expand(){
+    unfolded=!unfolded;over(null);draw(0);
+    // The page scrolls once the list is longer; show what just appeared.
+    if(unfolded)host.scrollTo?.({top:host.scrollHeight,behavior:still()?"auto":"smooth"});
+  }
+  const relight=()=>pulse(hoverWork?Infinity:1);
   function pick(s,target){
-    if(!valid(s))return;
-    pin=pin===s?null:s;remember();
-    const lit=()=>pulse(hoverWork?Infinity:1);
+    if(s==="m:~"){expand();return;}
+    if(!pins.includes(s)&&!valid(s))return;
+    pins=C.toggle(pins,s);remember();
     const box=target?.getBoundingClientRect?.();
     if(box)wave={t:performance.now(),x:box.left+box.width/2,y:box.top+box.height/2};
-    paint();wakeLight();lit();
+    paint();wakeLight();relight();
   }
   // A kept day stays the same day when the data moves under it.
-  function remember(){const t=pin&&kindOfSel(pin);pinAt=t==="b"||t==="s"?bucketDate(parseInt(arg(pin),10))?.getTime()??null:null;}
-  function restorePin(){
-    if(!pin)return;
-    const t=kindOfSel(pin);
-    if(t==="t"){pin=null;return;}
-    if(t==="b"||t==="s"){
-      const i=M().buckets.findIndex(b=>b.date.getTime()===pinAt);
-      if(i<0){pin=null;return;}
-      pin=t==="b"?"b:"+i:`s:${i}_${arg(pin).split("_")[1]}`;
-    }
-    if((M().hourly&&(t==="s"||t==="q"))||(view.mode!=="full"&&t!=="b"&&t!=="p")||!valid(pin))pin=null;
+  function remember(){stamps=new Map(pins.filter(p=>C.dim(p)==="b").map(p=>[p,bucketDate(parseInt(arg(p),10))?.getTime()]));}
+  // After new data, a selection stays unless its item has gone.
+  function restorePins(){
+    pins=pins.flatMap(p=>{
+      const t=kindOfSel(p);let s=p;
+      if(t==="t")return [];
+      if(t==="b"||t==="s"){
+        const i=M().buckets.findIndex(b=>b.date.getTime()===stamps.get(p));
+        if(i<0)return [];
+        s=t==="b"?"b:"+i:`s:${i}_${arg(p).split("_")[1]}`;
+      }
+      return (M().hourly&&(t==="s"||t==="q"))||(view.mode!=="full"&&t!=="b"&&t!=="p")||!valid(s)?[]:[s];
+    });
+    remember();
   }
-  const clearPin=()=>{pin=null;pinAt=null;paint();pulse(hoverWork?Infinity:1);};
-  function over(el){
-    if(el===hovered)return;
-    const previous=hovered?.closest?.(".i-p");hovered=el;
-    if(previous&&panels[previous.dataset.id])head(previous.dataset.id);
-    clearTimeout(hoverTimer);
-    const panel=el?.closest?.(".i-p");
-    if(panel)head(panel.dataset.id,say(el.dataset.s,panel.dataset.id));
-    if(!pin)hoverTimer=setTimeout(()=>{if(pin||!root)return;paint(el?el.dataset.s:null);if(panel&&panels[panel.dataset.id])head(panel.dataset.id,say(el.dataset.s,panel.dataset.id));},el?70:140);
+  const clearPins=()=>{pins=[];stamps=new Map();paint();relight();};
+  function drop(i,button){
+    const focused=button===document.activeElement;
+    pins=pins.filter((_,j)=>j!==i);remember();paint();relight();
+    if(focused)($(".i-chip",root)||$("[data-s][tabindex='0']",root))?.focus();
   }
   function bind(el){
     el.addEventListener("click",event=>{
       if(!root||!panels.days)return;
-      const all=event.target.closest("[data-i=all]"),item=event.target.closest("[data-s]"),other=event.target.closest("button");
+      const all=event.target.closest("[data-i=all]"),chip=event.target.closest("[data-i=drop]"),fold=event.target.closest("[data-i=fold]");
+      const item=event.target.closest("[data-s]"),other=event.target.closest("button");
       if(play){stop();if(all||(!other&&!item))return;}
-      if(all){clearPin();return;}
+      if(all){clearPins();return;}
+      if(chip){drop(+chip.dataset.drop,chip);return;}
+      if(fold){expand();return;}
       if(other)return;
       if(drag===2){drag=0;return;}
       if(item){const s=event.pointerType==="touch"&&item.dataset.s[0]==="s"?"b:"+parseInt(arg(item.dataset.s),10):item.dataset.s;pick(s,item);}
-      else if(pin)clearPin();
+      else if(pins.length&&!event.target.closest(".i-hl"))clearPins();
     });
     el.addEventListener("pointerdown",event=>{drag=event.pointerType==="touch"&&event.target.closest("[data-id=days] svg")?1:0;downX=event.clientX;});
     // Dragging a finger across the days scrubs through them.
@@ -789,14 +842,18 @@ const InsightsPage=(()=>{
       drag=2;
       const box=$("[data-id=days] svg",root).getBoundingClientRect(),n=M().buckets.length,left=62*(box.width/panels.days.el.querySelector("svg").width.baseVal.value);
       const s="b:"+Math.max(0,Math.min(n-1,Math.floor((event.clientX-box.left-left)/(box.width-left)*n)));
-      if(s!==pin&&valid(s)){pin=s;remember();paint();}
+      // Scrubbing swaps the chosen time and leaves the other selections.
+      if(!pins.includes(s)&&valid(s)){pins=[...pins.filter(p=>C.dim(p)!=="b"),s];remember();paint();}
     });
-    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(event.target.closest("[data-s]"));watch(Boolean(event.target.closest("[data-id=work]")));}});
+    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(play?null:event.target.closest("[data-s]"),event.clientX==null?null:{x:event.clientX,y:event.clientY});watch(Boolean(event.target.closest("[data-id=work]")));}});
+    el.addEventListener("pointermove",event=>{if(hovered&&event.pointerType!=="touch"){tipAt={x:event.clientX,y:event.clientY};tipPlace();}});
     el.addEventListener("pointerleave",()=>{if(panels.days){over(null);watch(false);}});
     document.addEventListener?.("visibilitychange",()=>{if(document.hidden&&panels.days)rest();});
     el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible"))over(event.target);});
     el.addEventListener("focusout",()=>{if(panels.days)over(null);});
     el.addEventListener("keydown",event=>{
+      const fold=event.target.closest("g[data-i=fold]");
+      if(fold&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.stopPropagation();expand();return;}
       const item=event.target.closest("[data-s]");if(!item||!panels.days)return;
       if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();pick(item.dataset.s,item);return;}
       const group=item.closest(".i-p,.i-hero"),list=$$("[data-s]:not(.rs)",group),i=list.indexOf(item),up=panels[group.dataset.id]?.cols||1;
@@ -811,9 +868,9 @@ const InsightsPage=(()=>{
     follow.addEventListener("pointerleave",()=>{pointer=null;wakeLight();});
     // Escape clears a selection or ends a replay first; with neither, it is left for the window to close.
     window.addEventListener("keydown",event=>{
-      if(event.key!=="Escape"||!el.getClientRects?.().length||!panels.days||(!play&&!pin))return;
+      if(event.key!=="Escape"||!el.getClientRects?.().length||!panels.days||(!play&&!pins.length))return;
       event.preventDefault();event.stopPropagation();
-      if(play)stop();else clearPin();
+      if(play)stop();else clearPins();
     },true);
     if(typeof ResizeObserver==="function"){
       observer=new ResizeObserver(()=>{if(view&&el.clientWidth&&el.clientWidth!==lastWidth)draw(0);});
@@ -830,7 +887,7 @@ const InsightsPage=(()=>{
   function draw(how){
     if(!host||!view)return;
     const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i;
-    clearTimeout(hoverTimer);hovered=null;
+    hovered=null;
     const glow=new Map(lights.map(s=>[s.el.dataset?.id,s]));
     drawn={M:view.M,key:keyOf(view)};
     lastWidth=host.clientWidth||0;width=(lastWidth||720)-32;narrow=width<600;panels={};lights=[];
@@ -841,11 +898,12 @@ const InsightsPage=(()=>{
     // Past five models or five kinds, the smallest share one row.
     // Review always keeps its own row: it carries what the reviews found.
     const fold=key=>{const ranked=C.rank(C.group(facts,key,f=>f.t));if(ranked.length<=CAP)return null;const i=ranked.findIndex(x=>x[0]==="Review");if(i>=CAP-1)ranked.splice(CAP-2,0,...ranked.splice(i,1));return new Set(ranked.slice(CAP-1).map(x=>x[0]));};
-    folded={m:view.mode==="full"?fold(f=>f.m):null,k:view.mode==="full"?fold(f=>f.k):null};
-    restorePin();
+    others={m:view.mode==="full"?fold(f=>f.m):null,k:view.mode==="full"?fold(f=>f.k):null};
+    folded={m:unfolded?null:others.m,k:others.k};
+    restorePins();
     const state=`iw${narrow?" nar":""}`;
     if(!facts.some(f=>f.t>0)){
-      pin=null;
+      pins=[];
       const more=M().range==="30d"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';
       host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero"><p class="i-empty">No usage in this range.${more}</p>${note()}</div></div>`;
       root=host.firstElementChild;replayButton();return;
@@ -854,13 +912,15 @@ const InsightsPage=(()=>{
     panels={days:daysPanel(half),chats:full?chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
     const values=C.group(facts,f=>f.p,value);
     partBase=full?PART.map((_,i)=>facts.reduce((a,f)=>a+value(f)*C.weight("x:"+i,cost)(f),0)):[0,0,0];
-    const bar=(cls,s,flex,color)=>`<i ${s?`data-s="${esc(s)}" `:""}style="flex:${flex} 1 0;--c:${color}"><u></u></i>`;
+    const bar=(cls,s,flex,color,extra="")=>`<i ${s?`data-s="${esc(s)}" `:""}style="flex:${flex} 1 0;--c:${color}"><u></u>${extra}</i>`;
+    // Re-reading is most of every range, so past half the bar it is drawn shorter, marked and said; the figures stay true.
+    const drawnPart=C.drawnShares(partBase),widths=drawnPart.widths.map(x=>+(x*100).toFixed(3));
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
-      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${partBase[i]} 1 0"><span><em>${PART_SHORT[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,partBase[i],PART_COLOR[i])).join("")}</div>`:"")
+      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART_SHORT[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
       +`</div>`;
-    host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div></div>`;
+    host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div><div class="i-tip" role="tooltip" aria-hidden="true" hidden></div></div>`;
     root=host.firstElementChild;
     if(!root)return;
     for(const id in panels){panels[id].el=$(`[data-id=${id}]`,root);if(panels[id].el)roving(panels[id].el);}
@@ -877,7 +937,9 @@ const InsightsPage=(()=>{
     else if(light)dress();
     else if(hoverWork)pulse(Infinity);
     replayButton();wakeLight();
-    if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
+    if(keptButton==="fold")($("[data-i=fold]",root)||$('[data-s="m:~"]',root))?.focus();
+    else if(focused==="m:~"&&unfolded)$("[data-i=fold]",root)?.focus();
+    else if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
     else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
   }
   // Everything a drawing depends on besides the decoded model itself.
@@ -890,7 +952,7 @@ const InsightsPage=(()=>{
     if(el.hidden){rest();return;}
     // The same data is already on screen: leave it, and whatever is moving on it, alone.
     if(!how&&root?.isConnected&&drawn&&drawn.M===next.M&&drawn.key===keyOf(next))return;
-    if(play){cancelAnimationFrame(play);play=0;pin=null;}
+    if(play){cancelAnimationFrame(play);play=0;pins=[];}
     if(metricChanged||how===2)shown=0;
     draw(how);
   }
@@ -903,8 +965,8 @@ const InsightsPage=(()=>{
   function reset(){
     quiet();hoverWork=false;fresh=true;intro=null;drawn=null;lights=[];
     if(play){cancelAnimationFrame(play);play=0;}
-    cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);countFrame=0;clearTimeout(hoverTimer);
-    pin=null;pinAt=null;pointer=null;wave=null;shown=0;
+    cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);countFrame=0;
+    pins=[];stamps=new Map();unfolded=false;hovered=null;pointer=null;wave=null;shown=0;
   }
   return {render,reset,stop,rest};
 })();
