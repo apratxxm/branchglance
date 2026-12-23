@@ -649,9 +649,12 @@ class Ingestor:
             debt = cursor["state"].get("verification_debt") if cursor else None
             stamp = _file_stamp(info)
             retry_due = not debt or now >= float(debt.get("next_attempt_epoch", 0))
+            # A file this pass didn't reach has an old change time, so compare its stamp too.
+            idle = bool(debt and debt.get("last_stamp") == stamp
+                        and now - float(debt.get("last_change_epoch", now)) >= IDLE_VERIFY_SECONDS)
             scan_due = bool(debt and retry_due and
                             (bool(debt.get("retry_pending"))
-                             or now - float(debt.get("last_change_epoch", now)) >= IDLE_VERIFY_SECONDS
+                             or idle
                              or now - float(debt.get("first_deferred_epoch", now)) >= DEADLINE_VERIFY_SECONDS
                              or max(0, info.st_size - offset) > DEBT_BACKLOG_BYTES))
             tail_ready = bool(debt and debt.get("verified_stamp") == stamp)
@@ -659,7 +662,12 @@ class Ingestor:
             if not blocked and (not debt or scan_due or tail_ready):
                 actionable += max(0, info.st_size - offset)
             if scan_due and not blocked:
-                verification_left += self._remaining(provider, path, cursor)
+                left = self._remaining(provider, path, cursor)
+                # A busy file waiting for the capped slot gets it at the normal pace. Counting it here
+                # would run passes back to back and report the ledger as still catching up.
+                if not (budget is not None and not idle and left > budget - min(_READ_CHUNK, max(1, budget // 4))
+                        and now - float(debt.get("first_deferred_epoch", now)) >= DEADLINE_VERIFY_SECONDS):
+                    verification_left += left
         cadence["actionableBytes"] = actionable
         cadence["verificationRemaining"] = verification_left
         pending_by_provider = {provider: self._pending(discovered, {provider: bool(collect.get(provider))}, None if compat else source_cursors)

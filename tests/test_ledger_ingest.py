@@ -2955,7 +2955,9 @@ def test_every_overdue_busy_file_is_read_in_turn(tmp_path, monkeypatch, count):
             append_jsonl(path, [claude_response(2, f"tail-{index}-{step}", output=1)])
         if step == 40:
             write_jsonl(late, [claude_response(3, "late", output=1)])
-        ledger.ingest(ALL, budget_bytes=4096)
+        result = ledger.ingest(ALL, budget_bytes=4096)
+        # Files waiting for their turn don't make the service run passes back to back.
+        assert not (result["verificationAdvanced"] and result["verificationRemaining"] > 4096)
         for index, path in enumerate(paths):
             offset = source(ledger, path)["byte_offset"]
             if offset > offsets[index]:
