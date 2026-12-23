@@ -645,6 +645,24 @@ def _chat_of(names: Mapping[str, Any], provider: str, thread: str) -> tuple[str,
     return provider, root
 
 
+def _agent_table(rows: Mapping[tuple[Any, ...], Any], start: int,
+                 chat_key: Callable[[str, str], tuple[str, str | None]],
+                 chat_index: Mapping[tuple[str, str | None], int], model_index: Mapping[tuple[str, str], int],
+                 kind_index: Mapping[str, int]) -> list[list[Any]]:
+    """[agent, chat, model, kind, hours] per thread, so a client can count distinct agents in a selection.
+
+    `agent` is a number for this response only. It is assigned by sorting what each thread did, never
+    its id, and threads that did the same things are interchangeable.
+    """
+    threads: dict[tuple[str, str], dict[tuple[int, int, int], set[int]]] = {}
+    for hour, provider, model, kind, thread, _past in rows:
+        place = (chat_index.get(chat_key(provider, thread), 0), model_index[(provider, model)], kind_index[kind])
+        threads.setdefault((provider, thread), {}).setdefault(place, set()).add((hour - start) // 3600)
+    agents = sorted(sorted((*place, sorted(hours)) for place, hours in places.items())
+                    for places in threads.values())
+    return [[ordinal, *entry] for ordinal, entries in enumerate(agents) for entry in entries]
+
+
 def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], start: int) -> dict[str, Any]:
     """The response's tables: threads rolled up to their chats, with titles from the live name maps."""
     chat_of: dict[tuple[str, str], tuple[str, str | None]] = {}
@@ -695,6 +713,7 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return None if value is None else round(value * 1_000_000)
 
     return {
+        "agents": _agent_table(aggregate["rows"], start, chat_key, chat_index, model_index, kind_index),
         "tagged": aggregate["tagged"],
         "models": [list(value) for value in models],
         "kinds": kinds,
