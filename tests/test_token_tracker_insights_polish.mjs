@@ -57,6 +57,23 @@ dashboard.state.metric="cost";dashboard.state.metricExplicit=false;
 await dashboard.loadInsights();
 assert.equal(dashboard.state.metric,"cost","unpriced share is under half, so Cost stays the default");
 
+// A refused plan price keeps the stored one; clearing the field removes it.
+values.set("branchglancePlanPrice.Claude","40");
+dashboard.setPlanPrice("Claude","0");
+assert.match(dashboard.state.planError,/at least USD 0\.01/,"a price below the HTML minimum is refused");
+assert.equal(values.get("branchglancePlanPrice.Claude"),"40","the stored price is kept when the input is refused");
+dashboard.state.planError="";
+dashboard.setPlanPrice("Claude","abc");
+assert.match(dashboard.state.planError,/at least USD 0\.01/,"a non-number is refused");
+assert.equal(values.get("branchglancePlanPrice.Claude"),"40");
+dashboard.setPlanPrice("Claude",{value:"",validity:{badInput:true}});
+assert.equal(values.get("branchglancePlanPrice.Claude"),"40","an invalid numeric edit cannot clear the saved price");
+assert.match(dashboard.state.planError,/valid Claude price/);
+dashboard.setPlanPrice("Claude","");
+assert.equal(values.has("branchglancePlanPrice.Claude"),false,"an empty input clears the stored price");
+assert.equal(dashboard.state.planError,"","clearing clears the plan-price error");
+values.clear();
+
 // (4) Insights and Settings never scroll: the shared body is clipped to the fixed panel at every range and on both tabs.
 assert.match(css,/\.dashboard-content\{[^}]*overflow:hidden/);
 assert.doesNotMatch(css,/\.dashboard-content\{[^}]*overflow:auto/);
