@@ -423,6 +423,20 @@ for (const [eventType, dispatch] of [
   dispatch(); await settleDrag();
   assert.deepEqual(dragEnds.at(-1), [expectedGeneration, false], `${eventType} rolls back the matching accepted generation`);
 }
+// A release the page never receives: the next move without the button ends the drag once, keeping a moved window in place.
+for (const moved of [true, false]) {
+  const generation = nextGeneration, endsBefore = dragEnds.length;
+  const move = (screenX, buttons) => { for (const handler of windowListeners.get("mousemove")) handler({ screenX, screenY: 0, buttons }); };
+  dispatchDocument("mousedown", { target: dragTarget(false), button: 0, screenX: 0, screenY: 0 }); await settleDrag();
+  if (moved) move(20, 1);
+  move(30, 0); await settleDrag();
+  assert.deepEqual(dragEnds.slice(endsBefore), [[generation, moved]], `a lost release ends a ${moved ? "moved" : "held"} drag`);
+  assert.equal(T.notch.pressed, false, "a lost release leaves nothing pressed");
+  move(40, 0); endDrag(); await settleDrag();
+  assert.equal(dragEnds.length, endsBefore + 1, "the host is not told a second time");
+  startDrag(dragTarget(false)); await settleDrag(); endDrag(); await settleDrag();
+  assert.deepEqual(dragEnds.at(-1), [generation + 1, true], "the next drag starts normally");
+}
 const beginCount = dragBegins.length, endCount = dragEnds.length;
 startDrag(dragTarget(true)); endDrag();
 // The second gesture uses a non-left button and must also be ignored.

@@ -768,9 +768,10 @@ function setupWindowDrag() {
     if(!event.target.closest('button,a,[role="button"],[data-action]'))start(current);
   },true);
   window.addEventListener('mousemove',event=>{
-    if(!gesture||gesture.moved)return;
-    if(!(event.buttons&1)){end(false);return;}  // The release never reached the page.
-    if(!travelled(gesture,event))return;
+    if(!gesture)return;
+    // The release never reached the page. A window already dragged stays where it was put.
+    if(!(event.buttons&1)){end(gesture.moved);return;}
+    if(gesture.moved||!travelled(gesture,event))return;
     gesture.moved=true;if(!gesture.started)start(gesture);
   },true);
   const release=event=>{
