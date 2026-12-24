@@ -645,7 +645,6 @@ def _load_worker_ledger(path: Path) -> list[dict] | None:
 
 def cleanup_stale_workers(temp_dir: Path, ledger_path: Path, *, is_running=_worker_is_running,
                           delete_file=_delete_file_literal) -> list[str]:
-    import json
     import re
     temp_dir, ledger_path = Path(temp_dir).resolve(), Path(ledger_path)
     workers = _load_worker_ledger(ledger_path)
