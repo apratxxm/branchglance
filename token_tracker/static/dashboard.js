@@ -89,7 +89,8 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
     const cost=raw.every(isNum)?raw.map(x=>x/1e6):null;
     facts.push({i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,
       k:kindLabel(kinds[row[cols.kind]],tagged),c:chat.key,tok,cost,t:tok[0]+tok[1]+tok[2],
-      usd:cost?cost[0]+cost[1]+cost[2]:null,past:Number(row[cols.past]),flags:Number(row[cols.flags])||0,req:Number(row[cols.requests])||0});
+      usd:cost?cost[0]+cost[1]+cost[2]:null,past:Number(row[cols.past]),flags:Number(row[cols.flags])||0,req:Number(row[cols.requests])||0,
+      peak:Number(row[cols.peak])||null,think:Number(row[cols.thinkTok])||0,thinkOf:Number(row[cols.thinkOf])||0});
   }
   for(const row of payload.jobs||[]){
     const h=+row[jc.h],ms=Math.max(start+h*3600,ls)*1000,dt=new Date(ms),chat=chatOf(row[jc.chat]),mi=row[jc.model];
@@ -98,8 +99,15 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
     touch(chat,ms);
     const f=[row[jc.high],row[jc.medium],row[jc.low]];
     jobs.push({at:start+h*3600,i:bucket(h,dt),h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:row[jc.provider],m:mod?mod.key:null,
-      k:kindLabel(kinds[row[jc.kind]],tagged),c:chat.key,r:row[jc.result]||null,v:f.every(x=>x==null)?null:f.map(x=>x||0)});
+      k:kindLabel(kinds[row[jc.kind]],tagged),c:chat.key,r:row[jc.result]||null,v:f.every(x=>x==null)?null:f.map(x=>x||0),
+      usd:isNum(row[jc.cost])?row[jc.cost]/1e6:null,t:isNum(row[jc.tokens])?row[jc.tokens]:null,flags:Number(row[jc.flags])||0,end:row[jc.end]||null});
   }
+  // Old text sent again after a break of over an hour: rows of their own, mapped like the others so a selection filters them alike.
+  const bc=colIndex(payload.breaks?.columns),breaks=payload.breaks?{tracked:Number(payload.breaks.tracked)||0,requests:Number(payload.breaks.requests)||0,rows:(payload.breaks.rows||[]).map(row=>{
+    const h=+row[bc.h],dt=new Date(Math.max(start+h*3600,ls)*1000),mod=mods[row[bc.model]];
+    if(!mod)throw new Error('insights-core: bad model index');
+    return{i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,k:kindLabel(kinds[row[bc.kind]],tagged),
+      c:chatOf(row[bc.chat]).key,t:Number(row[bc.tokens])||0,usd:isNum(row[bc.cost])?row[bc.cost]/1e6:null,n:Number(row[bc.count])||0};})}:null;
   // One entry per thread and hour it worked in, mapped like a row, so a selection filters both alike. Null when not sent.
   const agents=Array.isArray(payload.agents)?payload.agents.flatMap(([a,ci,mi,ki,hours])=>{
     const mod=mods[mi];
@@ -113,7 +121,7 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
   const obs=payload.coverage?payload.coverage.observedFrom:null;
   const obsMs=obs==null?NaN:typeof obs==='number'?obs*1000:parseStamp(obs);
   const since=obsMs>lsMs?new Date(obsMs):null;
-  return{range:name,hourly,n,buckets,since,facts,jobs,agents,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+  return{range:name,hourly,n,buckets,since,facts,jobs,breaks,agents,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
 }
 
 // ---- payload-free usage (history off): /api/insights only, day or hour per point
@@ -151,7 +159,7 @@ function decodeUsage(insights,range,{modelName=String,hidden=new Set(),now=new D
   const modelTotals=[...byName.values()];
   for(const x of mk)models.set(x.key,{key:x.key,provider:x.provider,name:x.key});
   modelTotals.sort((a,b)=>b.t-a.t);
-  return{range,hourly,n,buckets,since:null,facts,jobs:[],agents:null,chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
+  return{range,hourly,n,buckets,since:null,facts,jobs:[],breaks:null,agents:null,chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
 }
 
 // Map(bucket index -> providers) for recorded limit hits, by local date
@@ -245,6 +253,33 @@ const group=(facts,keyFn,valueFn)=>{const m=new Map();for(const f of facts){cons
 const rank=m=>[...m].sort((a,b)=>b[1]-a[1]);
 const sum=m=>{let s=0;for(const v of m.values())s+=v;return s};
 
+// What one finished job cost: failed tries are paid for by the jobs that finished. Jobs with no result, or with no
+// recorded use, are left out of both sides. null when nothing finished.
+function perJob(jobs,useCost){
+  let v=0,done=0,failed=0,none=0,some=false,floor=false;
+  for(const j of jobs){
+    if(!j.end){none++;continue}
+    if(j.t==null)continue;
+    if(j.end==='finished')done++;else failed++;
+    if(!useCost){v+=j.t;some=true;continue}
+    if(j.usd!=null){v+=j.usd;some=true}
+    if(j.usd==null||(j.flags&3))floor=true;
+  }
+  return done?{value:some?v/done:null,done,failed,none,atLeast:some&&floor}:null;
+}
+// Share of the output spent thinking, over the requests that say so.
+function thinking(facts){
+  let n=0,of=0;
+  for(const f of facts){n+=f.think||0;of+=f.thinkOf||0}
+  return of>0?n/of:null;
+}
+// Each chat's biggest context, for the chats that have one and a name of their own.
+function peaks(facts){
+  const m=new Map();
+  for(const f of facts)if(f.peak&&f.c!=='other'&&!f.c.startsWith('agents:'))m.set(f.c,Math.max(m.get(f.c)||0,f.peak));
+  return m;
+}
+
 // ---- formatting
 const usd=v=>v>=10?'$'+Math.round(v).toLocaleString('en-US'):'$'+v.toFixed(2);
 const tokens=v=>v>=1e9?(v/1e9).toFixed(v>=1e10?1:2)+'B':v>=999500?Math.round(v/1e6)+'M':v>=1e3?Math.round(v/1e3)+'K':String(Math.round(v));
@@ -288,7 +323,7 @@ function planMultiple(M,prices){
   return plans>0&&total>0?{times:total/plans,atLeast,...(uncounted&&{only:[...used]})}:null;
 }
 
-return{decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
+return{perJob,thinking,peaks,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
   usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares,agentCount,agentText};
 })();
 /* insights-core:end */
@@ -304,7 +339,7 @@ const InsightsPage=(()=>{
   const PART=["Output","New input","Cached input"],PART_FACT=["what the models wrote","text sent the first time","old text again"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"],PART_TEXT=["#b3c1f0","#f2f5ff","#d3ddfb"];
   const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
   // How a job ended: the column's name, its colour, and its right edge within the results.
-  const RESULT=["ok","mid","bad"],ENDED=[["Done","grn",34],["To fix","yel",88],["Blocked","red",148]],CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
+  const RESULT=["ok","mid","bad"],ENDED=[["Done","grn",30],["To fix","yel",78],["Blocked","red",134]],ENDW=134,JOBW=64,CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
   const still=()=>reducedMotion();
   const $=(q,r)=>r.querySelector(q),$$=(q,r)=>[...r.querySelectorAll(q)];
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
@@ -312,7 +347,7 @@ const InsightsPage=(()=>{
 
   let drawn=null,host=null,view=null,root=null,pins=[],stamps=new Map(),hourlyPins=false,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
   // others: what "Other models" and "Other work" stand for; folded: what is drawn folded now.
-  let others={m:null,k:null},unfolded=false,folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
+  let others={m:null,k:null},unfolded=false,folded={m:null,k:null},providers=[],partBase=[0,0,0],partShare=0,play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
   // The selections a replay runs inside, given back when it ends.
   let kept=[];
   let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null,waiting=null,widthFrame=0;
@@ -436,10 +471,41 @@ const InsightsPage=(()=>{
 
   // ---- Chats: cost per chat; the pale end is what was spent once that chat was past 100K
   const longRow=f=>f.p==="Claude"&&f.past===1;
+  // The Chats card answers two questions: which chats cost most, and which grew longest.
+  let longest=false;
+  const chatTabs=()=>`<button type="button" class="i-tab" data-i="chats" aria-pressed="${!longest}">Chats</button><button type="button" class="i-tab" data-i="longest" aria-pressed="${longest}">Longest</button>`;
+  function longestPanel(){
+    const max=Math.max(1,...C.peaks(facts).values());
+    return {
+      title:"Chats",tabs:chatTabs(),cols:1,html:"",id:null,
+      say:(s,short)=>{const v=C.peaks(facts).get(arg(s));return v?`${short?"":", "}biggest context ${C.tokens(v)}`:short?"size not recorded":", size not recorded";},
+      place(s){const all=C.rank(C.peaks(facts)),n=all.findIndex(x=>x[0]===arg(s))+1;return n?`<b>${C.tokens(all[n-1][1])}</b>, ${n===1?"the longest":`${n} of ${all.length}`}`:"Size not recorded";},
+      paint(g){
+        const lit=C.peaks(facts.filter(f=>g(f)>0)),h=narrowedBy(pins.filter(p=>C.dim(p)!=="c")),listed=C.peaks(facts.filter(f=>h(f)>0));
+        const chosen=pins.filter(p=>kindOfSel(p)==="c").map(arg),ranked=C.rank(listed);
+        let top=ranked.slice(0,CAP);
+        const missing=chosen.filter(k=>!top.some(x=>x[0]===k)).slice(0,CAP);
+        if(missing.length)top=[...top.filter(x=>chosen.includes(x[0])),...top.filter(x=>!chosen.includes(x[0]))].slice(0,CAP-missing.length).sort((a,b)=>b[1]-a[1]).concat(missing.map(k=>[k,listed.get(k)||0]));
+        const id=JSON.stringify(top.map(x=>x[0])),body=$(".i-b",this.el);
+        if(this.id!==id){
+          this.id=id;
+          body.innerHTML=top.map(([key])=>`<div class="li" data-s="c:${esc(key)}"><div><span>${esc(chatName(key))}</span><b></b></div><u style="--c:${colorOf(chatProvider(key))}"><i class="gh"></i><i class="gh"></i><i></i><i></i></u></div>`).join("")||'<p class="i-none">No chat sizes in this range.</p>';
+          roving(this.el);
+        }
+        $$(".li",body).forEach((e,i)=>{
+          const [key,v]=top[i],on=lit.get(key)||0,at=n=>n/max*100+"%",cut=Math.min(v,1e5),bars=$$("u i",e);
+          [[0,cut],[cut,v-cut],[0,Math.min(on,1e5)],[Math.min(on,1e5),Math.max(0,on-1e5)]].forEach(([a,b],q)=>{bars[q].style.left=at(a);bars[q].style.width=at(b);});
+          e.classList.toggle("no",!on);
+          const money=v?C.tokens(v):"unknown";$("b",e).textContent=money;describe(e,money,false,"biggest context "+money);
+        });
+        const known=listed.size,all=new Set(facts.filter(f=>h(f)>0&&f.c!=="other"&&!f.c.startsWith("agents:")).map(f=>f.c)).size;
+        return `<span tabindex="0" data-tip="Biggest context each chat reached, its agents left out&#10;Codex doesn't record it">${known.toLocaleString("en-US")} of ${all.toLocaleString("en-US")} known</span>`;
+      }};
+  }
   function chatsPanel(){
     const all=C.rank(C.group(facts,f=>f.c,value)),max=all[0]?.[1]||1,whole=new Map(all),long=C.group(facts.filter(longRow),f=>f.c,value),verb=()=>cost?"spent":"used";
     return {
-      title:"Chats",cols:1,html:"",id:null,
+      title:"Chats",tabs:chatTabs(),cols:1,html:"",id:null,
       say(s,short){
         const key=arg(s);
         if(chatProvider(key)==="Codex")return short?"size not recorded":"Size not recorded";
@@ -481,7 +547,7 @@ const InsightsPage=(()=>{
         const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
         const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
         // "<1%" here: "under 1%" is cut off beside the title.
-        if(base)return `<span class="pe">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} ${codexShown?"of Claude":verb()} past 100K</span>`;
+        if(base)return `<span class="pe" tabindex="0" data-tip="Share of these chats' ${codexShown?"Claude ":""}${cost?"cost":"use"}&#10;${verb()} with over 100K tokens of context">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} past 100K</span>`;
         return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":"this"} ${cost?"cost":"use"}`;
       }};
   }
@@ -503,8 +569,8 @@ const InsightsPage=(()=>{
     // Column names sit in a line of their own above the rows.
     const rcol=results&&!nar&&w>=640,rows=Math.max(modelRows,ko.length),HEAD=nar?0:20,H=nar?rows*40:open?Math.max(CAP,rows)*27:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
-    const cw=m.agents&&!nar?84:0;
-    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?148:0,x1=w-kw-(rw?rw+14:0);
+    const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0;
+    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?ENDW+jw:0,x1=w-kw-(rw?rw+14:0);
     // The shorter side sits centred against the longer one.
     const top=(list,n)=>HEAD+(H-size(list)*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
     const providerOf=n=>n==="~"?null:providerOfModel(n);
@@ -533,7 +599,7 @@ const InsightsPage=(()=>{
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
     const inks=[null,...PROVIDERS].map((p,i)=>`<linearGradient id="i-ink-${i}" gradientUnits="userSpaceOnUse" x1="${lw}" x2="${x1}" y1="0" y2="0">${[[0,.15],[.16,1],[.84,1],[1,.15]].map(([at,o])=>`<stop offset="${at}" style="stop-color:${p?colorOf(p):"#98a3c7"};stop-opacity:${o}"/>`).join("")}</linearGradient>`).join("");
-    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(rcol?ENDED.map(([name,,edge])=>[w-rw+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join("");
+    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join("");
     // Small flows are drawn first and fainter, so the big ones read at a glance.
     const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.42+.58*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
       +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10)+less+heads,w,H+HEAD);
@@ -541,9 +607,12 @@ const InsightsPage=(()=>{
     const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>tot(count(k,()=>true))):[];
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
-    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px">${ENDED.map(([,color,edge])=>`<b class="${color}" style="right:${rw-edge}px"></b>`).join("")}</div>`).join(""):"";
+    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px">${ENDED.map(([,color,edge])=>`<b class="${color}" style="right:${ENDW-edge}px"></b>`).join("")}${jw?`<em class="pj" style="right:${ENDW+14}px"></em>`:""}</div>`).join(""):"";
     // Parts of an answer do not narrow jobs.
     const matches=sels=>{const g=narrowedBy(sels.filter(p=>kindOfSel(p)!=="x"));return j=>g(j)>0;};
+    const each=(k,on)=>C.perJob(jobs.filter(j=>kindKeyOf(j)===k&&on(j)),cost),eachText=p=>p.value==null?"unpriced":fmt(p.value)+(p.atLeast?"+":"");
+    // Where more than a fifth of the jobs left no result, the figure rests on the others, so the page says so.
+    const gaps=p=>p&&p.none>.2*(p.done+p.failed+p.none);
     const SEVERITY=["serious","medium","minor"],problems=n=>n===1?"problem":"problems";
     const reviewText=(v,short)=>`${short?"":"Problems found: "}<span class="red">${v[0]} serious</span>, ${v[1]} medium, ${v[2]} minor`;
     const counts=a=>[[a[0],"grn","done"],[a[1],"yel","to fix"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
@@ -584,6 +653,11 @@ const InsightsPage=(()=>{
           const k=arg(e.dataset.s),c=count(k,on);
           e.classList.toggle("no",kept&&!tot(c));
           $$("b",e).forEach((q,i)=>{q.textContent=c[i].toLocaleString("en-US");q.classList.toggle("zero",!c[i]);});
+          const slot=$(".pj",e),p=slot&&each(k,on);
+          if(slot){
+            slot.textContent=p?eachText(p):"";slot.classList.toggle("part",Boolean(gaps(p)));
+            if(p){slot.dataset.tip=`${eachText(p)} per finished job\n${p.done} finished, ${p.failed} not${p.none?`, ${p.none} no result`:""}`;}else delete slot.dataset.tip;
+          }
         }
         const a=C.rank(mm)[0],b=C.rank(kk)[0];
         this.el.style.setProperty("--gl",a&&providerOf(a[0])==="Codex"?"108 114 255":"232 129 63");
@@ -591,6 +665,8 @@ const InsightsPage=(()=>{
         const work=pins.filter(p=>p[0]==="k"||p[0]==="r");
         if(results&&work.length&&work.every(p=>p.endsWith("Review"))){const v=found(on);if(tot(v))return reviewText(v,narrow);}
         // The columns already say how jobs ended, so the head says what the reviews found.
+        const left=jw?jobKinds.map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
+        if(left)return `<span tabindex="0" data-tip="Dimmed prices leave these jobs out&#10;A job counts whole, under its main model and start time">${left.toLocaleString("en-US")} ${left===1?"job":"jobs"} left no result</span>`;
         const serious=rcol?found(on)[0]:0;
         if(serious)return `Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`;
         if(results)return counts(ended)||"No finished jobs";
@@ -725,6 +801,14 @@ const InsightsPage=(()=>{
   const groupsOf=sels=>{const m=new Map();sels.forEach((p,i)=>{const d=C.dim(p);if(!m.has(d))m.set(d,[]);m.get(d).push([p,i]);});return [...m.values()];};
   // In plain words: "or" within one dimension, "only" before each further one. While replaying there is nothing to remove.
   const chosen=()=>groupsOf(pins).map(g=>g.map(([p,i])=>play?`<span>${esc(label(p))}</span>`:`<button type="button" class="i-chip" data-i="drop" data-drop="${i}" aria-label="Remove ${esc(label(p))}"><span>${esc(label(p))}</span></button>`).join("<em>or</em>")).join("<em>only</em>");
+  // Two notes under the parts: how much of the output was thinking, and what coming back after a break cost.
+  function underParts(mine,g){
+    const think=C.thinking(mine),b=M().breaks,rows=b?b.rows.filter(f=>g(f)>0):[],known=rows.filter(f=>!cost||f.usd!=null),v=known.reduce((a,f)=>a+value(f)*g(f),0),share=b?.requests?b.tracked/b.requests:0;
+    const said=mine.reduce((a,f)=>a+f.thinkOf,0),out=mine.reduce((a,f)=>a+(f.tok?f.tok[0]:0),0),times=rows.reduce((a,f)=>a+f.n,0);
+    return `<div style="flex-basis:${partShare}%">`+(think==null?"":`<span tabindex="0" data-tip="Share of output tokens spent thinking&#10;${said<out*.995?`known for ${C.pct(said/out)} of the output`:"known for all of the output"}">${C.pct(think)} thinking</span>`)+"</div>"
+      // Until most requests carry the count, the figure is only a floor.
+      +(v>0?`<span tabindex="0" data-tip="Old text sent again as new input, ${times.toLocaleString("en-US")} ${times===1?"time":"times"}&#10;Claude only, checked on ${C.pct(share)} of its requests">${fmt(v)}${share<.8||known.length<rows.length?"+":""} after breaks over 1 hour</span>`:"");
+  }
   function paint(){
     if(!root||!panels.days)return;
     const kept=pins.length>0,one=pins.length===1?pins[0]:null,w=narrowedBy(pins),g=kept?f=>value(f)*w(f):value,lit=C.group(facts,f=>f.p,g),base=C.group(facts,f=>f.p,value),v=C.sum(lit);
@@ -743,6 +827,7 @@ const InsightsPage=(()=>{
       C.r100(part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});fit();
       $$(".i-px div",root).forEach((e,i)=>e.classList.toggle("no",!litPart[i]));
     }
+    const under=$(".i-under",root);if(under)under.innerHTML=underParts(mine,whole);
     const me=new Set(pins);
     for(const p of pins){
       if(p[0]==="r"){const[m,k]=arg(p).split("|");me.add("m:"+m);me.add("k:"+k);}
@@ -768,6 +853,7 @@ const InsightsPage=(()=>{
   }
   // A kept item's value is already in the total, so its own panel says where it ranks.
   function place(s,id){
+    if(panels[id].place)return panels[id].place(s);
     const t=kindOfSel(s),key={b:f=>f.i,c:f=>f.c,s:f=>f.i+"_"+f.q,q:f=>f.q}[t],ranked=C.rank(C.group(facts,key,value));
     const n=ranked.findIndex(x=>String(x[0])===arg(s))+1;
     if(!n)return "";
@@ -961,6 +1047,8 @@ const InsightsPage=(()=>{
       if(all){clearPins();return;}
       if(chip){drop(+chip.dataset.drop,chip);return;}
       if(fold){expand();return;}
+      const tab=event.target.closest(".i-tab");
+      if(tab){const next=tab.dataset.i==="longest";if(next!==longest){longest=next;draw(0);}return;}
       if(other)return;
       if(drag===2){drag=0;return;}
       if(item){const s=event.pointerType==="touch"&&item.dataset.s[0]==="s"?"b:"+parseInt(arg(item.dataset.s),10):item.dataset.s;pick(s,item);}
@@ -1013,7 +1101,7 @@ const InsightsPage=(()=>{
 
   // ---- draw
   const TIPBOX='<div class="i-tip" role="tooltip" aria-hidden="true" hidden></div>';
-  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h"><span class="t">${esc(p.title)}</span><span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
+  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h">${p.tabs?`<span class="t" role="group" aria-label="Chats by">${p.tabs}</span>`:`<span class="t">${esc(p.title)}</span>`}<span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
   function skeleton(){
     const blank=(id,title,full)=>panel(id,{title,html:""},full);
     return `<div class="iw loading" aria-busy="true"><div class="i-hero dash-hero dash-hero-loading"><div class="i-hl"><b class="i-blank" aria-hidden="true"></b></div></div><div class="i-g">${blank("days","Each day")}${blank("chats","Chats")}${blank("work","Models, work and results",true)}</div></div>`;
@@ -1045,17 +1133,17 @@ const InsightsPage=(()=>{
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
-    panels={days:daysPanel(half),chats:full?chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
+    panels={days:daysPanel(half),chats:full?longest?longestPanel():chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
     const values=C.group(facts,f=>f.p,value);
     partBase=full?PART.map((_,i)=>facts.reduce((a,f)=>a+value(f)*C.weight("x:"+i,cost)(f),0)):[0,0,0];
     const bar=(cls,s,flex,color,extra="")=>`<i ${s?`data-s="${esc(s)}" `:""}style="flex:${flex} 1 0;--c:${color}"><u></u>${extra}</i>`;
     // Cached input is most of every range, so past half the bar it is drawn shorter, marked and said; the figures stay true.
-    const drawnPart=C.drawnShares(partBase),widths=drawnPart.widths.map(x=>+(x*100).toFixed(3));
+    const drawnPart=C.drawnShares(partBase),widths=drawnPart.widths.map(x=>+(x*100).toFixed(3));partShare=widths[0];
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${M().range==="24h"&&!M().hourly?"today":RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
       +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
-      +`</div>`;
+      +(full?'<div class="i-under"></div>':"")+`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div>${TIPBOX}</div>`;
     root=host.firstElementChild;
     if(!root)return;
@@ -1359,7 +1447,7 @@ const InsightsPage=(()=>{
       // Compare what the page shows: ingestion stamps move on every read without changing a figure.
       // The window's edges move on every fetch; only a quarter hour can move a bar or a date.
       const rg=value.range||{},edges=[rg.name,rg.start,Math.floor(rg.localStart/900),Math.floor((rg.end-1)/900)];
-      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected,value.agents,rechecking(coverage)]);
+      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected,value.agents,value.breaks,rechecking(coverage)]);
       if(value.service?.state==="error")history="paused";
     }else{
       const reason=String(value?.error||"");

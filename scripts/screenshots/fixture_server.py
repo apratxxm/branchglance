@@ -19,13 +19,15 @@ MODEL_SHARES = [.4, .3, .2, .1]
 
 BREAKDOWN_RANGES = ("24h", "7d", "30d")
 BREAKDOWN_VARIANTS = ("full", "untagged", "partial", "empty", "unpriced", "incomplete", "many", "one", "few",
-                      "failed", "catching")
+                      "failed", "catching", "noresult")
 BREAKDOWN_MODELS = [["Claude", "claude-opus-5-6"], ["Claude", "claude-sonnet-5-6"], ["Claude", "claude-haiku-5-5"],
                     ["Codex", "gpt-6.2-sol"], ["Codex", "gpt-6.1-terra"]]
 BREAKDOWN_KINDS = ["lead", "build", "review", "research", "check", "other"]
 BREAKDOWN_COLUMNS = ["h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                     "costOut", "costNew", "costRead", "flags"]
-JOB_COLUMNS = ["h", "provider", "model", "kind", "chat", "result", "high", "medium", "low"]
+                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf"]
+JOB_COLUMNS = ["h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
+               "cost", "tokens", "flags", "end"]
+BREAK_COLUMNS = ["h", "model", "kind", "chat", "past", "tokens", "cost", "count"]
 # Fictional prices in USD per million tokens: (output, new input, cached read).
 BREAKDOWN_RATES = {"claude-opus-5-6": (75.0, 15.0, 1.5), "claude-sonnet-5-6": (15.0, 3.0, 0.3),
                    "claude-haiku-5-5": (5.0, 1.0, 0.1), "gpt-6.2-sol": (40.0, 5.0, 0.5),
@@ -218,7 +220,15 @@ def breakdown(range_name="30d", variant="full", now=None):
         total[1] += out
         total[2] += new
         total[3] += read
-    rows = []
+    def peaks(chat, kind, past):
+        """The chat's biggest context, from its own thread only: Codex and subagents have none."""
+        entry = chats[chat]
+        if past < 0 or BREAKDOWN_KINDS[kind] != "lead" or entry["id"] is None:
+            return None
+        biggest = 40_000 + int(entry["id"], 16) % 700 * 1000
+        return max(110_000, biggest) if past == 1 else min(95_000, biggest)
+
+    rows, breaks, claude_requests = [], [], 0
     for key in sorted(totals):
         h, model, kind, chat, past = key
         requests, out, new, read = totals[key]
@@ -234,7 +244,14 @@ def breakdown(range_name="30d", variant="full", now=None):
         else:
             rates = BREAKDOWN_RATES[BREAKDOWN_MODELS[model][1]]
             row += [round(out * rates[0]), round(new * rates[1]), round(read * rates[2])]
-        rows.append(row + [flags])
+        cost_new = row[10]
+        thinking = {"Claude": .37, "Codex": .46}[BREAKDOWN_MODELS[model][0]]
+        rows.append(row + [flags, peaks(chat, kind, past), round(out * thinking), out])
+        if BREAKDOWN_MODELS[model][0] == "Claude":
+            claude_requests += requests
+            if BREAKDOWN_KINDS[kind] == "lead" and (h + chat) % 5 == 0:
+                breaks.append([h, model, kind, chat, past, round(new * .6),
+                               None if cost_new is None else round(cost_new * .6), 1])
 
     # [agent, chat, model, kind, hours]: a chat's lead work is one thread; other kinds run as several agents.
     threads = {}
@@ -247,11 +264,22 @@ def breakdown(range_name="30d", variant="full", now=None):
 
     jobs = []
     if variant not in ("untagged", "empty"):
-        for hour, provider, model, kind, chat, result, findings in _jobs(_floor_hour(midnight[29]), end, today, pool):
+        for number, (hour, provider, model, kind, chat, result, findings) in enumerate(
+                _jobs(_floor_hour(midnight[29]), end, today, pool)):
             if hour < start or (variant == "partial" and hour < observed) or (variant == "one" and provider != "Claude"):
                 continue
+            name = BREAKDOWN_KINDS[kind]
+            if variant == "noresult" and name == "build" and number % 2:
+                result, findings = None, None
+            # A review that asked for changes did its work; any other job that fell short did not finish.
+            ended = None if result is None else (
+                "finished" if result == "ok" or (result == "mid" and name == "review") else "unfinished")
+            usd = {"build": 31, "review": 19, "research": 8}[name] * (.5 + number % 7 / 6)
+            tokens = None if model is None else round(usd * 700_000)
+            priced = model is not None and not (variant == "unpriced" and model == 4)
             jobs.append([(hour - start) // 3600, provider, model, kind, chat_index.get(chat, 0), result,
-                         *(findings or [None, None, None])])
+                         *(findings or [None, None, None]), round(usd * 1e6) if priced else None, tokens,
+                         0 if priced or model is None else 1, ended])
         if variant == "few":
             jobs = jobs[:3]
 
@@ -279,6 +307,8 @@ def breakdown(range_name="30d", variant="full", now=None):
         "rows": rows,
         "jobColumns": list(JOB_COLUMNS),
         "jobs": jobs,
+        "breaks": {"columns": list(BREAK_COLUMNS), "rows": breaks,
+                   "tracked": round(claude_requests * .93), "requests": claude_requests},
     }
 
 

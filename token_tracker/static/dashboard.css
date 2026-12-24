@@ -281,6 +281,10 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-sp2 i{position:relative;border-radius:3px;}
 .iw .i-sp2 i::before{content:"";position:absolute;inset:0;border-radius:3px;background:var(--c);opacity:.2;}
 .iw .i-sp2 u{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--c);transition:width 260ms;}
+/* Under the parts: the hero's bottom padding holds this line, so nothing below moves. */
+.iw .i-under{grid-area:4/2;display:flex;height:16px;margin:4px 0 -10px;font-size:12px;line-height:16px;white-space:nowrap;}
+.iw .i-under>div{flex:none;min-width:max-content;}
+.iw .i-under>div>span{margin-right:12px;}
 /* The axis break: two slanted edges with a gap, across the part drawn shorter. */
 .iw .i-sp2 .brk{position:absolute;left:50%;top:-4px;width:8px;height:14px;margin-left:-4px;border:solid var(--c);border-width:0 2px;background:#000;text-decoration:none;transform:skewX(-24deg);}
 
@@ -294,6 +298,11 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 /* Every panel's title row, title and summary alike; the title is told apart by weight. */
 .iw .i-h{position:relative;z-index:2;display:flex;align-items:baseline;justify-content:space-between;gap:12px;height:18px;margin-bottom:6px;font-size:14px;line-height:18px;white-space:nowrap;}
 .iw .i-h .t{color:#fff;font-weight:600;}
+#dashboard-view .iw .i-tab{height:18px;padding:0;color:var(--sub);font-size:inherit;font-weight:400;line-height:18px;}
+#dashboard-view .iw .i-tab:is([aria-pressed=true],:hover){color:#fff;}
+#dashboard-view .iw .i-tab[aria-pressed=true]{font-weight:600;}
+#dashboard-view .iw .i-tab+.i-tab{margin-left:12px;}
+.iw .i-none{margin:0;}
 .iw .i-h .i-a{min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .iw .i-b{position:relative;z-index:2;min-height:170px;}
 .iw [data-id=work] .i-b{min-height:155px;}
@@ -353,6 +362,8 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .rs.no{opacity:.7;}
 .iw .rs b{position:absolute;top:0;font-size:14px;line-height:21px;font-weight:600;}
 .iw .rs b.zero{color:var(--sub);font-weight:400;}
+.iw .pj{position:absolute;top:0;color:#fff;font-size:14px;font-style:normal;font-weight:600;line-height:21px;}
+.iw .pj.part{color:var(--sub);font-weight:400;}
 
 .iw .i-fold{cursor:pointer;outline:0;}
 .iw .i-fold text{fill:var(--d-link);font-size:14px;}
