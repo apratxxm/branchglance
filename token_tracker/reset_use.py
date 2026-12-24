@@ -150,6 +150,10 @@ class Store:
     @contextlib.contextmanager
     def lock(self):
         """The cross-process lock; raises Busy when another process holds it."""
+        # The guard's mkdir loses a race against another creator; the next pass finds it.
+        with contextlib.suppress(FileExistsError):
+            with claude_statusline._guard_directories(self.root, create=True):
+                pass
         with claude_statusline._guard_directories(self.root, create=True):
             with claude_statusline._open_checked(self.lock_path, write=True, create=True) as stream:
                 try:
