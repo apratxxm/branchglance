@@ -94,7 +94,7 @@ async function acceptRunwayLive(sample){
   R.render(initial);
   assert.equal(R.runway,true);
   assert.equal(R.runwayCurrentEvidenceFresh(),true);
-  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:1,waiting:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:1,waiting:0});
   const coldExpiredAt=runwayNow+R.RUNWAY_EVIDENCE_MAX_AGE_MS+1;
   runwayNow=coldExpiredAt;
   assert.equal(R.runwayCurrentEvidenceFresh(),false,"cold full stats anchor expires after eight seconds");
@@ -137,7 +137,7 @@ async function acceptRunwayLive(sample){
   await acceptRunwayLive(runwayLive(runwayNow,recoveryChats));
   assert.equal(R.runwayCurrentEvidenceFresh(),true);
   assert.equal(R.state.liveRecoveryPending,false);
-  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:1,waiting:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:1,waiting:0});
   const root=R.state.forest.roots[0],child=R.state.forest.rows.find(chat=>chat.id==="run-worker");
   const rootMarkup=R.rowHTML(root),childMarkup=R.rowHTML(child,true);
   assert.match(rootMarkup,/runway-status-dot[\s\S]*aria-label="Running"/);
@@ -154,8 +154,8 @@ async function acceptRunwayLive(sample){
   assert.match(childMarkup,/data-action="runway-question" data-key="Codex:run-worker"/);
   assert.notEqual(R.runwayQuestionPopover(child),"");
   assert.equal(R.notch.active,1);
-  assert.notEqual(R.notch.autoTimer,null,"compact mode schedules the existing run's delayed reveal");
-  assert.equal(R.notch.autoExpanded,true,"the production compact widget keeps the active waiting run expanded");
+  assert.equal(R.notch.autoTimer,null,"a subagent's question schedules no reveal");
+  assert.equal(R.notch.autoExpanded,false,"nor does it expand the compact widget");
 
   // A genuinely new active identity after recovery still reveals the live tree.
   runwayNow+=100;
@@ -164,7 +164,7 @@ async function acceptRunwayLive(sample){
   await acceptRunwayLive(runwayLive(runwayNow,[...runwayChats(runwayNow),newWorker]));
   assert.ok(R.state.pendingOutside.has("Codex:new-worker"));
   assert.ok(R.state.snapshot.providers[0].chats.some(chat=>chat.id==="new-worker"&&chat.parentId==="run-root"),"live-only worker is upserted with its parent link");
-  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:2,waiting:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(R.runwayCounts(R.state.forest))),{roots:1,total:2,waiting:0});
   assert.ok(R.notch.autoTimer!==null||R.notch.autoExpanded,"new active identities still reveal the tree");
 }
 
@@ -289,9 +289,9 @@ T.render(tree);
   const root=T.state.forest.roots[0];
   assert.equal(root.descendants.length,4);
   const roll=T.rollup(root);
-  assert.equal(roll.key,"needs");assert.equal(roll.via,true);
+  assert.equal(roll.key,"failed");assert.equal(roll.via,true);
   const row=T.rowHTML(root);
-  assert.match(row,/runway-refined-status[^>]*data-child-waiting="true"/,"the refined row exposes its needs-you child state");
+  assert.doesNotMatch(row,/runway-refined-status t-attn|data-child-waiting/,"a waiting child does not turn its parent yellow");
   assert.match(row,/runway-refined-context"><span class="ctx-tokens" title="Context occupancy: 238000 \/ 258400 tokens"><span class="runway-context-fraction"><span class="runway-context-used t-err">238K/);
   // Auto-review child degrades gracefully without backend fields.
   const review=T.state.forest.rows.find(c=>c.id==="a4");

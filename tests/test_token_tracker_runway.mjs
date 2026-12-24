@@ -75,7 +75,7 @@ assert.doesNotMatch(refinedCss,/\.chat\[data-provider="Codex"\]>\.row>\.runway-r
 assert.match(refinedCss,/\.icon-btn:disabled\{opacity:\.45/);
 assert.match(cssRule('.runway-count.t-attn'),/color:var\(--orange\)/);
 assert.match(css,/\.row:has\(\[data-own-waiting=true\]\) \.r-title/);
-assert.match(css,/\.row:has\(\[data-child-waiting=true\]\) \.r-title/);
+assert.doesNotMatch(css,/data-child-waiting/);
 assert.match(css,/\.runway-agent-glance:has\(\[data-own-waiting=true\]\) \.runway-agent-name/);
 assert.doesNotMatch(css,/\.row:has\(\.runway-telemetry-state\.t-attn\),\.runway-agent-glance:has\(\.runway-telemetry-state\.t-attn\)/);
 assert.match(cssRule('.widget'),/width:100%/);assert.match(cssRule('.widget'),/height:100%/);
@@ -627,9 +627,9 @@ const countSnapshot={...snapshot,providers:[{...provider,chats:countChats}]};
 T.state.query='no matching title';T.render(countSnapshot);
 assert.match(node('#notch-counts').innerHTML,/aria-label="4 active chats"/);
 assert.match(node('#notch-counts').innerHTML,/aria-label="5 active subagents"/);
-assert.match(node('#notch-counts').innerHTML,/aria-label="2 waiting, show the next"/);
+assert.match(node('#notch-counts').innerHTML,/aria-label="1 waiting, show the next"/);
 assert.equal((node('#notch-counts').innerHTML.match(/class="count-value"/g)||[]).length,3);
-assert.equal(T.notch.counts.roots,4);assert.equal(T.notch.counts.total,5);assert.equal(T.notch.counts.waiting,2);
+assert.equal(T.notch.counts.roots,4);assert.equal(T.notch.counts.total,5);assert.equal(T.notch.counts.waiting,1);
 assert.ok(T.notch.active>0);
 T.state.query='';T.render(countSnapshot);
 assert.doesNotMatch(node('#chat-list').innerHTML,/data-key="Codex:(?:quiet-root|idle-root|stopped|deleted|expired-question)"/);
@@ -639,13 +639,13 @@ testNow=fixedNow+31*60000;T.render(countSnapshot);
 assert.doesNotMatch(node('#chat-list').innerHTML,/data-key="Codex:failed-only"/,"a failed root ages out at the existing recent-failure boundary");
 testNow=fixedNow;T.render(countSnapshot);
 const parent=T.state.forest.roots.find(chat=>chat.id==='finished-parent');
-assert.match(T.rowHTML(parent),/runway-refined-status t-attn[^>]*data-child-waiting="true"/);
+assert.match(T.rowHTML(parent),/runway-refined-status t-live[^>]*>.*?Agents running/s,"a waiting agent leaves its parent looking like one with working agents");
 assert.doesNotMatch(T.rowHTML(parent),/Agent waiting/);
-assert.match(T.rowHTML({...parent,status:'running',stateDetail:'running'}),/runway-refined-status t-live[^>]*data-own-waiting="false" data-child-waiting="true"[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/s);
+assert.match(T.rowHTML({...parent,status:'running',stateDetail:'running'}),/runway-refined-status t-live[^>]*data-own-waiting="false"[^>]*>.*?(?:runway-state-word">Running|runway-status-timer" title="Running")/s);
 assert.doesNotMatch(T.rowHTML({...parent,status:'running',stateDetail:'running'}),/runway-waiting-link|>Agent waiting/,"a running parent remains Running while its waiting child exposes its own row control");
 assert.match(T.rowHTML({...parent,status:'failed',stateDetail:'errored'}),/runway-refined-status t-mute[^>]*>.*?runway-state-word">Failed/,"failed jobs use the muted state ink");
 {
-  const firstWaiting=T.state.forest.rows.find(T.runwayWaiting),clicked=[];
+  const firstWaiting=T.state.forest.roots.find(T.runwayWaiting),clicked=[];
   const waitingRoot=T.state.forest.roots.find(root=>root===firstWaiting||root.descendants.includes(firstWaiting));
   // Every waiting chat is hidden, so the shortcut has to reveal one.
   for(const root of T.state.forest.roots)if([root,...root.descendants].some(T.runwayWaiting))T.state.hiddenChats.add(root.key);
@@ -662,24 +662,24 @@ assert.match(T.rowHTML({...parent,status:'failed',stateDetail:'errored'}),/runwa
 {
   const forest=T.state.forest,jumpKey=T.state.waitingJumpKey,original=context.document.querySelectorAll.bind(context.document),opened=[];
   const asking=id=>({...parent,key:'Codex:'+id,id,title:id,status:'needs-input',stateDetail:null,sourceStatus:null,executionStatus:undefined,telemetryUnavailable:false,pendingQuestion:'Pick?',pendingQuestionAt:ago(1),pendingQuestionExpired:false,descendants:[],children:[]});
-  const a=asking('jump-a'),b=asking('jump-b'),c=asking('jump-c'),busy={...asking('jump-busy'),status:'running',pendingQuestion:null,descendants:[b]};
+  const a=asking('jump-a'),b=asking('jump-b'),c=asking('jump-c'),busy={...asking('jump-busy'),status:'running',pendingQuestion:null,descendants:[asking('jump-agent')]};
   const answered=chat=>({...chat,status:'running',pendingQuestion:null});
   const links=[a,b,c].map(chat=>({dataset:{key:chat.key},focus(){},scrollIntoView(){},click(){opened.push(chat.id);}}));
   // The reveal renders the fixture snapshot again, so each click starts from its own forest.
   const jump=(...roots)=>{T.state.forest={roots,rows:roots.flatMap(root=>[root,...root.descendants])};T.jumpToWaiting();T.state.forest=forest;return opened.splice(0).join();};
   context.document.querySelectorAll=selector=>selector==='.runway-waiting-link'?links:original(selector);
   T.state.waitingJumpKey=null;
-  assert.deepEqual([1,2,3,4].map(()=>jump(a,busy,c)),['jump-a','jump-b','jump-c','jump-a'],'clicks visit every waiting chat, subagents included, then wrap');
-  assert.equal(jump(answered(a),busy,c),'jump-b','a chat that stopped waiting still holds the place');
-  assert.equal(jump(a,{...busy,descendants:[answered(b)]},answered(c)),'jump-a','chats that stopped waiting are skipped on the way round');
-  assert.equal(jump(c,busy),'jump-c','when the last chat has left the list, the round starts again');
+  assert.deepEqual([1,2,3,4].map(()=>jump(a,b,busy,c)),['jump-a','jump-b','jump-c','jump-a'],'clicks visit every waiting chat, never a subagent, then wrap');
+  assert.equal(jump(answered(a),b,busy,c),'jump-b','a chat that stopped waiting still holds the place');
+  assert.equal(jump(a,answered(b),answered(c)),'jump-a','chats that stopped waiting are skipped on the way round');
+  assert.equal(jump(c,b),'jump-c','when the last chat has left the list, the round starts again');
   assert.deepEqual([jump(c),jump(c)],['jump-c','jump-c'],'a single waiting chat stays reachable');
   assert.equal(jump(answered(c)),'','nothing opens when nothing waits');
-  T.state.hiddenChats.add(busy.key);
-  assert.deepEqual([jump(a,busy,c),jump(a,busy,c)],['jump-a','jump-c'],'a hidden chat is skipped, as the count leaves it out');
-  assert.equal(T.state.hiddenChats.has(busy.key),true,'skipping a hidden chat keeps it hidden');
-  assert.equal(jump(answered(a),busy,answered(c)),'jump-b','a hidden chat opens when nothing visible waits');
-  assert.equal(T.state.hiddenChats.has(busy.key),false,'opening a hidden chat shows it again');
+  T.state.hiddenChats.add(b.key);
+  assert.deepEqual([jump(a,b,c),jump(a,b,c)],['jump-a','jump-c'],'a hidden chat is skipped, as the count leaves it out');
+  assert.equal(T.state.hiddenChats.has(b.key),true,'skipping a hidden chat keeps it hidden');
+  assert.equal(jump(answered(a),b,answered(c)),'jump-b','a hidden chat opens when nothing visible waits');
+  assert.equal(T.state.hiddenChats.has(b.key),false,'opening a hidden chat shows it again');
   context.document.querySelectorAll=original;T.state.forest=forest;T.state.waitingJumpKey=jumpKey;
 }
 assert.match(node('#chat-list').innerHTML,/data-key="Codex:live-review"/);
@@ -1162,7 +1162,7 @@ assert.equal(T.notch.expanded,false);assert.equal(T.notch.autoTimer,null);
 T.setNotch(false);assert.equal(T.notch.expanded,false);
 const waitingOnly={...snapshot,providers:[{...provider,chats:[{...root,status:'idle',stateDetail:'completed'},ask]}]};
 T.state.query='no match';T.render(waitingOnly);T.setNotch(false);
-assert.equal(T.notch.counts.roots,1);assert.equal(T.notch.counts.total,1);assert.equal(T.notch.counts.waiting,1);
+assert.equal(T.notch.counts.roots,1);assert.equal(T.notch.counts.total,1);assert.equal(T.notch.counts.waiting,0);
 assert.equal(T.notch.active,1); // a finished parent with a waiting child remains expandable
 widgetEvents.get('pointerleave')();T.notch.globalPointerX=80;T.notch.globalPointerY=60;
 widgetEvents.get('pointerenter')({target:node('.widget'),clientX:100,clientY:60});
@@ -1298,7 +1298,7 @@ console.log("Token Tracker Runway telemetry contracts passed");
   assert.deepEqual(keys([live('lead'),stopped('mid','lead'),live('leaf','mid')]).sort(),['Claude:leaf','Claude:mid'],'a stopped middle agent stays while its descendant runs');
 }
 {const runwayCss=readCss(new URL("../token_tracker/static/runway.css",import.meta.url));assert.match(runwayCss,/(?:^|[\s}])\.sr-only\{position:absolute;width:1px;height:1px;[^}]*clip-path:inset\(50%\)/,"widget screen-reader text is visually hidden outside the dashboard too");}
-// ---------- widget logic: a capped week blocks the 5-hour band; a running root's yellow title opens its waiting subagent ----------
+// ---------- widget logic: a capped week blocks the 5-hour band; a waiting subagent leaves its root's title alone ----------
 {
   const cappedProvider={...provider,weekly:{percent:100,resetAt:fixedNow/1000+80000}};
   const cappedFive=T.resetView(cappedProvider,"fiveHour"),cappedWeek=T.resetView(cappedProvider,"weekly");
@@ -1320,9 +1320,9 @@ console.log("Token Tracker Runway telemetry contracts passed");
   const titleParent={...root,id:'title-root',title:'Running parent'};
   const titleKid={...child,id:'title-child',parentId:'title-root',status:'needs-input',pendingQuestion:'Ship it?',pendingQuestionAt:ago(1),activity:null};
   T.render({...snapshot,providers:[{...provider,chats:[titleParent,titleKid]}]});
-  assert.match(node('#chat-list').innerHTML,/<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="Codex:title-child"/,"a running root's yellow title opens its waiting subagent's question");
-  assert.match(node('#chat-list').innerHTML,/runway-title-question"[^>]*aria-label="Running parent: Open waiting chat/,"the title button is named after its visible title");
-  assert.match(node('#chat-list').innerHTML,/runway-refined-status t-live"[^>]*data-child-waiting="true"/,"the root keeps its running status while the title points at the waiting child");
+  assert.doesNotMatch(node('#chat-list').innerHTML,/runway-title-question/,"a parent's title does not offer its subagent's question");
+  assert.match(node('#chat-list').innerHTML,/runway-waiting-link[^>]*data-key="Codex:title-child"/,"the waiting subagent's own row still opens its question");
+  assert.match(node('#chat-list').innerHTML,/runway-refined-status t-live"[^>]*>/,"the root keeps its running status");
   T.render(snapshot);
 }
 {
