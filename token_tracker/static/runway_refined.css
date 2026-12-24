@@ -655,6 +655,7 @@ body:not(.phone) .popover.inline-question .q-plain{display:flex;flex-wrap:wrap;g
 body:not(.phone) .popover.inline-question .q-plain li{padding:4px 10px;border-radius:8px;background:#ffffff0a;color:var(--muted);font-size:12px;line-height:17px;}
 body:not(.phone) .popover.inline-question .q-open{margin-top:9px;min-height:26px;border-color:transparent;border-radius:8px;background:color-mix(in srgb,var(--source-accent) 18%,transparent);color:#f5f6f8;box-shadow:0 0 12px color-mix(in srgb,var(--source-glow-primary) 16%,transparent);}
 body:not(.phone) .popover.inline-question .q-open:hover{background:color-mix(in srgb,var(--source-accent) 26%,transparent);}
+.q-opts .q-action-note.q-fail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--orange);}
 @keyframes inline-question-open{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){body:not(.phone) .popover.inline-question{animation:none;}}
 

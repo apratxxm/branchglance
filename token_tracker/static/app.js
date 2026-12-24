@@ -1705,9 +1705,10 @@ function paceHTML(view,key) {
 // Tooltips say the one thing the strip does not show; screen readers get the full sentence.
 function quotaHint(provider,view) {
   if(view.blocked)return 'Weekly limit used up';
-  const claude=provider.name==='Claude';
-  if(claude&&provider.identityVerified!==true)return 'Account unverified';
-  if(view.lastKnown)return claude?'Updates when Claude next reports':'';
+  const claude=provider.name==='Claude',unverified=claude&&provider.identityVerified!==true;
+  // A last-known cell shows no countdown, so the tooltip keeps it.
+  if(view.lastKnown)return [view.countdown?(view.countdown==='due'?'Reset due':'Resets in '+view.countdown):'',unverified?'Account unverified':claude?'Updates when Claude next reports':''].filter(Boolean).join('\n');
+  if(unverified)return 'Account unverified';
   const sampled=/Quota sample at (.+)$/.exec(view.tip);
   return [claude?provider.identityLabel:'',sampled?'Sampled '+sampled[1]:''].filter(Boolean).join('\n');
 }
@@ -3135,12 +3136,22 @@ async function openInCodex(thread, button) {
     return true;
   } catch {return false;}
 }
+// Why an answer did not go through, as one visible line under the choices; a screen reader hears it once.
+function questionFailure(button, text) {
+  const box=button?.closest?.('.q-opts');if(!box)return;
+  box.querySelector('.q-fail')?.remove();
+  if(!text)return;
+  const line=document.createElement('span');line.className='q-action-note q-fail';line.setAttribute('role','alert');
+  line.textContent=text.length>60?text.slice(0,59).trimEnd()+'…':text;
+  box.appendChild(line);
+}
 async function copyAndOpenAnswer(thread, answer, button) {
   if(!thread||!answer||button?.disabled)return;
   if(button)button.disabled=true;
   const copied=await copyText(answer);
   const opened=await openInCodex(thread);
   if(button){
+    questionFailure(button,opened?"":"Could not open Codex. Open the task to choose.");
     button.classList.add(opened?"opened":"send-failed");
     button.setAttribute?.('aria-label',opened?"Codex task opened. Select this choice in its question prompt; the choice was "+(copied?"also copied.":"not copied."):"Could not open Codex. Open the task and select this choice in its question prompt.");
     setTimeout(()=>{button.disabled=false;},1000);
@@ -3154,12 +3165,15 @@ async function queueAnswer(thread, message, button) {
   try {
     const result=await waitForBridge(api.queue_message(thread,message),20000,"Queue status unknown. Check the Codex task before retrying.");
     if(!result?.ok){
+      questionFailure(button,String(result?.error||"Could not queue this message."));
       if(button){button.classList.add("send-failed");button.setAttribute?.('aria-label',result.error||"Could not queue this message.");}
       return result;
     }
+    questionFailure(button,"");
     if(button){button.classList.add("sent");button.setAttribute?.('aria-label',result.detail||"Queued for the next turn. This does not answer the pending question.");const label=button.querySelector("span");if(label)label.textContent="Queued";}
     return result;
   } catch {
+    questionFailure(button,"Queue status unknown. Check Codex before retrying.");
     if(button){button.classList.add("send-failed");button.setAttribute?.('aria-label',"Queue status unknown. Check the Codex task before retrying.");}
     return {ok:false,status:"unknown"};
   } finally {if(button&&!button.classList.contains("sent"))setTimeout(()=>{button.disabled=false;},1000);}
