@@ -541,6 +541,8 @@ DWMWA_BORDER_COLOR = 34
 DWMWCP_DONOTROUND = 1
 DWMWCP_ROUND = 2
 DWMWA_COLOR_NONE = 0xFFFFFFFE
+DWM_BB_ENABLE = 0x1
+DWM_BB_BLURREGION = 0x2
 
 
 def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
@@ -551,6 +553,46 @@ def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
     try:
         return dwmapi.DwmSetWindowAttribute(hwnd_ptr, attribute, ctypes.byref(data), ctypes.sizeof(data)) == 0
     except (AttributeError, OSError, ctypes.ArgumentError):
+        return False
+
+
+class _BlurBehind(ctypes.Structure):
+    _fields_ = [("dwFlags", ctypes.c_uint32), ("fEnable", ctypes.c_int32),
+                ("hRgnBlur", ctypes.c_void_p), ("fTransitionOnMaximized", ctypes.c_int32)]
+
+
+def _enable_see_through(window, hwnd) -> bool:
+    """Let the desktop show wherever the page paints nothing. False leaves the window solid.
+
+    DWM then honors the window's alpha: the web view's background is already transparent, and
+    black painted by the host has none. An empty blur region asks for the alpha alone. The window
+    is not layered (unlike TransparencyKey), so the gaps still take the pointer and clicks, and
+    crossing one does not leave the widget.
+    """
+    if hwnd is None:
+        return False
+    try:
+        native = window.native
+        if native.browser.webview.DefaultBackgroundColor.A != 0:
+            return False
+        from System.Drawing import Color
+
+        gdi32 = ctypes.windll.gdi32
+        region = gdi32.CreateRectRgn(0, 0, -1, -1)
+        if not region:
+            return False
+        try:
+            blur = _BlurBehind(DWM_BB_ENABLE | DWM_BB_BLURREGION, 1, region, 0)
+            result = ctypes.windll.dwmapi.DwmEnableBlurBehindWindow(ctypes.c_void_p(hwnd), ctypes.byref(blur))
+        finally:
+            gdi32.DeleteObject(ctypes.c_void_p(region))
+        if result != 0:
+            return False
+        native.BackColor = Color.Black
+        return True
+    except Exception:
+        logging.getLogger(__name__).warning("Could not make the window see-through; keeping it solid",
+                                            exc_info=True)
         return False
 
 
@@ -644,6 +686,9 @@ COMPACT_SETTINGS_HEIGHTS = (240, 676)
 # The page lives in a browser control this wide, whatever the window's size, so
 # opening and closing only uncover it: nothing inside reflows or slides about.
 PAGE_WIDTH = 840
+# The compact widget is drawn at three quarters of its page size: the web view zooms and every window is sized to match.
+# The sizes above stay in page pixels; ui_scale is applied only where they become window pixels.
+UI_SCALE = 0.75
 COMPACT_ONE_LIMIT_SAVING = 42  # one row of limits
 COMPACT_DRAG_LEASE_SECONDS = 60
 COMPACT_DRAG_WATCHDOG_SECONDS = 0.10
@@ -1329,12 +1374,15 @@ RESET_ACTIONS_URL = f"http://{HTTP_HOST}:{HTTP_PORT}/reset_actions.html"
 
 
 class WidgetApp:
+    ui_scale = 1.0  # UI_SCALE for the compact widget, until the web view refuses to zoom
+
     def __init__(self, *, start_hidden: bool = False, compact_profile: bool = True,
                  recenter_on_start: bool = False, appdata_redirected: bool = False) -> None:
         self.window = None
         self.reset_actions_window = None
         self._reset_actions_token = None
         self._reset_actions_lock = threading.Lock()
+        self.ui_scale = UI_SCALE if compact_profile else 1.0
         self._bridge_authority = BridgeAuthority({"/runway.html"})
         self._settings_bridge_authority = None
         self._settings_child_reservation: SettingsChildReservation | None = None
@@ -2041,6 +2089,18 @@ class WidgetApp:
                 exc_info=True,
             )
 
+    def _see_through_main_window(self, *_args) -> None:
+        # Windows compact widget only; anywhere else the page keeps its solid look.
+        if self.notch_mode and self.compact_profile and os.name == "nt":
+            self._see_through = _enable_see_through(self.window, self._native_window_handle())
+
+    def _mark_see_through(self, *_args) -> None:
+        if getattr(self, "_see_through", False):
+            try:
+                self.window.evaluate_js("document.body.classList.add('see-through')")
+            except Exception:
+                logging.getLogger(__name__).warning("Could not show the see-through look", exc_info=True)
+
     def apply_native_window_region(self, *_args) -> None:
         """Round the native window itself with no outline around it.
 
@@ -2058,6 +2118,12 @@ class WidgetApp:
             gdi32 = ctypes.windll.gdi32
             dwmapi = getattr(ctypes.windll, "dwmapi", None)
             hwnd_ptr = ctypes.c_void_p(hwnd)
+            if getattr(self, "_see_through", False):
+                # Rounding brings a shadow and clipping around a rectangle that is not drawn.
+                user32.SetWindowRgn(hwnd_ptr, None, True)
+                _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)
+                _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)
+                return
             # IsZoomed reflects native title-bar/double-click maximization too.
             is_maximized = bool(user32.IsZoomed(hwnd_ptr))
             if is_maximized:
@@ -2714,7 +2780,8 @@ class WidgetApp:
                                "label": saved_names.get(_monitor_key(stable_id), monitor["label"]) if stable_id else monitor["label"],
                                "index": monitor["index"],
                                "primary": monitor["primary"], "selected": monitor["id"] == selected["id"],
-                               "scale": monitor["scale"],
+                               # Window pixels per page pixel, which the page uses to size itself.
+                               "scale": monitor["scale"] * self.ui_scale, "uiScale": self.ui_scale,
                                "workArea": {"x": left, "y": top, "width": right-left, "height": bottom-top}})
             return result
 
@@ -2794,14 +2861,20 @@ class WidgetApp:
             mode = self._compact_notch_mode or "idle"
             width_logical, height_logical = _compact_notch_dimensions(
                 mode, self.notch_height)
-            width = min(round(width_logical * scale), right-left)
-            height = min(round(height_logical * scale), bottom-top)
+            width = min(round(width_logical * scale * self.ui_scale), right-left)
+            height = min(round(height_logical * scale * self.ui_scale), bottom-top)
             x, y = left + (right-left-width) // 2, top
             if self._notch_manual_position and self._notch_position and not monitor.get("_temporary_physical_fallback"):
                 anchor_x, anchor_y = self._notch_position
                 anchor_left = anchor_x
-                if type(self._notch_reference_width) is int and self._notch_reference_width > 0:
-                    anchor_left = round(anchor_x + (self._notch_reference_width-width)/2)
+                reference = self._notch_reference_width
+                if type(reference) is int and reference > 0:
+                    anchor_left = round(anchor_x + (reference-width)/2)
+                    # A widget left against a side of the screen stays against it at another width.
+                    if reference != width and abs(anchor_x - left) <= 1:
+                        anchor_left = left
+                    elif reference != width and abs(anchor_x + reference - right) <= 1:
+                        anchor_left = right - width
                 if monitor.get("stableId"):
                     x = min(max(anchor_left, left), right-width)
                     y = min(max(anchor_y, top), max(top, bottom-height))
@@ -3031,6 +3104,42 @@ class WidgetApp:
                     self._notch_placing = False
             return notice
 
+    def _apply_ui_scale(self, window) -> bool:
+        """Zoom one window's web view to ui_scale, before it paints. False leaves it at full size.
+
+        Runs on the GUI thread. The control keeps the factor across navigation and applies it
+        when the browser finishes starting. Ctrl+wheel and pinch are turned off with it.
+        """
+        if self.ui_scale == 1.0:
+            return False
+        try:
+            control = window.native.browser.webview
+
+            def lock(*_event):
+                with suppress(Exception):
+                    settings = control.CoreWebView2.Settings
+                    settings.IsZoomControlEnabled = False
+                    settings.IsPinchZoomEnabled = False
+
+            control.ZoomFactor = self.ui_scale
+            if abs(control.ZoomFactor - self.ui_scale) > 0.001:
+                raise ValueError("the web view did not keep the zoom factor")
+            # pywebview turns zoom control on in its own handler, which was added first.
+            control.CoreWebView2InitializationCompleted += lock
+            if control.CoreWebView2 is not None:
+                lock()
+            return True
+        except Exception:
+            logging.getLogger(__name__).warning("Could not scale the page; showing it at full size", exc_info=True)
+            with suppress(Exception):
+                window.native.browser.webview.ZoomFactor = 1.0
+            return False
+
+    def _scale_main_window(self, *_args) -> None:
+        # The window and the page scale together or not at all. The loaded event sizes the window again.
+        if self.ui_scale != 1.0 and not self._apply_ui_scale(self.window):
+            self.ui_scale = 1.0
+
     def _hold_page_size(self, *_args) -> None:
         """Give the browser control one fixed size, centred; the window then only uncovers it.
 
@@ -3072,7 +3181,7 @@ class WidgetApp:
         monitor = self._selected_monitor()
         left, top, right, bottom = monitor["area"]
         unit = self._window_unit(monitor)
-        return (round(min(round(PAGE_WIDTH * monitor["scale"]), right - left) * unit),
+        return (round(min(round(PAGE_WIDTH * monitor["scale"] * self.ui_scale), right - left) * unit),
                 round((bottom - top) * unit))
 
     def _window_unit(self, monitor) -> float:
@@ -3681,7 +3790,7 @@ class WidgetApp:
             left, top, width, height = rect
             user32 = ctypes.windll.user32
             room = _work_area(self._native_window_handle())[3] - top
-            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * self._selected_monitor()["scale"]), room))
+            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * self._selected_monitor()["scale"] * self.ui_scale), room))
             user32.SetWindowPos(ctypes.c_void_p(native.Handle.ToInt64()), None, left, top, width, height,
                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)
 
@@ -3767,6 +3876,8 @@ class WidgetApp:
             # Known before it exists, so hiding the widget while it loads closes it too.
             self._docked_settings_child = child
             child.events.before_show += lambda *_: self._dock_settings_child(child)
+            # It covers the scaled widget, so it is scaled with it.
+            child.events.before_show += lambda *_: self._apply_ui_scale(child)
         child.events.closing += revoke_on_closing
         child.events.closed += lambda *_: clear_on_closed(child)
         if not register_child(child):
@@ -4160,8 +4271,8 @@ class WidgetApp:
             easy_drag=False,
             on_top=True,
             resizable=True,
-            min_size=(min(300, window_width),
-                      min(66 if self.compact_profile else NOTCH_COLLAPSED_HEIGHT, window_height)
+            min_size=(min(round(300 * self.ui_scale), window_width),
+                      min(round(66 * self.ui_scale) if self.compact_profile else NOTCH_COLLAPSED_HEIGHT, window_height)
                       if self.notch_mode else 100),
             js_api=WindowApi(self.minimize, self.toggle_maximize, self.hide, self.size, self.resize,
                              self.fit_opening_size, self.set_notch, self.get_monitors, self.select_monitor, self.recenter,
@@ -4177,7 +4288,11 @@ class WidgetApp:
         self.window.events.before_show += self._set_native_background_fallback
         self.window.events.before_show += lambda *_: self._install_native_authority(
             self.window, self._bridge_authority, settings=False)
+        if self.notch_mode:
+            self.window.events.before_show += self._scale_main_window
         self.window.events.before_show += self._hold_page_size
+        self.window.events.before_show += self._see_through_main_window
+        self.window.events.loaded += self._mark_see_through
         self.window.events.closing += self.on_closing
         # The native Handle does not exist until the GUI backend has loaded.
         self.window.events.loaded += self.apply_native_window_region
