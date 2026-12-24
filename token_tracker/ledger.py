@@ -522,7 +522,9 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
             revision = int(store.meta_value(conn, "revision") or 0)
             coverage = Ledger._coverage(conn, clock(), show)
             shown = tuple(name for name in ledger_model.PROVIDERS if show is None or show.get(name))
-            key = (str(path), path.stat().st_ino, start, local_start, revision, shown,
+            # The hours a clock set back leaves out must not come from the cache.
+            last_hour = (int(end) - 1) // 3600
+            key = (str(path), path.stat().st_ino, start, local_start, last_hour, revision, shown,
                    ledger_model.pricing_version())
             aggregate = cache.get(range_name, key, lambda: _breakdown_aggregate(conn, start, int(end), shown))
         return revision, coverage, aggregate

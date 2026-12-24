@@ -863,6 +863,20 @@ def test_a_chats_share_past_100k_follows_the_selections(page):
     assert checked
 
 
+def test_a_chosen_part_counts_its_share_once(page):
+    open_insights(page)
+    plain = [hover_tip(page, f"x:{part}") for part in range(3)]
+    click(page, '[data-s="x:0"]')
+    assert [hover_tip(page, f"x:{part}") for part in range(3)] == plain
+
+
+def test_a_title_without_spaces_wraps_inside_the_tooltip(page):
+    patch_breakdown(page, lambda data: [chat.update(title="x" * 90) for chat in data["chats"] if chat["id"]])
+    open_insights(page)
+    hover_tip(page, page.locator(f'{ui.INSIGHTS} [data-s^="c:"]').first.get_attribute("data-s"))
+    assert page.locator(TIPBOX).evaluate("e => e.scrollWidth <= e.clientWidth")
+
+
 def test_a_kinds_results_follow_a_chosen_line(page):
     settle(page)
     ended = r"\d+ done.*|\d+ to fix.*|\d+ blocked.*"

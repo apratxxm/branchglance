@@ -555,6 +555,20 @@ def test_cross_origin_and_bad_host_are_refused(served, monkeypatch, headers):  #
     assert refused.value.code == 403
 
 
+def test_a_clock_set_back_does_not_reuse_later_hours(tmp_path):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "k1", hour=HOUR_START)
+    cache = ledger.BreakdownCache()
+
+    def rows(end):
+        return ledger.read_breakdown(db.data_dir, "7d", HOUR_START - 86400, HOUR_START - 86400, end, show=None,
+                                     clock=lambda: end, cache=cache)[2]["rows"]
+
+    assert len(rows(HOUR_START + 1800)) == 1
+    assert rows(HOUR_START + 1800) is rows(HOUR_START + 2400), "the same hour is still cached"
+    assert len(rows(HOUR_START - 1800)) == 0
+
+
 def test_one_build_at_a_time():
     cache = ledger.BreakdownCache()
     builds, release = [], threading.Event()

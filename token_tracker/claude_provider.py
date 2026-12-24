@@ -600,11 +600,13 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
     return row
 
 
-def _holds_open(entry: dict[str, Any], root_state: dict[str, Any], now: float) -> bool:
+def _holds_open(entry: dict[str, Any], root_state: dict[str, Any], now: float,
+                interrupted: float | None = None) -> bool:
     """Whether an unfinished tool call still proves this running key is working.
 
     A long command writes no events. It stops counting when the process is gone,
     the chat was interrupted or ended after it began, or after OPEN_CALL_SECONDS.
+    `interrupted` is the chat's own transcript saying so: an interrupt may send no hook.
     """
     if entry["executionStatus"] != "running" or entry["alive"] is False:
         return False
@@ -612,7 +614,7 @@ def _holds_open(entry: dict[str, Any], root_state: dict[str, Any], now: float) -
     tool = claude_events._open_tool(state, state["sub_start"] if entry["aid"] else state["prompt"])
     if tool is None or not 0 <= now - tool[1] <= OPEN_CALL_SECONDS:
         return False
-    ended = [root_state["interrupt"], root_state["end"],
+    ended = [interrupted, root_state["interrupt"], root_state["end"],
              *(kinds.get("stopped") for kinds in root_state["turns"].values())]
     return not any(ts is not None and ts >= tool[1] for ts in ended)
 
@@ -722,7 +724,9 @@ def build_rows(now: float | None = None,
                 held.add(rows[-1]["id"])
     for sid, wanted in shown.items():
         chat = children[sid]
-        parents, kept, described = _agent_tree(chat, wanted, find_transcript(sid, "", projects))
+        chat_path = find_transcript(sid, "", projects)
+        interrupted = transcript_summary(chat_path).get("interrupt_ts")
+        parents, kept, described = _agent_tree(chat, wanted, chat_path)
         # A working agent proves the agents above it are still working, as it does for the chat.
         latest: dict[str, float] = {}
         for aid in kept:
@@ -738,7 +742,7 @@ def build_rows(now: float | None = None,
                     and latest.get(aid, 0) > (entry["state"]["last"] or 0):
                 entry = {**entry, "executionObservedAt": claude_events.iso(latest[aid])}
             rows.append(_hook_row(entry, roots[sid], now, projects, events_path, parents[aid], described[aid]))
-            if _holds_open(entry, roots[sid]["state"], now):
+            if _holds_open(entry, roots[sid]["state"], now, interrupted):
                 held.add(rows[-1]["id"])
     _keep_running(rows, held, now)
     covered = set(roots)

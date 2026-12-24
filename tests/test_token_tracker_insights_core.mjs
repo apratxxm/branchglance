@@ -358,6 +358,22 @@ const val = (f, c) => IC.value(f, c);
   assert.equal(HU.buckets.length, 2);
   assert.equal(IC.limitBuckets(hourly.limitDays, HU).size, 0);
 }
+// The daily fallback: today for 24 hours, and no day from before the range
+{
+  const now = new Date(2026, 11, 23, 9), day = (date, tokens) => ({ date, tokens, apiEquivalentCost: null });
+  const fallback = { fallback: true, providers: [{ name: "Claude", series: [day("2026-12-10", 1000), day("2026-12-17", 10), day("2026-12-22", 200), day("2026-12-23", 3)], models: [] }] };
+  const total = range => IC.decodeUsage(fallback, range, { now }).facts.reduce((a, f) => a + f.t, 0);
+  assert.deepEqual([total("24h"), total("7d"), total("30d")], [3, 213, 1213]);
+  assert.equal(IC.decodeUsage(fallback, "24h", { now }).hourly, false);
+}
+// Two ids with one name are one model; a missing price makes the sum a floor
+{
+  const models = (...costs) => IC.decodeUsage({ providers: [{ name: "Codex", series: [], models: costs.map((c, i) => ({ name: "gpt" + (i ? " long" : ""), tokens: 10, apiEquivalentCost: c })) }] },
+    "7d", { modelName: id => id.replace(" long", "") }).modelTotals.map(m => [m.name, m.t, m.usd, m.partial]);
+  assert.equal(JSON.stringify(models(1, 2)), '[["gpt",20,3,false]]');
+  assert.equal(JSON.stringify(models(1, null)), '[["gpt",20,1,true]]');
+  assert.equal(JSON.stringify(models(null, null)), '[["gpt",20,null,false]]');
+}
 // limitBuckets on history-on data
 {
   const M = IC.decode(payloadFor("7d", { rows: [R(0, 0, 0, 0)] }));

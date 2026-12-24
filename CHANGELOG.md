@@ -26,7 +26,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 - Agents are nested under the agent that started them, and a chat over its context limit says so.
 - A running T3 Code agent is linked to its parent sooner.
-- A chat and its agents stay running through one long tool call.
+- A chat and its agents stay running through one long tool call, and stop as soon as you interrupt the chat.
 - The list no longer sits off to the side when the widget is opened just as the app starts.
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.

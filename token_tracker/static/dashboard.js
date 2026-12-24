@@ -117,12 +117,14 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
 }
 
 // ---- payload-free usage (history off): /api/insights only, day or hour per point
-function decodeUsage(insights,range,{modelName=String,hidden=new Set()}={}){
-  const n=NS[range];
-  if(!n)throw new Error('insights-core: unknown range '+range);
-  const hourly=range==='24h',provs=(insights.providers||[]).filter(p=>!hidden.has(p.name));
+function decodeUsage(insights,range,{modelName=String,hidden=new Set(),now=new Date()}={}){
+  if(!NS[range])throw new Error('insights-core: unknown range '+range);
+  // The daily fallback has one figure per day, so 24 hours can only be today, and older days are left out.
+  const daily=insights.fallback===true,n=daily&&range==='24h'?1:NS[range];
+  const hourly=range==='24h'&&!daily,provs=(insights.providers||[]).filter(p=>!hidden.has(p.name));
+  const from=daily?new Date(now.getFullYear(),now.getMonth(),now.getDate()-n+1).getTime():-Infinity;
   const stamps=new Set();
-  for(const p of provs)for(const s of p.series||[]){const k=parseStamp(s.date);if(!Number.isNaN(k))stamps.add(k)}
+  for(const p of provs)for(const s of p.series||[]){const k=parseStamp(s.date);if(k>=from)stamps.add(k)}
   const sorted=[...stamps].sort((a,b)=>a-b).slice(-n),buckets=sorted.map(k=>({date:new Date(k)}));
   const facts=[];
   for(const p of provs){
@@ -137,8 +139,16 @@ function decodeUsage(insights,range,{modelName=String,hidden=new Set()}={}){
   const items=[];
   if(!insights.fallback||range==='30d')for(const p of provs)for(const m of p.models||[])items.push({p:p.name,m});
   const mk=modelKeys(items.map(x=>[x.p,x.m.name]),modelName),models=new Map();
-  const modelTotals=items.map((x,i)=>({name:mk[i].key,provider:x.p,t:isNum(x.m.tokens)?x.m.tokens:0,
-    usd:isNum(x.m.apiEquivalentCost)?x.m.apiEquivalentCost:null,partial:!!(x.m.unpriced||x.m.lowerBound)}));
+  // Two ids can share one name (a model and its long-context rate): one row, and only a floor if either has no price.
+  const byName=new Map();
+  items.forEach((x,i)=>{
+    const t=isNum(x.m.tokens)?x.m.tokens:0,usd=isNum(x.m.apiEquivalentCost)?x.m.apiEquivalentCost:null,partial=!!(x.m.unpriced||x.m.lowerBound);
+    const e=byName.get(mk[i].key);
+    if(!e){byName.set(mk[i].key,{name:mk[i].key,provider:x.p,t,usd,partial});return}
+    e.partial=e.partial||partial||(e.usd==null)!==(usd==null);
+    e.usd=e.usd==null?usd:usd==null?e.usd:e.usd+usd;e.t+=t;
+  });
+  const modelTotals=[...byName.values()];
   for(const x of mk)models.set(x.key,{key:x.key,provider:x.provider,name:x.key});
   modelTotals.sort((a,b)=>b.t-a.t);
   return{range,hourly,n,buckets,since:null,facts,jobs:[],agents:null,chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
@@ -334,8 +344,9 @@ const InsightsPage=(()=>{
   function own(s){
     const mine=weight(s),skip=["m","k"].includes(kindOfSel(s))?[C.dim(s),"r"]:[C.dim(s)];
     const read=sels=>{const g=narrowedBy(sels),rows=[];let v=0;for(const f of facts){const x=mine(f)*g(f);if(x>0){rows.push(f);v+=value(f)*x;}}return {v,rows};};
-    const lit=read(pins);
-    if(lit.rows.length)return {...lit,sels:pins};
+    // A part is a share of every row, not a set of rows: with a part chosen, its share would count twice.
+    const lit=kindOfSel(s)==="x"?null:read(pins);
+    if(lit?.rows.length)return {...lit,sels:pins};
     const sels=pins.filter(p=>!skip.includes(C.dim(p)));
     return {...read(sels),sels};
   }
@@ -801,7 +812,7 @@ const InsightsPage=(()=>{
   }
   function replay(){
     if(!replayable())return;
-    const times=facts.map(f=>f.at),first=Math.min(...times),last=Math.max(...times),ms={"30d":7000,"7d":5000,"24h":3500}[M().range];
+    const [first,last]=facts.reduce(([a,b],f)=>[Math.min(a,f.at),Math.max(b,f.at)],[Infinity,-Infinity]),ms={"30d":7000,"7d":5000,"24h":3500}[M().range];
     let t0=0,was=null;root.classList.add("play");
     const frame=t=>{
       t0=t0||t;const x=(t-t0)/ms;
@@ -1218,6 +1229,7 @@ const InsightsPage=(()=>{
       if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
     }else{
       notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",title:"These totals come from recent transcripts, not from usage history."});
+      if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
       if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",title:"The daily fallback has no model totals for a shorter window."});
     }
     const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map();

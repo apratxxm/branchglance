@@ -208,7 +208,7 @@ def opened(png):
 
 
 def widget(browser, base, stats):
-    """Pictures of the tree at each line of the session, one with no chats, the alert's place, and its size."""
+    """Pictures of the tree at each line of the session, one with no chats, the alert's and the close button's places, and its size."""
     page = open_page(browser, base, "tree", 840, 1000)
     page.evaluate("""() => {
       window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); return true; };
@@ -241,18 +241,21 @@ def widget(browser, base, stats):
         if index == ASKING:
             view, count = page.locator(".widget").bounding_box(), page.locator("[data-action='jump-waiting']:visible").first.bounding_box()
             alert = count["x"] + count["width"] / 2 - view["x"], count["y"] + count["height"] / 2 - view["y"]
+            x = page.locator("#window-close").bounding_box()
+            shut = x["x"] + x["width"] / 2 - view["x"], x["y"] + x["height"] / 2 - view["y"]
     edges = page.evaluate("""() => { const box = document.querySelector('.widget').getBoundingClientRect();
       return [...document.querySelectorAll('.runway-refined-row,.runway-agent')].map(el => el.getBoundingClientRect().top - box.top).concat(
         document.querySelector('.weekly-resets').getBoundingClientRect().top - box.top); }""")
     update(SESSION[0])
     page.add_style_tag(content=".chat{visibility:hidden!important}")
     page.wait_for_timeout(300)
-    return shots, shoot(), alert, sorted({edge for edge in edges if edge > 72})
+    return shots, shoot(), (alert, shut), sorted({edge for edge in edges if edge > 72})
 
 
-def widget_film(shots, empty, alert, edges, icon):
+def widget_film(shots, empty, spots, edges, icon):
     """The icon opens into the tree, a chat asks for an answer, and the widget closes into the icon again."""
     wide, tall = 600, round(shots[0].height / SCALE)
+    alert, cross = spots
     film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 7.2)
     middle = film.width / 2, film.height / 2
     click, open_at, done, shut = .45, .65, 1.15, 6.0
@@ -295,7 +298,7 @@ def widget_film(shots, empty, alert, edges, icon):
         (open_at + .08, "opacity:0;transform:scale(1.12)"), (shut + .4, "opacity:0;transform:scale(.8)"), (shut + .75, "opacity:1;transform:scale(1)")),
              f'"><g transform="translate({-size / 2} {-size / 2})">{picture(icon)}</g></g></g>')
     rest, home = (middle[0] + 150, middle[1] + 120), (middle[0] + 12, middle[1] + 22)
-    bell, close = (MARGIN + alert[0], MARGIN + alert[1] + 3), (MARGIN + 565, MARGIN + 57)
+    bell, close = (MARGIN + alert[0], MARGIN + alert[1] + 3), (MARGIN + cross[0], MARGIN + cross[1] + 3)
     film.pointer([(0, *home), (open_at + .5, *home), (open_at + 1.2, *rest), (3.3, *rest), (3.95, *bell), (4.8, *bell), (shut - .55, *close), (shut, *close), (shut + .75, *home)],
                  [(click, *home), (4.1, *bell), (shut - .3, *close)])
     film.save("widget")
@@ -432,8 +435,8 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="msedge")
             page = browser.new_page(device_scale_factor=SCALE)
-            shots, empty, alert, edges = widget(browser, base, data["/api/stats"])
-            widget_film(shots, empty, alert, edges, app_icon(page))
+            shots, empty, spots, edges = widget(browser, base, data["/api/stats"])
+            widget_film(shots, empty, spots, edges, app_icon(page))
             still(page, "widget", shots[ASKING])
             heads, panes, spots, area = insights(browser, base)
             insights_film(heads, panes, spots, area)

@@ -1183,6 +1183,15 @@ def test_interrupted_chat_no_longer_holds_its_agents(world):
     assert not any(shows_running(rows[key]) for key in (SID, f"{SID}:boss", f"{SID}:hand"))
 
 
+@pytest.mark.parametrize("ago,held", [(200, False), (320, True)])
+def test_an_interrupt_only_the_transcript_saw_stops_holding_the_agents(world, ago, held):
+    # No hook arrives for it. One from before the open call says nothing about that call.
+    quiet_call(world, 300)
+    world.transcript(SID, [user(NOW - 330), assistant(NOW - 305, "m1"), interrupted_user(NOW - ago)])
+    rows = world.rows()
+    assert [shows_running(rows[key]) for key in (f"{SID}:boss", f"{SID}:hand")] == [held, held]
+
+
 def test_post_written_before_its_pre_leaves_no_open_call(world):
     world.transcript(SID, [user(NOW - 400), assistant(NOW - 350, "m1")])
     world.hooks([ev(NOW - 400, "UserPromptSubmit"),

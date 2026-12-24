@@ -57,7 +57,7 @@ dashboard.state.metric="cost";dashboard.state.range="24h";dashboard.state.insigh
 view=await load(null,{generatedAt:today.toISOString(),providers:[{name:"Claude",tracked31Days:1200,cache:{percent:null},activity:[{date:dateOffset(0),value:1200}],modelUsage:[]}]});
 assert.equal(sum(view.M.facts,"t"),1200);assert.equal(dashboard.state.metric,"tokens");
 assert.match(dashboard.statusText(),/Insights unavailable, daily fallback/,"stats fallback reports Insights unavailable, not a failed refresh");
-assert.equal(view.notes.map(n=>n.text).join(),"From recent transcripts");
+assert.equal(view.notes.map(n=>n.text).join(),"From recent transcripts,Today only","a daily figure is not called 24 hours");
 // Snapshot-only fallback (both endpoints fail) reports the same way; with no snapshot the real failure remains.
 dashboard.state.insights=null;dashboard.state.snapshot={generatedAt:today.toISOString(),providers:[{name:"Claude",tracked31Days:900,cache:{percent:null},activity:[{date:dateOffset(0),value:900}],modelUsage:[]}]};
 view=await load(null,null);
