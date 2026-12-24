@@ -1852,6 +1852,8 @@ class WidgetApp:
     def pointer_over(self) -> bool | None:
         """Whether the cursor is over the window. The browser sometimes misses the pointer leaving a window
         that is changing size, so the page asks while it believes it is hovered. None when unknown."""
+        if not self.visible or self.minimized:
+            return False
         cursor, rect = self._cursor_position(), self._native_rect()
         if cursor is None or rect is None:
             return None

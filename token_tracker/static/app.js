@@ -61,7 +61,7 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={revealedAt:-Infinity,oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,pointerTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
+const notch={revealedAt:-Infinity,oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,leftWhileHeld:false,pointerTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
@@ -338,7 +338,7 @@ const heldOpen=()=>keepOpenState.value||state.searchOpen||Boolean(state.popover)
 function setNotch(expanded, treeSynced=false) {
   if(dashboardState.closing)return;
   // The pointer left while something held the widget open, and that has since closed: nobody is looking any more.
-  if(notch.inspecting&&!notch.hover&&!notch.keyboardInspecting&&notch.exitTimer==null&&!heldOpen()&&!compactHasFocus())notch.inspecting=false;
+  if(notch.leftWhileHeld&&!notch.hover&&!notch.keyboardInspecting&&!heldOpen()&&!compactHasFocus()){notch.leftWhileHeld=notch.inspecting=notch.manual=false;notch.revealedAt=Date.now();}
   const mode=compactModeForState();
   if(mode==='dashboard')document.documentElement?.style?.removeProperty?.('--runway-inspect-layout-width');
   if(mode==='inspect'){
@@ -589,8 +589,8 @@ function setupNotch() {
   };
   const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
-    notch.exitTimer=null;
-    if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!heldOpen()){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){notch.revealedAt=Date.now();clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
+    notch.exitTimer=null;notch.leftWhileHeld=!notch.hover&&(notch.inspecting||notch.manual);
+    if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!heldOpen()){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;notch.leftWhileHeld=false;if(wasInspecting){notch.revealedAt=Date.now();clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
   // The browser can miss the pointer leaving a window that is changing size, which would hold the list open.
@@ -612,8 +612,10 @@ function setupNotch() {
   widget.addEventListener('pointerenter',watchPointer);
   widget.addEventListener('pointerleave',()=>{clearTimeout(notch.pointerTimer);notch.pointerTimer=null;});
   // The window opening by itself under a resting pointer reports an entry too; only a real move then counts as looking.
-  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);notch.exitTimer=null;clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry&&!notch.autoExpanded)scheduleInspect();setNotch(false);});
+  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.leftWhileHeld=false;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);notch.exitTimer=null;clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry&&!notch.autoExpanded)scheduleInspect();setNotch(false);});
   widget.addEventListener('pointermove',event=>{
+    // Back after a leave only Windows noticed: the browser never saw it, so it reports no entry.
+    if(!notch.hover&&event.pointerType==='mouse'){notch.hover=true;notch.leftWhileHeld=false;clearTimeout(notch.exitTimer);notch.exitTimer=null;watchPointer(event);}
     const point=pointerPoint(event),moved=notch.pointerX!=null&&Math.hypot(point.x-notch.pointerX,point.y-notch.pointerY)>=4;
     if(moved||notch.inspecting){notch.pointerX=point.x;notch.pointerY=point.y;}
     notch.restY=event.clientY;notch.contentHover=notch.hover&&!inHeader(event);

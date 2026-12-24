@@ -60,6 +60,11 @@ def test_a_leave_the_browser_missed_is_noticed(page):
     for _ in range(4):
         page.clock.run_for(500)
     assert mode(page) == "controls"
+    # The browser never saw it leave, so coming back is only a move.
+    page.evaluate("window.__over = true")
+    page.mouse.move(260, 40, steps=6)
+    page.clock.run_for(1500)
+    assert mode(page) == "inspect"
 
 
 def test_a_question_closed_after_the_pointer_left_closes_the_widget_too(page):
@@ -71,8 +76,21 @@ def test_a_question_closed_after_the_pointer_left_closes_the_widget_too(page):
       t.state.popover = anchor; }""")
     leave(page)
     assert mode(page) == "inspect", "an open question holds the widget"
+    forget_last_look(page)
     page.evaluate("window.__tokenTrackerTest.closePopover()")
     page.clock.run_for(600)
+    assert mode(page) == "controls"
+    born(page, "b2", "b")
+    assert mode(page) == "controls", "it was open a moment ago"
+
+
+def test_a_list_opened_by_a_click_and_held_by_search_closes_after_the_search(page):
+    ready(page)
+    enter(page)
+    page.evaluate("() => { const t = window.__tokenTrackerTest; t.notch.manual = true; t.state.searchOpen = true; }")
+    leave(page)
+    assert mode(page) == "inspect"
+    page.evaluate("() => { const t = window.__tokenTrackerTest; t.state.searchOpen = false; t.setNotch(false); }")
     assert mode(page) == "controls"
 
 
