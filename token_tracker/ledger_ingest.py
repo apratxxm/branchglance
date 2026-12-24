@@ -103,7 +103,9 @@ def _break_step(previous: Mapping[str, Any] | None, key: str, epoch: float, prom
                 cached: int | None) -> tuple[int | None, Mapping[str, Any]]:
     """(old tokens this response sent again, the previous response after it). None = can't be known."""
     if previous is not None and previous["key"] == key:  # a streamed copy keeps the first value
-        return previous["value"], {**previous, "epoch": max(epoch, previous["epoch"])}
+        # A later copy can be the first to say how long the prompt was.
+        known = previous["prompt"] if previous["prompt"] is not None else prompt
+        return previous["value"], {**previous, "epoch": max(epoch, previous["epoch"]), "prompt": known}
     value = None
     if previous is not None:
         if epoch < previous["epoch"]:

@@ -226,6 +226,16 @@ def test_clock_going_backwards(back, value, becomes_previous):
         assert following == 5000
 
 
+def test_a_later_copy_can_be_the_first_to_say_the_prompt():
+    _, first = ledger_ingest._break_step(None, "a", 1000.0, None, 0)
+    value, copied = ledger_ingest._break_step(first, "a", 1001.0, 10_000, 0)
+    assert value is None, "the response keeps its own first value"
+    assert ledger_ingest._break_step(copied, "b", 6000.0, 11_000, 0)[0] == 10_000
+    # A known size, such as the 0 after a compaction, is never replaced.
+    _, kept = ledger_ingest._break_step({**copied, "prompt": 0}, "a", 1002.0, 10_000, 0)
+    assert kept["prompt"] == 0
+
+
 def test_copied_history_in_a_resumed_chat_keeps_the_first_value(tmp_path):
     ledger, claude = open_ledger(tmp_path)
     write_jsonl(claude_file(claude, "original"), session())

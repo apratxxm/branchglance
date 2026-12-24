@@ -121,7 +121,7 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
   const obs=payload.coverage?payload.coverage.observedFrom:null;
   const obsMs=obs==null?NaN:typeof obs==='number'?obs*1000:parseStamp(obs);
   const since=obsMs>lsMs?new Date(obsMs):null;
-  return{range:name,hourly,n,buckets,since,facts,jobs,breaks,agents,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+  return{range:name,hourly,n,buckets,since,facts,jobs,ends:jc.end!=null,breaks,agents,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
 }
 
 // ---- payload-free usage (history off): /api/insights only, day or hour per point
@@ -671,9 +671,9 @@ const InsightsPage=(()=>{
         const work=pins.filter(p=>p[0]==="k"||p[0]==="r");
         const v=found(on),reviews=results&&work.length&&work.every(p=>p.endsWith("Review"))&&tot(v)>0;
         // The columns already say how jobs ended, so the head says what the reviews found.
-        const serious=rcol?v[0]:0,open=jw?[...new Set(jobs.map(kindKeyOf))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
+        const serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(kindKeyOf))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
         const said=[reviews?reviewText(v,narrow||open>0):serious?`Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
-          open?`<span tabindex="0" data-i="open-jobs" data-tip="Per job leaves them out&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
+          open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"No price per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
         if(results)return counts(ended)||"No finished jobs";
         if(!b)return "";
@@ -810,10 +810,12 @@ const InsightsPage=(()=>{
   // Two notes under the parts: how much of the output was thinking, and what coming back after a break cost.
   function underParts(mine,g){
     const think=C.thinking(mine),b=M().breaks,rows=b?b.rows.filter(f=>g(f)>0):[],known=rows.filter(f=>!cost||f.usd!=null),v=known.reduce((a,f)=>a+value(f)*g(f),0),share=b?.requests?b.tracked/b.requests:0;
+    // A model with only a base price makes its breaks a floor as well.
+    const base=cost&&rows.some(r=>facts.some(f=>f.m===r.m&&f.flags&2));
     const said=mine.reduce((a,f)=>a+f.thinkOf,0),out=mine.reduce((a,f)=>a+(f.tok?f.tok[0]:0),0),times=rows.reduce((a,f)=>a+f.n,0);
     return `<div style="flex-basis:${partShare}%">`+(think==null?"":`<span tabindex="0" data-i="thinking" data-tip="Output spent thinking&#10;${said<out*.995?`known for ${C.pct(said/out)} of the output`:"known for all of the output"}">${C.pct(think)} thinking</span>`)+"</div>"
       // Until most requests carry the count, the figure is only a floor.
-      +(v>0?`<span tabindex="0" data-i="breaks" data-tip="Old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}&#10;Claude only, ${C.pct(share)} checked">${fmt(v)}${share<.8||known.length<rows.length?"+":""} after breaks over 1 hour</span>`:"");
+      +(v>0?`<span tabindex="0" data-i="breaks" data-tip="Old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}&#10;Claude only, ${C.pct(share)} checked">${fmt(v)}${share<.8||known.length<rows.length||base?"+":""} after breaks over 1 hour</span>`:"");
   }
   // New words for a note keep the focus that was on it.
   function rewrite(el,html){

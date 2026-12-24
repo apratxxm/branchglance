@@ -283,7 +283,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-sp2 u{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--c);transition:width 260ms;}
 /* Under the parts: this line takes 10px, counted in DASHBOARD_HEIGHT. */
 .iw .i-under{grid-area:4/2;display:flex;height:16px;margin:4px 0 -10px;font-size:12px;line-height:16px;white-space:nowrap;}
-.iw .i-under>div{flex:none;min-width:max-content;}
+.iw .i-under>div{flex:0 1 auto;min-width:max-content;}
 .iw .i-under>div>span{margin-right:12px;}
 /* The axis break: two slanted edges with a gap, across the part drawn shorter. */
 .iw .i-sp2 .brk{position:absolute;left:50%;top:-4px;width:8px;height:14px;margin-left:-4px;border:solid var(--c);border-width:0 2px;background:#000;text-decoration:none;transform:skewX(-24deg);}

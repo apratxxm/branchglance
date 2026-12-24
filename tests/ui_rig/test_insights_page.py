@@ -1152,6 +1152,40 @@ def test_many_jobs_without_a_result_are_said_beside_what_reviews_found(page):
     expect(page.locator(TIP_BOX)).not_to_contain_text("per finished job")
 
 
+def test_jobs_without_a_result_are_said_when_none_has_one(page):
+    seen = {}
+
+    def unfinished(data):
+        at = {name: i for i, name in enumerate(data["jobColumns"])}
+        for job in data["jobs"]:
+            for name in ("result", "end", "high", "medium", "low"):
+                job[at[name]] = None
+        seen["jobs"] = len(data["jobs"])
+
+    patch_breakdown(page, unfinished)
+    open_insights(page)
+    note = page.locator(f"{WORK} [data-i=open-jobs]")
+    expect(note).to_have_text(f"{seen['jobs']} jobs have no result")
+    note.hover()
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+
+
+def test_breaks_stay_visible_and_say_when_their_price_is_a_floor(page):
+    def mostly_output(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        for row in data["rows"]:
+            if row[at["costOut"]] is not None:
+                row[at["costOut"]] *= 40
+            row[at["flags"]] |= 2
+
+    patch_breakdown(page, mostly_output)
+    open_insights(page)
+    pick_metric(page, "cost")
+    note = page.locator(f"{ui.INSIGHTS} [data-i=breaks]")
+    expect(note).to_have_text(re.compile(r"^\$[\d,.]+\+ after breaks over 1 hour$"))
+    assert note.evaluate("e => e.getBoundingClientRect().right <= document.querySelector('#dashboard-insights .i-hero').getBoundingClientRect().right")
+
+
 def test_large_review_counts_fit_beside_jobs_without_a_result(page):
     def crowd(data):
         at, review = {name: i for i, name in enumerate(data["jobColumns"])}, data["kinds"].index("review")
