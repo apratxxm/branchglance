@@ -412,6 +412,17 @@ def choose(a, b, now):
 # limit drops (a used reset), it stops an older reading from bringing the old number back.
 _BOUND_SEEN = {}
 _BOUND_LOCK = threading.Lock()
+# When an account-bound reading last said a window is empty (0% used, no reset time).
+_CLEARED = {}
+
+
+def clear_window(account, name, at):
+    """A newer bound reading of an unstarted window retires every older reading of it."""
+    with _BOUND_LOCK:
+        _CLEARED[(account, name)] = max(at, _CLEARED.get((account, name), 0))
+        seen = _BOUND_SEEN.get((account, name))
+        if seen and seen["receivedAt"] <= at:
+            del _BOUND_SEEN[(account, name)]
 
 
 def select(name, other, bound, now, account=None):
@@ -422,6 +433,11 @@ def select(name, other, bound, now, account=None):
     (status line, greeting output) carry no trustworthy server time, so they can only raise it,
     and only when observed later. Without a bound reading the higher usage wins, as in choose().
     """
+    with _BOUND_LOCK:
+        cut = _CLEARED.get((account, name)) if account else None
+    if cut is not None:
+        other = [sample for sample in other if sample and sample["receivedAt"] > cut]
+        bound = [sample for sample in bound if sample and sample["receivedAt"] > cut]
     samples = [sample for sample in (*other, *bound) if sample]
     if not samples:
         return None

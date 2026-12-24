@@ -1,4 +1,8 @@
-"""Account-bound, read-only Claude usage polling."""
+"""Account-bound Claude usage polling, and the one request that spends a limit reset.
+
+This is the only module that sends the Claude token. Polling only reads; ``use_reset``
+posts once, on an explicit confirmation handled by ``reset_use``.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -12,6 +16,7 @@ import ssl
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -21,6 +26,9 @@ from .provider_policy import policy_for
 
 _MAX_BODY = 1024 * 1024
 _REQUEST_DEADLINE = 10.0  # seconds for the whole request: DNS, connect, TLS, headers and body
+_RESET_DEADLINE = 25.0
+_RESET_REFRESH = 1800.0
+RESET_USAGE_PATH = "/api/oauth/usage?cedar_ember=1&skip_spend=1"
 _transport_lock = threading.RLock()
 _transport_generation = 0
 _active_connections = set()
@@ -134,7 +142,11 @@ class _DeadlineConnection(http.client.HTTPSConnection):
             if (self.cancelled.is_set() or self.generation != _transport_generation
                     or not live_usage_allowed()):
                 raise OSError("Claude usage request revoked")
+            self._before_transmit()
             return super().send(data)
+
+    def _before_transmit(self):
+        pass
 
     def cancel(self):
         self.cancelled.set()
@@ -272,6 +284,67 @@ def _request(path, token):
             _active_connections.difference_update(connections)
 
 
+class _ResetConnection(_DeadlineConnection):
+    """Records that bytes may have left, so a lost reply is never called "not sent"."""
+    transmitting = False
+
+    def _before_transmit(self):
+        self.transmitting = True
+
+
+def _post_reset(org_id, token, payload):
+    """POST one reset. Returns (transmission_started, status, body); never raises."""
+    connection = timer = None
+    try:
+        generation = _transport_admit()
+        deadline = time.monotonic() + _RESET_DEADLINE
+        connection = _ResetConnection("api.anthropic.com", deadline=deadline, generation=generation,
+                                      context=ssl.create_default_context(), timeout=_RESET_DEADLINE)
+        with _registry_lock:
+            _active_connections.add(connection)
+        if not _transport_current(generation):
+            return False, None, None
+        timer = threading.Timer(_RESET_DEADLINE, connection.cancel)
+        timer.daemon = True
+        timer.start()
+        # http.client follows no redirects and reads no proxy settings.
+        connection.request("POST", "/api/organizations/" + urllib.parse.quote(org_id, safe="")
+                           + "/reset_rate_limits", body=json.dumps(payload).encode(), headers={
+                               "Authorization": "Bearer " + token, "anthropic-beta": "oauth-2025-04-20",
+                               "Content-Type": "application/json",
+                               "User-Agent": "Branchglance/" + product.VERSION})
+        response = connection.getresponse()
+        status, body = response.status, None
+        if status == 200:
+            data = bytearray()
+            while len(data) <= _MAX_BODY:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                _bound_read(response, [connection], remaining)
+                chunk = response.read1(min(65536, _MAX_BODY + 1 - len(data)))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if len(data) <= _MAX_BODY:
+                body = json.loads(data) if data else None
+        if not _transport_current(generation):
+            return connection.transmitting, None, None
+        return connection.transmitting, status, body
+    except Exception:
+        return bool(connection and connection.transmitting), None, None
+    finally:
+        if timer:
+            timer.cancel()
+        if connection:
+            with _registry_lock:
+                _active_connections.discard(connection)
+            try:
+                connection.close()
+            except OSError:
+                pass
+
+
 def _retry_after(value, now):
     try:
         delay = float(value)
@@ -284,10 +357,16 @@ def _retry_after(value, now):
 
 
 class ClaudeUsageRefresher:
-    def __init__(self, root=None, *, clock=time.time, request=None):
+    def __init__(self, root=None, *, clock=time.time, request=None, post=None, read_resets=False):
         self.root = Path(root) if root is not None else product.state_root()
         self.clock = clock
         self.request = request or _request
+        self.post = post or _post_reset
+        self._reads_resets = read_resets
+        self._resets = None
+        self._resets_next = 0.0
+        self._resets_for = None
+        self._reset_retry_until = 0.0
         self._lock = threading.RLock()
         self._poll_lock = threading.Lock()
         self._stop = threading.Event()
@@ -355,6 +434,7 @@ class ClaudeUsageRefresher:
         if fingerprint != self._fingerprint:
             self._fingerprint, self._binding, self._sample = fingerprint, None, {}
             self._rejected = None
+            self._resets, self._resets_next = None, 0.0
         return fingerprint
 
     def read(self, identity):
@@ -377,6 +457,92 @@ class ClaudeUsageRefresher:
                 return {}
             return {key: dict(value) for key, value in self._sample.items()}
 
+    def read_resets(self, identity):
+        """The last well-bound reset block, ids included, or None. For ``reset_use`` only."""
+        if not live_usage_allowed():
+            return None
+        credentials = _credentials()
+        with self._lock:
+            fingerprint = self._observe(credentials)
+            resets = self._resets
+            if (resets is None or not identity or not credentials
+                    or credentials[1] <= (self.clock() + 60) * 1000 or self._rejected == fingerprint
+                    or self._binding != (fingerprint, identity.generation)):
+                return None
+            current = claude_identity.current_identity()
+            if (not current or current.generation != identity.generation
+                    or resets[1] < current.changed_at):
+                return None
+            return json.loads(resets[0])
+
+    def refresh(self, timeout=25):
+        """Read usage and resets now, past the schedule but never past a shared cooldown.
+
+        Returns the time the cooldown ends when it blocks the read, else None.
+        """
+        if not live_usage_allowed() or self._stop.is_set() or not self.acquire():
+            return None
+        if not self._poll_lock.acquire(timeout=timeout):
+            return None
+        try:
+            if self.clock() >= self._retry_until:
+                self._poll(force=True)
+            return self._retry_until if self.clock() < self._retry_until else None
+        finally:
+            self._poll_lock.release()
+
+    def use_reset(self, account_uuid, org_id, grant_id, request_id, before_send):
+        """Spend one reset. ``before_send`` must durably save the attempt and return True.
+
+        Returns (state, detail): "blocked" (nothing was saved or sent), "not_saved",
+        "not_sent", "refused" with an HTTP status, "result" with the server's word,
+        or "unconfirmed".
+        """
+        if not live_usage_allowed() or self._stop.is_set():
+            return "blocked", "off"
+        now = self.clock()
+        if now < self._retry_until:
+            return "blocked", "cooldown"
+        if now < self._reset_retry_until:
+            return "blocked", "cooldown"
+        credentials = _credentials()
+        if (not credentials or credentials[1] <= (now + 60) * 1000
+                or "user:profile" not in credentials[2]):
+            return "blocked", "sign_in"
+        try:
+            status, _headers, body = self.request("/api/oauth/profile", credentials[0])
+        except Exception:
+            return "blocked", "unreachable"
+        if status in (401, 403):
+            return "blocked", "sign_in"
+        account = body.get("account") if status == 200 and isinstance(body, dict) else None
+        org = body.get("organization") if status == 200 and isinstance(body, dict) else None
+        if not isinstance(account, dict) or not isinstance(org, dict):
+            return "blocked", "unreachable"
+        if (account.get("uuid"), org.get("uuid")) != (account_uuid, org_id):
+            return "blocked", "account_changed"
+        latest = _credentials() if live_usage_allowed() else None
+        if not latest or _fingerprint(latest) != _fingerprint(credentials) or self._stop.is_set():
+            return "blocked", "off" if not live_usage_allowed() else "account_changed"
+        if not before_send():
+            return "not_saved", None
+        started, status, body = self.post(org_id, credentials[0], {
+            "program": "cedar_ember", "grant_id": grant_id, "request_id": request_id})
+        if not started:
+            return "not_sent", None
+        if status == 429:
+            self._reset_retry_until = self.clock() + 60
+        if status in (400, 401, 403, 404, 429):
+            return "refused", status
+        result = body.get("result") if status == 200 and isinstance(body, dict) else None
+        if isinstance(result, str) and result in (
+                "reset", "already_used", "not_limited", "cooldown", "ineligible"):
+            return "result", result
+        return "unconfirmed", None
+
+    def reset_retry_until(self):
+        return max(self._retry_until, self._reset_retry_until)
+
     def poll(self):
         if not live_usage_allowed() or self._owner is None or not self._poll_lock.acquire(blocking=False):
             return
@@ -385,7 +551,7 @@ class ClaudeUsageRefresher:
         finally:
             self._poll_lock.release()
 
-    def _poll(self):
+    def _poll(self, force=False):
         now = self.clock()
         with self._lock:
             revocation = self._revocation
@@ -398,8 +564,10 @@ class ClaudeUsageRefresher:
             with self._lock:
                 self._sample, self._binding = {}, None
             return
+        resets_due = self._reads_resets and (
+            force or now >= self._resets_next or self._resets_for != identity.fingerprint)
         code_usage = claude_identity.read_claude_code_usage(identity, now=now)
-        if fresh(code_usage, 180, now):
+        if not force and not resets_due and fresh(code_usage, 180, now):
             with self._lock:
                 if now >= max(self._next, self._retry_until):
                     self._next = now + random.uniform(165, 195)
@@ -413,7 +581,7 @@ class ClaudeUsageRefresher:
                     or fingerprint == self._rejected):
                 self._sample, self._binding = {}, None
                 return
-            if now < max(self._next, self._retry_until):
+            if now < (self._retry_until if force else max(self._next, self._retry_until)):
                 return
         started = self.clock()
         try:
@@ -450,17 +618,40 @@ class ClaudeUsageRefresher:
                     return
             if not live_usage_allowed() or revocation != self._revocation:
                 return
-            status, headers, body = self.request("/api/oauth/usage", credentials[0])
-            if not live_usage_allowed() or revocation != self._revocation:
-                return
-            if status != 200:
-                self._error(status, headers, fingerprint)
-                return
-            received = self.clock()
-            parsed = claude_statusline.parse_live_usage(body, observed_at=received)
-            sample = {name: {k: window[k] for k in ("used_percentage", "resets_at", "receivedAt")}
-                      for name, window in parsed.items() if window.get("crossCheckPassed")}
-            if not sample:
+            sample, cleared = {}, ()
+            if resets_due:
+                with self._lock:
+                    self._resets, self._resets_for = None, identity.fingerprint
+                    self._resets_next = now + _RESET_REFRESH
+                try:
+                    status, headers, body = self.request(RESET_USAGE_PATH, credentials[0])
+                except Exception:
+                    status, headers, body = None, {}, None
+                if not live_usage_allowed() or revocation != self._revocation:
+                    return
+                if status == 429:
+                    self._error(status, headers, fingerprint)
+                    return
+                if status == 200 and isinstance(body, dict):
+                    received = self.clock()
+                    block = body.get("cedar_ember")
+                    if isinstance(block, dict):
+                        with self._lock:
+                            self._resets = (json.dumps(block), received)
+                    try:
+                        sample, cleared = self._parse(body, received)
+                    except Exception:
+                        sample, cleared = {}, ()
+            if not sample and not cleared:
+                status, headers, body = self.request("/api/oauth/usage", credentials[0])
+                if not live_usage_allowed() or revocation != self._revocation:
+                    return
+                if status != 200:
+                    self._error(status, headers, fingerprint)
+                    return
+                received = self.clock()
+                sample, cleared = self._parse(body, received)
+            if not sample and not cleared:
                 self._error(0, {}, fingerprint)
                 return
             latest = claude_identity.current_identity()
@@ -474,10 +665,26 @@ class ClaudeUsageRefresher:
                     return
                 self._binding = (fingerprint, identity.generation)
                 self._sample = sample
+                for name in cleared:
+                    claude_statusline.clear_window(identity.fingerprint, name, received)
                 self._failures = 0
                 self._next = received + random.uniform(165, 195)
         except Exception:
             self._error(0, {}, fingerprint)
+
+    @staticmethod
+    def _parse(body, received):
+        parsed = claude_statusline.parse_live_usage(body, observed_at=received)
+        sample = {name: {k: window[k] for k in ("used_percentage", "resets_at", "receivedAt")}
+                  for name, window in parsed.items() if window.get("crossCheckPassed")}
+        limits = body.get("limits") if isinstance(body, dict) else None
+        busy = {item.get("kind") for item in limits or () if isinstance(item, dict)
+                and (item.get("percent") not in (0, None) or item.get("resets_at") is not None)
+                } if isinstance(limits, list) or limits is None else {"session", "weekly_all"}
+        cleared = tuple(name for name, kind in (("five_hour", "session"), ("seven_day", "weekly_all"))
+                        if name in parsed and parsed[name]["used_percentage"] == 0
+                        and parsed[name]["resets_at"] is None and kind not in busy)
+        return sample, cleared
 
     def _error(self, status, headers, fingerprint):
         with self._lock:
@@ -515,13 +722,14 @@ class ClaudeUsageRefresher:
         _revoke_transports()
         with self._lock:
             self._revocation += 1
-            self._binding, self._sample = None, {}
+            self._binding, self._sample, self._resets = None, {}, None
+            self._resets_next = 0.0
         if self._thread and self._thread is not threading.current_thread():
             self._thread.join(timeout=21)
         # Keep the OS lock until process exit; no second in-process server may poll.
 
 
-REFRESHER = ClaudeUsageRefresher()
+REFRESHER = ClaudeUsageRefresher(read_resets=True)
 
 
 def fresh(sample, max_age, now=None):
