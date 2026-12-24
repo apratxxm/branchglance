@@ -302,6 +302,8 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 #dashboard-view .iw .i-tab:is([aria-pressed=true],:hover){color:#fff;}
 #dashboard-view .iw .i-tab[aria-pressed=true]{font-weight:600;}
 #dashboard-view .iw .i-tab+.i-tab{margin-left:12px;}
+.iw [data-id=chats] .i-h{gap:8px;}
+#dashboard-view .iw .i-tab:focus-visible{outline-offset:2px;border-radius:3px;}
 .iw .i-none{margin:0;}
 .iw .i-h .i-a{min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .iw .i-b{position:relative;z-index:2;min-height:170px;}
@@ -398,6 +400,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw.nar .i-hero{grid-template-columns:minmax(0,1fr);}
 .iw.nar .i-px{grid-area:4/1;margin-top:10px;}
 .iw.nar .i-sp2{grid-area:5/1;}
+.iw.nar .i-under{grid-area:6/1;}
 .iw.nar .i-g{grid-template-columns:minmax(0,1fr);}
 .iw.nar .wk svg{margin-bottom:6px;}
 .iw.nar .i-totals>div{grid-template-columns:110px minmax(0,1fr) 100px;gap:8px;}

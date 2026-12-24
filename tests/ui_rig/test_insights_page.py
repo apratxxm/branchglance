@@ -239,8 +239,7 @@ def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
     open_insights(page)
     for metric in ("tokens", "cost"):
         pick_metric(page, metric)
-        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(
-            "<1% of Claude past 100K" if codex else f"<1% {'spent' if metric == 'cost' else 'used'} past 100K")
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text("<1% past 100K")
         assert not page.evaluate(OVERFLOW), metric
 
 
@@ -291,7 +290,7 @@ def test_every_visible_button_is_known_and_works(page):
     open_insights(page)
     known = page.locator(f"{ui.INSIGHTS} button:visible").evaluate_all(
         "els => els.map(e => e.getAttribute('data-dashboard-action') || e.getAttribute('data-dashboard-range') || e.getAttribute('data-i'))")
-    assert all(name in ("set-plan", "30d") for name in known), known
+    assert all(name in ("set-plan", "30d", "chats", "longest") for name in known), known
     click(page, '.li[data-s^="c:"]')
     expect(page.locator(SHOW_ALL)).to_be_visible()
     page.locator(SHOW_ALL).click()
@@ -342,7 +341,7 @@ def test_replay_plays_the_chosen_time_with_the_chosen_filters_and_gives_them_bac
     expect(page.locator(f"{PAGE}.play")).to_have_count(0, timeout=9000)
     seen = page.evaluate("() => [[...window.__lit].sort((a, b) => a - b), [...window.__providers], [...window.__names]]")
     assert seen[0] == sorted(int(day[2:]) for day in picked), "only the chosen days fill in"
-    assert seen[1] == [chips[2]] or len(seen[1]) == 1
+    assert seen[1] == [chips[2]], "only the chosen provider fills in"
     assert [name.split("Up to ")[1] for name in seen[2] if "Up to" in name] == chips[:2] and all(name.startswith(chips[0]) for name in seen[2]), seen[2]
     assert page.locator(f"{ui.INSIGHTS} .i-chip").all_inner_texts() == chips
     assert total.inner_text() == rest
@@ -545,13 +544,13 @@ def test_results_are_figures_under_named_columns_and_the_head_says_what_reviews_
 
     patch_breakdown(page, keep)
     open_insights(page)
-    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Done", "To fix", "Blocked"]
+    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Per job", "Done", "To fix", "Blocked"]
     shown = page.locator(f"{WORK} .rs").evaluate_all("els => els.map(e => [...e.querySelectorAll('b')].map(b => +b.textContent))")
     want = [sum(job["result"] == result for job in jobs) for result in ("ok", "mid", "bad")]
     assert [sum(column) for column in zip(*shown)] == want and all(want), shown
     # Each figure ends under its column's name.
     edges = page.evaluate("""work => { const right = e => e.getBoundingClientRect().right, all = q => [...document.querySelectorAll(work + ' ' + q)];
-      const names = all('svg > text.x').slice(2).map(right);
+      const names = all('svg > text.x').slice(3).map(right);
       return all('.rs').flatMap(row => [...row.querySelectorAll('b')].map((b, i) => Math.abs(right(b) - names[i]))); }""", WORK)
     assert max(edges) < 1.5, edges
     head = page.locator(f"{WORK} .i-a")
@@ -1084,3 +1083,107 @@ def test_a_moving_history_time_leaves_focus_on_replay(page):
       d.state.breakdown.value.coverage.lastIngestedAt = '2026-01-01T10:07:00Z'; d.state.renderKey = ''; d.render(); }""")
     expect(line).to_contain_text("Jan 1")
     expect(page.locator("#dashboard-replay")).to_be_focused()
+
+
+TIP_BOX = f"{ui.INSIGHTS} .i-tip"
+UNDER = f"{ui.INSIGHTS} .i-under span"
+TABS = f"{ui.INSIGHTS} .i-tab"
+WHOLE = "els => els.every(e => e.scrollWidth <= e.clientWidth)"
+
+
+def named(data, columns, rows):
+    return [dict(zip(data[columns], row)) for row in data[rows]]
+
+
+def test_a_finished_job_costs_what_its_kind_spent_over_what_it_finished(page):
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        page.locator(ui.OPEN).click()
+    wait_loaded(page)
+    data = response.value.json()
+    pick_metric(page, "cost")
+    kind = data["kinds"].index("review")
+    ended = [job for job in named(data, "jobColumns", "jobs") if job["kind"] == kind and job["end"] and job["tokens"] is not None]
+    done = sum(job["end"] == "finished" for job in ended)
+    want = shown(sum(job["cost"] for job in ended) / 1e6 / done)
+    slot = page.locator(f"{WORK} .rs[data-s='k:Review'] .pj")
+    expect(slot).to_have_text(want)
+    slot.hover()
+    expect(page.locator(f"{TIP_BOX} .tn")).to_have_text(f"{want} per finished job")
+    expect(page.locator(f"{TIP_BOX} .t2")).to_contain_text(f"{done} finished, {len(ended) - done} not")
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+
+
+def test_many_jobs_without_a_result_are_said_without_pointing(page):
+    from fixture_server import breakdown
+
+    page.route("**/api/ledger/breakdown?*", lambda route: route.fulfill(
+        json=breakdown(parse_qs(urlsplit(route.request.url).query)["range"][0], "noresult")))
+    open_insights(page)
+    expect(page.locator(f"{WORK} .i-a")).to_have_text(re.compile(r"^\d+ jobs left no result$"))
+    expect(page.locator(f"{WORK} .pj.part")).to_have_count(1)
+    for spot in (f"{WORK} .i-a span", f"{WORK} .pj.part"):
+        page.locator(spot).hover()
+        expect(page.locator(f"{TIP_BOX} .t2")).to_be_visible()
+        assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE), spot
+
+
+def test_an_older_payload_shows_none_of_the_newer_figures(page):
+    def older(data):
+        for name, rows, keep in (("columns", "rows", 13), ("jobColumns", "jobs", 9)):
+            data[name] = data[name][:keep]
+            data[rows] = [row[:keep] for row in data[rows]]
+        del data["breaks"]
+
+    patch_breakdown(page, older)
+    open_insights(page)
+    expect(page.locator(UNDER)).to_have_count(0)
+    assert not "".join(page.locator(f"{WORK} .pj").all_text_contents()).strip()
+    assert page.locator(f"{WORK} .rs b").count(), "how jobs ended still shows"
+    page.locator(f"{ui.INSIGHTS} [data-i=longest]").click()
+    expect(page.locator(PAGE)).to_be_visible()
+
+
+def test_the_longest_chats_are_one_key_away_and_keep_the_selection(page):
+    open_insights(page)
+    click(page, '.i-pv [data-s="p:Claude"]')
+    chats, longest = page.locator(TABS).nth(0), page.locator(TABS).nth(1)
+    expect(chats).to_have_attribute("aria-pressed", "true")
+    chats.focus()
+    page.keyboard.press("Tab")
+    expect(longest).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(longest).to_have_attribute("aria-pressed", "true")
+    expect(longest).to_be_focused()
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(re.compile(r"^\d+ of \d+ known$"))
+    sizes = [int(text.rstrip("K")) for text in page.locator(f"{ui.INSIGHTS} [data-id=chats] .li b").all_inner_texts()]
+    assert sizes and sizes == sorted(sizes, reverse=True), sizes
+    expect(page.locator(f"{ui.INSIGHTS} .i-hl .nm")).to_have_text("Claude")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Space")
+    expect(chats).to_have_attribute("aria-pressed", "true")
+
+
+@pytest.mark.parametrize("width", (720, 360))
+def test_the_notes_under_the_parts_fit_and_explain_themselves(page, width):
+    if width == 360:
+        page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+    open_insights(page)
+    pick_metric(page, "cost")
+    notes = page.locator(UNDER)
+    expect(notes).to_have_count(2)
+    expect(notes.nth(0)).to_have_text(re.compile(r"^\d+% thinking$"))
+    expect(notes.nth(1)).to_have_text(re.compile(r"^\$[\d,.]+\+? after breaks over 1 hour$"))
+    box = page.evaluate("""() => { const b = q => document.querySelector('#dashboard-insights ' + q).getBoundingClientRect();
+      const n = [...document.querySelectorAll('#dashboard-insights .i-under span')].map(e => e.getBoundingClientRect()), bar = b('.i-sp2'), hero = b('.i-hero');
+      return {gap: n[1].left - n[0].right, below: n[0].top - bar.bottom, right: hero.right - n[1].right, wide: bar.width / hero.width}; }""")
+    assert box["gap"] >= 8 and box["below"] >= 0 and box["right"] >= 0, box
+    assert box["wide"] > (.8 if width == 360 else .4), "the parts bar keeps its width"
+    for index, text in enumerate(("Output spent thinking", "Old text re-sent")):
+        notes.nth(index).hover()
+        expect(page.locator(f"{TIP_BOX} .tn")).to_contain_text(text)
+        assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+    pick_metric(page, "tokens")
+    expect(notes.nth(1)).to_have_text(re.compile(r"^[\d.]+[KMB]\+? after breaks over 1 hour$"))
+    # Codex has no break data, so its own view leaves the note out.
+    click(page, '.i-pv [data-s="p:Codex"]')
+    expect(page.locator(UNDER).filter(has_text="after breaks")).to_have_count(0)

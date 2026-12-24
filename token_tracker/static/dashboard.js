@@ -547,8 +547,8 @@ const InsightsPage=(()=>{
         const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
         const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
         // "<1%" here: "under 1%" is cut off beside the title.
-        if(base)return `<span class="pe" tabindex="0" data-tip="Share of these chats' ${codexShown?"Claude ":""}${cost?"cost":"use"}&#10;${verb()} with over 100K tokens of context">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} past 100K</span>`;
-        return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":"this"} ${cost?"cost":"use"}`;
+        if(base)return `<span class="pe" tabindex="0" data-tip="Share of ${codexShown?"Claude":"these chats'"} ${cost?"cost":"use"}&#10;with over 100K of context">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} past 100K</span>`;
+        return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
       }};
   }
 
@@ -666,7 +666,7 @@ const InsightsPage=(()=>{
         if(results&&work.length&&work.every(p=>p.endsWith("Review"))){const v=found(on);if(tot(v))return reviewText(v,narrow);}
         // The columns already say how jobs ended, so the head says what the reviews found.
         const left=jw?jobKinds.map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
-        if(left)return `<span tabindex="0" data-tip="Dimmed prices leave these jobs out&#10;A job counts whole, under its main model and start time">${left.toLocaleString("en-US")} ${left===1?"job":"jobs"} left no result</span>`;
+        if(left)return `<span tabindex="0" data-tip="Dimmed prices skip them&#10;Jobs count by their main model">${left.toLocaleString("en-US")} ${left===1?"job":"jobs"} left no result</span>`;
         const serious=rcol?found(on)[0]:0;
         if(serious)return `Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`;
         if(results)return counts(ended)||"No finished jobs";
@@ -805,9 +805,9 @@ const InsightsPage=(()=>{
   function underParts(mine,g){
     const think=C.thinking(mine),b=M().breaks,rows=b?b.rows.filter(f=>g(f)>0):[],known=rows.filter(f=>!cost||f.usd!=null),v=known.reduce((a,f)=>a+value(f)*g(f),0),share=b?.requests?b.tracked/b.requests:0;
     const said=mine.reduce((a,f)=>a+f.thinkOf,0),out=mine.reduce((a,f)=>a+(f.tok?f.tok[0]:0),0),times=rows.reduce((a,f)=>a+f.n,0);
-    return `<div style="flex-basis:${partShare}%">`+(think==null?"":`<span tabindex="0" data-tip="Share of output tokens spent thinking&#10;${said<out*.995?`known for ${C.pct(said/out)} of the output`:"known for all of the output"}">${C.pct(think)} thinking</span>`)+"</div>"
+    return `<div style="flex-basis:${partShare}%">`+(think==null?"":`<span tabindex="0" data-tip="Output spent thinking&#10;${said<out*.995?`known for ${C.pct(said/out)} of the output`:"known for all of the output"}">${C.pct(think)} thinking</span>`)+"</div>"
       // Until most requests carry the count, the figure is only a floor.
-      +(v>0?`<span tabindex="0" data-tip="Old text sent again as new input, ${times.toLocaleString("en-US")} ${times===1?"time":"times"}&#10;Claude only, checked on ${C.pct(share)} of its requests">${fmt(v)}${share<.8||known.length<rows.length?"+":""} after breaks over 1 hour</span>`:"");
+      +(v>0?`<span tabindex="0" data-tip="Old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}&#10;Claude only, ${C.pct(share)} checked">${fmt(v)}${share<.8||known.length<rows.length?"+":""} after breaks over 1 hour</span>`:"");
   }
   function paint(){
     if(!root||!panels.days)return;
