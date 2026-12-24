@@ -498,7 +498,7 @@ const InsightsPage=(()=>{
     const open=unfolded&&Boolean(others.m),modelRows=mo.length+(open?1:0),size=list=>list===mo?modelRows:list.length;
     const rcol=results&&!nar,rows=Math.max(modelRows,ko.length),H=nar?rows*40:open?Math.max(CAP,rows)*27:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
-    const cw=m.agents&&!nar?72:0;
+    const cw=m.agents&&!nar?84:0;
     const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?76:0,x1=w-kw-(rw?rw+18:0);
     // The shorter side sits centred against the longer one.
     const top=(list,n)=>(H-size(list)*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
