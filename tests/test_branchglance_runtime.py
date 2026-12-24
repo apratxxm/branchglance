@@ -1090,7 +1090,7 @@ def test_unified_tree_static_assets_have_no_source_switch_and_share_provider_tra
     assert 'parentKey' in app and 'graphValue.edges' in app
     assert 'GPT-' in app and 'family[0].toUpperCase()' in app
     assert 'is-codex-model' in refined and 'is-claude-model' in refined
-    assert 'grid-template-columns:minmax(0,1fr) 62px 112px 96px 80px' in refined
+    assert 'grid-template-columns:minmax(0,1fr) 112px 132px 72px' in refined
     assert '.runway-refined-title>.runway-agent-name{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' in refined
     assert '.runway-refined-title .runway-agent-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' in refined
     assert '.rr.provider-codex .rr-cd' in refined and '.rr.provider-claude .rr-cd' in refined
@@ -1102,8 +1102,8 @@ def test_unified_tree_static_assets_have_no_source_switch_and_share_provider_tra
     assert "ellipse 90px 18px at 80px 50%,color-mix(in srgb,var(--source-glow-primary) 11%,transparent),transparent 100%" in refined
     assert ".runway-refined-row::after{content:\"\";position:absolute;z-index:0;inset:0;border-radius:0;background:radial-gradient(" in refined
     assert ".chat[data-provider=\"Claude\"]>.row::after{background:radial-gradient(ellipse at 48% 110%,color-mix(in srgb,var(--claude-accent) 22%" in refined
-    # A stuck parent paints the panel colour so the surface stays continuous.
-    assert ".chat>.row.runway-root-stuck{background:#0e1017;" in refined
+    # A stuck parent is an opaque card face, so agent sheets pass under it.
+    assert "#chat-list .chat>.row{position:sticky;top:0;z-index:20;" in refined
     assert "background-color:var(--tree-claude-surface)" not in refined
     assert "background-color:var(--tree-codex-surface)" not in refined
     assert "linear-gradient(to bottom,var(--tree-claude-surface)" not in refined
@@ -1129,8 +1129,9 @@ def test_dashboard_assets_expose_insights_controls_without_settings_token_access
     assert 'window.TokenTrackerSetClockFormat' in dashboard
     assert 'TokenTrackerFormatModel' in dashboard
     assert 'X-Branchglance-Settings-Token' not in dashboard and 'settingsToken' not in dashboard
-    assert '.dash-views' in styles and 'prefers-reduced-motion:reduce' in styles
-    assert '.area-fill.claude' in styles and '.area-fill.codex' in styles
+    assert '.iw' in styles and 'prefers-reduced-motion:reduce' in styles
+    assert '/api/ledger/breakdown?range=' in dashboard
+    assert '--cx' in styles and '--cl' in styles
 
 
 @pytest.mark.parametrize("during", ["http", "limit_reset", pytest.param("window", marks=pytest.mark.skipif(

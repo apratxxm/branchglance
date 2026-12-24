@@ -34,7 +34,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 ### Collapsed
 
-On Windows, the collapsed widget is 328 px wide at 100% scaling. It is a thin strip with:
+On Windows, the collapsed widget is 600 px wide at 100% scaling, the same width as when open. It is a thin card with:
 
 - the local time (12- or 24-hour, set in Settings)
 - live chat counts
@@ -42,19 +42,19 @@ On Windows, the collapsed widget is 328 px wide at 100% scaling. It is a thin st
 
 On macOS, the widget collapses into the notch instead. See the [macOS guide](../macos/README.md).
 
-<p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="328"></p>
+<p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="600"></p>
 
 Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on.
 
 ### Expanded
 
-The dock runs left to right: **Insights**, **Settings** | **Refresh** | **Lock**, **Keep open**, **Recenter**. Refresh is an icon. Recenter is disabled while locked; its tooltip says “Unlock the widget to move it”.
+The toolbar starts with **Insights** and **Settings**, then **Keep open** and **Recenter**. Recenter is disabled while **Hold position** is on, in [Settings](#settings).
 
 The widget also shows the local clock, chat counts and search. Window controls minimize, fit, maximize or hide the widget to the tray. Press `/` or `Ctrl+K` to search.
 
 ### Providers and colours
 
-Codex and Claude share one tree. Codex rows use a blue-violet accent; Claude rows use orange, and a Claude parent chat has a warm background. Both providers' limits share the 5-hour and weekly bands, each with its own reset time in its own colour. A provider with no data is left out.
+Codex and Claude share one list of cards. Codex uses a blue-violet accent and Claude uses orange. A soft light circles the cards that are working; it rests 10 seconds after the pointer leaves the widget, and is off under reduced motion. Both providers' limits share the 5-hour and weekly bands, each with its own reset time in its own colour. A provider with no data is left out.
 
 ### Tray and shortcut
 
@@ -62,7 +62,7 @@ The tray icon menu has **Show / hide**, **Inspection shortcut** (Ctrl+Shift+T, C
 
 ## The chat tree
 
-Each root chat is a row, with its subagents nested beneath it, ordered by recent activity. Large trees scroll within the expanded window, and a stopped chat stays visible for 15 minutes. Rows share column tracks, so title, model, activity, branch and elapsed time line up down the tree. In the expanded tree, long titles wrap; in tighter layouts they can be shortened.
+Each root chat is a card, ordered by recent activity, with its subagents on darker sheets under it, each nested under the agent that started it. Agents are folded away until the pointer rests on their chat, and one chat is open at a time. Keyboard focus opens them at once, on touch you tap, and a search shows them all. Long lists scroll, and a stopped chat stays visible for 15 minutes. Long titles are cut short.
 
 **What a row shows**
 
@@ -112,6 +112,7 @@ Clear the query, or press Escape, to go back to the tree.
 
 Each provider has a **5-hour** band and a **weekly** band. Both show percent used, from 0 to 100%. Turning amber above 50% and red above 80%, they give you time to plan before you hit a limit.
 
+- An arrow shows your pace: the share of the limit used against the share of the window gone. It reads **Too fast**, **On pace** or **Slow, room to spare**, and is hidden for the first 5% of a window.
 - The countdown shows when the provider said the limit resets. Zero on the countdown does not mean the limit has reset. Branchglance waits for a real sample that shows the reset.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.
 - Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, with their expiry in the tooltip, and drop off when they expire.
@@ -120,32 +121,36 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 ## Insights
 
-Open **Insights** from the dock. The top line is the total for the range and metric you pick, with the split between providers. Click a provider's name to leave it out.
+Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and what the cost went on: **Writing answers**, **Reading new text** and **Re-reading old text**. A part past half the bar is drawn short, with a break mark.
 
-Below it are three graphs. Move between them with the arrows, the Left and Right keys, or their names:
+Below it are three panels:
 
-- **Usage** has one bar per day, or per hour for 24h. Point at a bar to see that day's numbers.
-- **Models** shows each model's share. Point at a slice to see its tokens, its cost and the work it did.
-- **Work** shows each kind of work, such as building or reviewing, and the models that did it. It needs [usage history](CONFIGURATION.md#usage-ledger-and-by-work).
+- **Each day** (or **Each hour** for 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit.
+- **Chats** lists your five largest chats and how much each spent past 100,000 prompt tokens. Codex doesn't record that size.
+- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, it shows how they ended (done, to fix or blocked) and how many review findings were high.
 
-Other things to know:
+Chats, work and results need [usage history](CONFIGURATION.md#usage-ledger-and-by-work). Without it you still see the days and model totals.
+
+How to use it:
 
 - Choose **24h**, **7d** or **30d**, and **Tokens** or **Cost**.
-- Cost is an estimate at API prices, not a bill. A partial cost shows as a lower bound (≥). Prices for other vendors' models used through Claude Code come from each vendor's own page, last checked on 2026-12-22; off-peak rates can differ. Gemini 3.6 Flash and 3.8 Flash use the launch discount that ends on 2026-12-31, so their cost shows as a lower bound.
-- **Plan value** is the last 30 days' cost at API prices over what you pay. Set the price in Settings.
-- More than six models, or five kinds of work, fold into one slice.
+- Click a provider, day, chat, model or kind of work to filter the rest. Picks of the same type add up ("or"); different types narrow ("only"). **Clear**, or Escape, removes them.
+- Point at anything for its numbers. **Replay** builds the period up again.
+- More than five models fold into **Other models**; click it to list them.
+- Cost is an estimate at API prices, not a bill. A `+` marks a cost that could only partly be priced, so it is at least that much. Prices for other vendors' models used through Claude Code come from each vendor's own page, last checked on 2026-12-22; off-peak rates can differ. Gemini 3.6 Flash and 3.8 Flash use the launch discount that ends on 2026-12-31, so their cost is marked the same way.
+- **Plan value** is the last 30 days' cost at API prices over what you pay. It says "at least" when history or prices are missing. Set the price in Settings.
 
-Use it to see what is eating your allowance: a model you didn't mean to use, a heavy day, or low cache reuse. It doesn't break usage down by individual chat.
+Use it to see what is eating your allowance: a long chat re-reading itself, a model you didn't mean to use, or a heavy day.
 
 ## Settings
 
 The **Settings** tab sits next to Insights:
 
-1. **Widget:** the monitor (when you have more than one), 12- or 24-hour time, and the shortcut that opens the tree.
+1. **Widget:** the monitor (when you have more than one), 12- or 24-hour time, **Hold position** (stops the widget being dragged or recentred), and the shortcut that opens the tree.
 2. **Providers:** show or hide each provider's limits (**Auto** leaves out limits your plan doesn't have), and what you pay for it each month.
 3. **More:** **Resets, Claude and history** opens a page inside Settings, with the [reset actions](#reset-actions), [Claude options](#claude-code) and saved usage history. **Report a bug** builds a privacy-filtered report to copy; see [Attaching a debug report](CONTRIBUTING.md#attaching-a-debug-report).
 
-Lock, Keep open and Recenter are on the widget's own toolbar.
+Keep open and Recenter are on the widget's own toolbar.
 
 Close the panel with **×** or **Escape** to return to the widget. Focus returns to the button that opened it.
 
@@ -179,7 +184,7 @@ Installing, updating, rolling back and uninstalling are covered in the [install 
 - **Search with filters.** `is:needs` gives you a queue of chats to answer. `is:failed` after a long run shows what to retry.
 - **Plan around the weekly band,** not just the 5-hour one. Check Insights → 7d before a big parallel run.
 - **Arm `continue` before a limit hits.** After the next verified reset, Branchglance queues `continue` for the chats you picked, so they can pick up again without you.
-- **Lock the widget** on a multi-monitor setup, and use Recenter after docking or undocking a laptop.
+- **Turn on Hold position** on a multi-monitor setup, and turn it off to use Recenter after docking or undocking a laptop.
 
 ## Limits of what it knows
 

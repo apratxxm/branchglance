@@ -153,7 +153,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="branchglance-screenshots-") as profile:
             if args.routing:
-                captures = [(f"tree&routing={kind}", f"routing-{kind}.png", 560, 420, args.output_dir) for kind in args.routing]
+                captures = [(f"tree&routing={kind}", f"routing-{kind}.png", 600, 420, args.output_dir) for kind in args.routing]
             elif args.insights_only:
                 captures = [(f"insights-{item}", f"insights-{item}.png", 720, 608, args.output_dir) for item in ranges]
                 captures.append(("insights-30d-work", "insights-30d-work.png", 720, 608, args.output_dir))
@@ -162,9 +162,9 @@ def main():
             else:
                 docs_images = DOCS_IMAGES if args.docs_images else args.output_dir
                 insights_7d_name = "insights.png" if args.docs_images else "insights-7d.png"
-                captures = [("collapsed", "widget-collapsed.png", 328, 110, args.output_dir),
-                            ("tree", "tree-expanded.png", 560, 420, args.output_dir),
-                            ("tree-dock-row", "widget-dock-row.png", 560, 420, args.output_dir),
+                captures = [("collapsed", "widget-collapsed.png", 600, 126, args.output_dir),
+                            ("tree", "tree-expanded.png", 600, 420, args.output_dir),
+                            ("tree-dock-row", "widget-dock-row.png", 600, 420, args.output_dir),
                             ("insights-24h", "insights.png", 720, 608, args.output_dir),
                             ("insights-7d", insights_7d_name, 720, 608, docs_images),
                             ("settings", "settings.png", 720, 608, docs_images)]

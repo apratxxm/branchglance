@@ -302,7 +302,7 @@ for(const previouslySeen of [false,true]){
   assert.match(css,/\.ag\.runway-agent \.runway-refined-title\{grid-column:1\/3;\}/,'the child name takes over the freed timing column');
   for(const [index,markup] of rendered.entries()){
     const activity=markup.match(/data-runway-slot="activity-column"[^>]*>([\s\S]*?)<\/span><span data-runway-slot="path-column"/)?.[1]||'';
-    const tokens=markup.match(/data-runway-slot="tokens"[^>]*>([\s\S]*?)<\/span><\/div>/)?.[1]||'';
+    const tokens=markup.match(/data-runway-slot="tokens"[^>]*>([\s\S]*?)<\/span><i data-runway-slot="wash"/)?.[1]||'';
     const leaves=['A: orchestrator','A: keyboard','A: tests'];
     assert.doesNotMatch(activity,/Cache \d+%/,`row ${index} keeps cache out of activity`);
     assert.equal((activity.match(/class="[^"]*\brunway-activity\b[^"]*"/g)||[]).length,1,`row ${index} activity markup: ${activity}`);
@@ -524,7 +524,8 @@ for(const previouslySeen of [false,true]){
   const template=css.match(/\.runway-refined-row\{\s*grid-template-columns:([^;]+);/)?.[1];
   assert.ok(template,"the inspect row declares shared tracks");
   assert.doesNotMatch(css,/\.ag\.runway-agent \.runway-refined-row:has\(/,'a child row never switches to its own layout; it keeps the parent single-band tracks');
-  assert.doesNotMatch(css,/\.ag\.runway-agent \.runway-refined-row\{[^}]*grid-template-(?:columns|rows):/,'children inherit the exact parent columns and rows');
+  // A child sits in an inset sheet, so only its third track is 8px narrower: that keeps status and tokens on the parent's axes.
+  assert.deepEqual([...css.matchAll(/\.ag\.runway-agent \.runway-refined-row\{[^}]*?(grid-template-(?:columns|rows):[^;}]+)/g)].map(m=>m[1]),['grid-template-columns:minmax(0,1fr) 112px 124px 72px'],'children inherit the parent rows, and differ in one inset-compensating track');
   assert.doesNotMatch(css,/\.ag\.runway-agent[^{]*\.runway-refined-(?:timing|status|activity|path|tokens)\{[^}]*grid-(?:column|row):/,'child status, activity, path and token cells sit in the same column and row as the parent cells');
   // The only child-specific placement: a child has no timing cell (its timer is in the status column), so its name spans the title and timing tracks.
   const childTitleRules=[...css.matchAll(/\.ag\.runway-agent[^{]*\.runway-refined-title\{([^}]*grid-(?:column|row):[^}]*)\}/g)].map(m=>m[1]);
@@ -535,7 +536,7 @@ for(const previouslySeen of [false,true]){
   assert.equal(centers.length,6);
   assert.equal(x-gap+10,556,"the six fixed-minimum tracks fit the inspect viewport exactly");
   for(const selector of ['.runway-refined-timing{','.runway-refined-status{','.runway-refined-activity{','.runway-refined-path{','.runway-refined-tokens{'])assert.ok(css.includes(selector),selector+" uses a shared row track");
-  assert.match(css,/\.ag\.runway-agent \.runway-refined-row\{padding-left:30px/,"children keep the exact parent row grid inset");
+  assert.match(css,/#chat-list \.ag\.runway-agent \.runway-refined-row\{[^}]*padding:0 10px 0 16px\}/,"agent sheets inset their rows; depth comes from the sheet margin");
   assert.match(css,/\.runway-model-name\.is-codex-model\{color:#b3a8ff;text-shadow:/);
   assert.match(css,/\.runway-model-name\.is-claude-model\{color:#f0a06e/);
   assert.match(css,/--tree-claude-surface:#19130f/,"Claude keeps the darker surface token");
@@ -543,7 +544,7 @@ for(const previouslySeen of [false,true]){
   assert.match(css,/\.ag\[data-provider="Claude"\]>.runway-agent-glance>.runway-refined-row\{[^}]*radial-gradient\(ellipse 90px 18px at 80px 50%,[^}]*var\(--claude-accent\) 9%[^}]*transparent 100%/,"Claude children use a softer transparent tint");
   assert.match(css,/\.ag\[data-provider="Codex"\]>.runway-agent-glance>.runway-refined-row\{[^}]*radial-gradient\(ellipse 90px 18px at 80px 50%,[^}]*var\(--source-glow-primary\) 11%[^}]*transparent 100%/,"OpenAI rows use a subtle transparent tint");
   assert.doesNotMatch(css,/\.runway-refined-row\{[^}]*background-color:/,"tree rows have no rectangular background fill");
-  assert.match(css,/\.chat>\.row\.runway-root-stuck\{background:#0e1017;/,"stuck parent rows paint the same colour as the panel, so the surface stays continuous");
+  assert.match(css,/#chat-list \.chat>\.row\{position:sticky;top:0;[^}]*background:linear-gradient\(/,"stuck parent cards are opaque, so agent sheets pass under them");
   assert.doesNotMatch(css,/\.chat\[data-provider=[^\n]+background-image:linear-gradient/,"provider rows have no full-width linear fills");
   assert.doesNotMatch(css,/radial-gradient\(ellipse (?:1[4-9][0-9]|[2-9][0-9]{2,})px/ ,"identity glow remains at most 140px wide");
   assert.match(css,/\.chat\[data-provider="Claude"\]>\.row::after\{background:radial-gradient\(ellipse at 48% 110%,color-mix\(in srgb,var\(--claude-accent\) 22%/,"Claude parents keep a warm, edgeless identifier glow");
@@ -599,3 +600,41 @@ console.log("unified agent tree contract checks passed");
   assert.match(row('/Users/a/proj'),/>proj<\/span>/);
   assert.doesNotMatch(row('/Users/a/proj'),/>\/U proj/);
 }
+
+// Cards: agent trees are closed at rest and nothing is remembered; live cards carry lamps; pace never guesses.
+{
+  const {T,node,context}=boot();
+  const stored=new Map(),removed=[];context.localStorage.setItem=(key,value)=>stored.set(key,value);
+  const worker={id:'w',key:'Claude:w',parentKey:'Claude:op',title:'Worker',model:'claude-haiku-5-5',status:'needs-input',pendingQuestion:'Which one?',pendingQuestionAt:ago(0),updatedAt:ago(1),...quota};
+  const chats=[claudeParent,worker];
+  const providers=[{name:'Claude',connected:true,chats,...quota}];
+  T.state.snapshot={generatedAt:ago(0),providerPolicies:policy,providers,graph:{revision:1,edges:{'Claude:op':null,'Claude:w':'Claude:op'}}};
+  T.renderChats(providers);
+  const markup=()=>node('#chat-list').innerHTML;
+  assert.match(markup(),/<button type="button"[^>]*class="runway-fold" data-action="fold" data-key="Claude:op" aria-expanded="false" aria-label="1 agent, 1 waiting"/,'closed at rest, and it still counts who waits');
+  assert.match(markup(),/class="runway-fold-waiting">, 1 waiting<\/span><svg/,'the arrow follows the whole label');
+  assert.match(markup(),/class="chat has-agents is-folded" data-key="Claude:op"/);
+  assert.match(markup(),/data-sub="Claude:w"/,'closed agents stay rendered, so they can slide');
+  assert.match(css,/#chat-list \.chat\.is-folded \.tray-full\{grid-template-rows:0fr;visibility:hidden;/,'closed agents take no height and leave the tab order');
+  const click=(target,pointerType='mouse')=>T.handleClick({pointerType,target:{closest:selector=>selector==='[data-action]'?target:null}});
+  const fold={dataset:{action:'fold',key:'Claude:op'}};
+  click(fold);assert.equal(T.state.openTree,null,'a mouse click on the arrow does nothing');
+  click(fold,'touch');assert.equal(T.state.openTree,'Claude:op','a tap opens');
+  T.renderChats(providers);
+  assert.match(markup(),/class="chat has-agents" data-key="Claude:op"/);
+  assert.match(markup(),/data-key="Claude:op" aria-expanded="true"/,'a refresh keeps the open tree');
+  click(fold,'touch');assert.equal(T.state.openTree,null,'a second tap closes');
+  assert.equal(stored.has('tokenTrackerRunwayFolded'),false,'nothing is remembered');
+
+  assert.match(markup(),/data-runway-slot="wash" class="runway-lamp runway-wash cl is-live"/,'a live card carries its light');
+  const failed=T.runwayTelemetryHTML({...claudeParent,provider:'Claude',status:'failed',stateDetail:'errored'},false);
+  assert.match(failed,/runway-lamp runway-wash cl"/,'a failed card has no live light');
+
+  const hour=3600000,view=(usedPercent,left,extra={})=>({hasValue:true,usedPercent,resetTarget:fixedNow+left,...extra});
+  assert.match(T.paceHTML(view(80,2.5*hour),'fiveHour'),/aria-label="Too fast: 80% used, 50% of the time gone"/);
+  assert.match(T.paceHTML(view(50,2.5*hour),'fiveHour'),/aria-label="On pace/);
+  assert.match(T.paceHTML(view(10,2.5*hour),'fiveHour'),/aria-label="Slow/);
+  assert.equal(T.paceHTML(view(3,4.9*hour),'fiveHour'),'','no verdict in the first minutes of a window');
+  for(const extra of [{hasValue:false},{lastKnown:true},{blocked:true},{expired:true}])assert.equal(T.paceHTML(view(80,2.5*hour,extra),'fiveHour'),'');
+}
+console.log("card tree, lamp and pace checks passed");

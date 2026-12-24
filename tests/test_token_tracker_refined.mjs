@@ -117,9 +117,9 @@ assert.doesNotMatch(node("#resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-bar"/);
 assert.match(css, /runway-refined-row \.runway-refined-path>\*\{grid-column:1;min-width:0;max-width:100%/);
-assert.match(css, /\.chat>\.row\{position:sticky;top:0;z-index:3;[^}]*background:transparent;/, "a resting parent lets the trunk line show through");
-assert.match(css, /\.chat>\.row\.runway-root-stuck\{background:#0e1017;box-shadow:[^}]+\}/, "a stuck parent covers children scrolling under it and casts a shadow");
-assert.match(css, /\.chat:has\(>\.runway-tree-connectors\)>\.row\.runway-root-stuck/);
+assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:0;z-index:20;[^}]*border-radius:15px;background:linear-gradient\(/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
+assert.match(css, /#chat-list \.chat>\.row\.has-question\{position:relative;top:auto/, "a parent holding its own question scrolls with the panel");
+assert.doesNotMatch(css, /runway-tree-connectors|runway-tree-dot/, "cards replace the tree joints and dots");
 assert.doesNotMatch(css, /#chat-list>\.chat:only-child/);
 
 const fireTimer = id => { const timer = timers.get(id); assert.ok(timer, `scheduled timer ${id} exists`); timers.delete(id); timer.callback(); };
@@ -158,20 +158,20 @@ const selectMode = async (active, { hover = false, focus = false, search = false
   T.setNotch(false, true); await flushBridge();
 };
 await selectMode(0);
-assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 110);
+assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 126);
 assert.ok(bodyClasses.has("compact-controls"));
 assert.equal(node("#widget-keep-open").hidden, false, "toolbar controls stay visible while the chat list is collapsed");
 assert.equal(node(".chats").inert, true, "collapsed chats remain inert until inspection");
 await selectMode(1);
-assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 110, "active work without inspection retains compact controls");
+assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 126, "active work without inspection retains compact controls");
 await selectMode(0, { hover: true });
-assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 110);
+assert.equal(T.notch.mode, "controls"); assert.equal(T.notchHeight(), 126);
 node("#chat-list").scrollHeight = 900;
 await selectMode(1, { search: true });
 assert.equal(T.notch.mode, "inspect"); assert.equal(T.notchHeight(), 420, "inspection content is capped at 420px");
 assert.deepEqual(bridgeCalls.map(args => args[3]), ["controls", "inspect"]);
 assert.ok(bridgeCalls.every(args => args.length === 4), "compact native bridge receives its fourth mode argument");
-assert.deepEqual(bridgeCalls.map(args => args[1]), [110, 420]);
+assert.deepEqual(bridgeCalls.map(args => args[1]), [126, 420]);
 // Once the monitor is known, the list grows to its usable height, and shrinks again with fewer rows.
 {
   const list = node("#chat-list"), onMonitor = (height, scale) => assert.equal(T.applyMonitorResult([{ id: "fit", scale, workArea: { x: 0, y: 0, width: 1920, height }, selected: true }], 0), true);
@@ -202,7 +202,7 @@ deferredBridge[1].reject(new Error("late bridge failure")); await flushBridge();
 assert.equal(deferredBridge.length, 3);
 assert.equal(deferredBridge[2].args[3], "controls", "a rejected older request does not erase the newer pending mode");
 deferredBridge[2].resolve(true); await flushBridge();
-assert.ok(T.notch.sent?.startsWith("controls:false:110:"));
+assert.ok(T.notch.sent?.startsWith("controls:false:126:"));
 
 let keepOpen = { keepOpen: false, keepOpenRevision: 4 }, keepWrites = [];
 context.window.pywebview.api.get_keep_open = async () => ({ ...keepOpen });
@@ -393,7 +393,7 @@ context.window.pywebview.api.begin_drag = async mode => {
 context.window.pywebview.api.end_drag = async (generation, commit) => { dragEnds.push([generation, commit]); return true; };
 const dragTarget = (interactive = false) => ({ closest(selector) {
   if (selector === ".compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region") return {};
-  if (selector.includes("button,input,textarea")) return interactive ? {} : null;
+  if (selector.startsWith("button,a,")) return interactive ? {} : null;
   return null;
 } });
 const settleDrag = () => new Promise(resolve => setImmediate(resolve));
@@ -423,11 +423,25 @@ for (const [eventType, dispatch] of [
   dispatch(); await settleDrag();
   assert.deepEqual(dragEnds.at(-1), [expectedGeneration, false], `${eventType} rolls back the matching accepted generation`);
 }
+// A release the page never receives: the next move without the button ends the drag once, keeping a moved window in place.
+for (const moved of [true, false]) {
+  const generation = nextGeneration, endsBefore = dragEnds.length;
+  const move = (screenX, buttons) => { for (const handler of windowListeners.get("mousemove")) handler({ screenX, screenY: 0, buttons }); };
+  dispatchDocument("mousedown", { target: dragTarget(false), button: 0, screenX: 0, screenY: 0 }); await settleDrag();
+  if (moved) move(20, 1);
+  move(30, 0); await settleDrag();
+  assert.deepEqual(dragEnds.slice(endsBefore), [[generation, moved]], `a lost release ends a ${moved ? "moved" : "held"} drag`);
+  assert.equal(T.notch.pressed, false, "a lost release leaves nothing pressed");
+  move(40, 0); endDrag(); await settleDrag();
+  assert.equal(dragEnds.length, endsBefore + 1, "the host is not told a second time");
+  startDrag(dragTarget(false)); await settleDrag(); endDrag(); await settleDrag();
+  assert.deepEqual(dragEnds.at(-1), [generation + 1, true], "the next drag starts normally");
+}
 const beginCount = dragBegins.length, endCount = dragEnds.length;
 startDrag(dragTarget(true)); endDrag();
 // The second gesture uses a non-left button and must also be ignored.
 dispatchDocument("mousedown", { target: dragTarget(false), button: 2 }); endDrag(); await settleDrag();
-assert.equal(dragBegins.length, beginCount, "buttons and non-left clicks are excluded from compact drag");
+assert.equal(dragBegins.length, beginCount, "a click on a button and non-left clicks start no compact drag");
 acceptCompactDrag = false; startDrag(dragTarget(false)); await settleDrag(); endDrag(); await settleDrag();
 assert.equal(dragEnds.length, endCount, "a native drag without an accepted generation never ends");
 
@@ -453,7 +467,7 @@ assert.match(node("#chat-list").innerHTML, /<div class="empty tree-empty">No act
 node("#popover").hidden = true; T.state.popover = null; T.state.searchOpen = false; T.state.query = "";
 T.state.snapshot = null; T.state.loading = false; T.state.refreshing = false; T.state.refreshPending = false;
 T.state.refreshPendingForce = false; T.state.live = null; T.state.watcher = null; T.notch.active = 0;
-const syncAge = node("#sync-age"), pendingStats = [];
+const syncAge = node("#toolbar-clock"), pendingStats = [];
 const freshSnapshot = { generatedAt: new Date(testNow).toISOString(), enabledProviders: ["Codex"], providers: [{ ...provider, chats: [] }] };
 context.fetch = async url => {
   if (url.startsWith("/api/stats")) return await new Promise(resolve => pendingStats.push(resolve));
@@ -464,16 +478,12 @@ const clickRefresh = async () => {
   T.handleClick({ target: { closest: selector => selector === "[data-action]" ? { dataset: { action: "refresh" } } : null } });
   await Promise.resolve();
   assert.equal(pendingStats.length, 1, "refresh waits on its stats request");
-  assert.match(syncAge.innerHTML, /<svg class="ic"/);
-  assert.match(syncAge.className, /\bis-loading\b/);
   assert.equal(syncAge.getAttribute("aria-busy"), "true");
 };
 await clickRefresh();
 pendingStats.shift()({ ok: true, json: async () => freshSnapshot });
 await new Promise(resolve => setImmediate(resolve));
-assert.doesNotMatch(syncAge.className, /\bis-loading\b/);
 assert.equal(syncAge.getAttribute("aria-busy"), "false");
-assert.match(syncAge.innerHTML, /<svg class="ic"/);
 const beforeClockTick = JSON.stringify(T.state.snapshot), beforeClockIntervals = intervalCalls.length;
 const expectedLocalTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hourCycle: "h12" }).format(new Date(testNow));
 T.tick();
@@ -484,9 +494,7 @@ assert.equal(intervalCalls.length, beforeClockIntervals, "the local clock reuses
 await clickRefresh();
 pendingStats.shift()({ ok: false, status: 503, json: async () => ({}) });
 await new Promise(resolve => setImmediate(resolve));
-assert.doesNotMatch(syncAge.className, /\bis-loading\b/);
 assert.equal(syncAge.getAttribute("aria-busy"), "false");
-assert.match(syncAge.innerHTML, /<svg class="ic"/);
 
 // Tall-root classification is driven by positive, visible layout geometry and settles through the existing RAF pass.
 const forestForGeometry = T.buildForest([{ ...provider, chats: [parent, child] }]);
@@ -552,9 +560,7 @@ assert.equal(scrollListeners[0].options?.passive, true, "layout scroll tracking 
 const onLayoutScroll = scrollListeners[0].handler;
 layoutClientHeight = 300; measuredRowHeight = 80; rootTop = 0; rowTop = 0; childOffset = 0; visibleAgentRows = [agentEl]; inspectGeometry();
 assert.equal(rowClasses.has("runway-root-stuck"), false, "a root at its own flow top uses the transparent rest surface");
-const svg = rootElement.children.find(el => el.classList?.contains("runway-tree-connectors"));
-assert.ok(svg, "one active child creates the root SVG");
-const restSvgSignature = svg.dataset.geometry;
+assert.equal(rootElement.children.length, 1, "no connector overlay is added to a card");
 const notchBeforeScroll = { mode: T.notch.mode, expanded: T.notch.expanded, frame: T.notch.frame };
 rootTop = -40; rowTop = 0; childOffset = -40;
 layoutHeightReads = 0;
@@ -566,16 +572,12 @@ runGeometryFrame();
 assert.equal(rowClasses.has("runway-root-stuck"), true, `a row displaced from its root is marked stuck (mode=${T.notch.mode}, rootTop=${rootTop}, rowTop=${rowTop})`);
 assert.deepEqual({ mode: T.notch.mode, expanded: T.notch.expanded, frame: T.notch.frame }, notchBeforeScroll, "scroll synchronization does not mutate notch state");
 assert.equal(layoutHeightReads, 0); assert.equal(queuedFrames.size, 0);
-const unchangedSvgSignature = svg.dataset.geometry, unchangedSvgReplacements = svg.replaceCount;
 onLayoutScroll(); runGeometryFrame();
-assert.equal(rowClasses.has("runway-root-stuck"), true, "an unchanged SVG signature does not clear stuck paint state");
-assert.equal(svg.dataset.geometry, unchangedSvgSignature); assert.equal(svg.replaceCount, unchangedSvgReplacements, "unchanged geometry leaves SVG children untouched");
-assert.equal(svg.dataset.geometry, restSvgSignature, "scrolling never redraws the tree");
+assert.equal(rowClasses.has("runway-root-stuck"), true, "a second pass over unchanged geometry keeps the stuck state");
+assert.equal(rootElement.children.length, 1, "scrolling draws nothing");
 inspectGeometry(); queuedFrames.clear();
-assert.equal(svg.dataset.geometry, restSvgSignature, "a stuck parent is measured where it sits unstuck, so the tree keeps its geometry");
 visibleAgentRows = []; inspectGeometry(); queuedFrames.clear();
-assert.equal(rowClasses.has("runway-root-stuck"), true, "stuck state is updated before the no-path cleanup");
-assert.equal(rootElement.children.some(el => el.classList?.contains("runway-tree-connectors")), false, "the empty tree removes its stale SVG");
+assert.equal(rowClasses.has("runway-root-stuck"), true, "stuck state does not depend on agents being visible");
 rowTop = rootTop; onLayoutScroll(); runGeometryFrame();
 assert.equal(rowClasses.has("runway-root-stuck"), false, "pathless roots clear stuck paint state when they return to flow");
 rootTop = -320; rowTop = -40; onLayoutScroll(); runGeometryFrame();
@@ -587,8 +589,9 @@ assert.equal(rowClasses.has("runway-root-stuck"), false, "nonsticky tall roots c
 delete context.requestAnimationFrame; delete context.cancelAnimationFrame;
 
 // Time, status, activity, workspace, and tokens have shared columns at every depth.
-assert.match(css, /\[data-notch-mode="inspect"\]:not\(\.phone\) \.runway-refined-row\{\s*grid-template-columns:minmax\(0,1fr\) 62px 112px 96px 80px/);
-assert.match(css, /\.ag\.runway-agent \.runway-refined-row\{padding-left:30px/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
+assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 112px 124px 72px/);
+assert.match(css, /#chat-list \.ag\.runway-agent\{[^}]*margin:-16px 0 0 calc\(var\(--agent-depth,0\)\*18px\)/, "agent sheets slide from under the parent and step in by depth");
 assert.match(css, /\.runway-refined-timing\{grid-column:2/);assert.match(css,/\.runway-refined-status\{grid-column:3/);
 assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.match(css,/\.runway-refined-path\{grid-column:4/);assert.match(css,/\.runway-refined-tokens\{grid-column:5/);
 
@@ -601,7 +604,7 @@ assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.m
   assert.doesNotMatch(T.rowHTML(asked), /in Codex/, "Claude rows never point at Codex");
 }
 // Each information column has its own centred track instead of sharing or shifting with content.
-assert.match(css, /grid-template-columns:minmax\(0,1fr\) 62px 112px 96px 80px/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
 assert.doesNotMatch(css, /\.runway-refined-(?:activity>\.runway-activity|path>\.runway-workspace|path \.runway-path-leaf|status \.runway-state-word)\{[^}]*white-space:normal/);
 // Timing (58px) holds the longest elapsed text ("12h 59m", "12d 23h"); 44px clipped "1h 06m".
 assert.doesNotMatch(css, /grid-template-columns:minmax\(0,2fr\) (44px 70px|60px 70px)/);
@@ -618,7 +621,7 @@ assert.match(node("#notch-counts").innerHTML, /aria-label="1 active chat"/, "the
 assert.doesNotMatch(node("#notch-counts").innerHTML, /t-live/, "counts do not use the green live tone");
 T.renderRunwayCounts({ roots: 2, total: 3, waiting: 1 });
 assert.match(node("#notch-counts").innerHTML, /runway-count-waiting t-attn/, "the waiting badge stays yellow");
-// Collapsed strip shows the percent alone; a blocked band draws a full muted bar; the toolbar clock is neutral ink.
-assert.match(css, /runway-compact:not\(\[data-notch-mode="inspect"\]\):not\(\.phone\) \.rr-left:not\(\.last-known\) i\{display:none;\}/, "the collapsed strip shows the percent without the word used");
+// The strip and the open widget show the same words, so opening moves nothing; a blocked band draws a full muted bar; the toolbar clock is neutral ink.
+assert.doesNotMatch(css, /\.rr-left:not\(\.last-known\) i\{display:none/, "the collapsed strip keeps the word used, as the open widget does");
 assert.match(css, /\.meter i\.is-blocked\{background:var\(--muted\);\}/, "a blocked band draws its bar muted");
 assert.match(css, /#toolbar-clock\{color:var\(--ink\);\}/, "the toolbar clock is neutral ink");

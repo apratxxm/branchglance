@@ -189,7 +189,7 @@ def world(tmp_path, monkeypatch):
         return result
     monkeypatch.setattr(t3_projection, "_checked_files", checked)
     monkeypatch.setattr(t3_projection, "POLL_SECONDS", 0)
-    monkeypatch.setattr(t3_projection, "MAX_UNCHANGED_SECONDS", 0)
+    monkeypatch.setattr(t3_projection, "REREAD_SECONDS", 0)
     claude_provider.reset_memo()
 
     class World:
@@ -1015,3 +1015,258 @@ def test_saved_parent_row_is_never_quiet():
     row = {"id": "x", "silentSince": "2026-10-06T12:00:00Z"}
     assert agent_links._saved_parent(row)["silentSince"] is None and row["silentSince"]
     assert agent_links._saved_parent(None) is None
+
+
+def agent_meta(world, aid, parent=None, **extra):
+    folder = world.projects / SID / "subagents"
+    folder.mkdir(parents=True, exist_ok=True)
+    meta = dict(extra, **({} if parent is None else {"parentAgentId": parent}))
+    (folder / f"agent-{aid}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+def chat_with_agents(world, agents, events=()):
+    """One running chat plus ``agents`` = {aid: parentAgentId or None}, each started a while ago."""
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1")])
+    records = [ev(NOW - 90, "UserPromptSubmit")]
+    for offset, (aid, parent) in enumerate(agents.items()):
+        records.append(ev(NOW - 80 + offset, "SubagentStart", agent_id=aid, agent_type="worker"))
+        agent_meta(world, aid, parent)
+    world.hooks(records + list(events))
+
+
+def test_agent_started_by_an_agent_sits_under_it_to_any_depth(world):
+    chat_with_agents(world, {"one": None, "two": "one", "three": "two"})
+    rows = world.rows()
+    assert rows[f"{SID}:one"]["parentId"] == SID
+    assert rows[f"{SID}:two"]["parentId"] == f"{SID}:one"
+    assert rows[f"{SID}:three"]["parentId"] == f"{SID}:two"
+
+
+@pytest.mark.parametrize("parent", ["ghost", "kid", "../one", "x" * 129, 7, ["one"], {"id": "one"}, ""])
+def test_bad_parent_falls_back_to_the_chat(world, parent):
+    chat_with_agents(world, {"one": None, "kid": parent})
+    assert world.rows()[f"{SID}:kid"]["parentId"] == SID
+
+
+def test_parents_that_loop_fall_back_to_the_chat_and_hangers_on_stay_put(world):
+    chat_with_agents(world, {"a": "b", "b": "c", "c": "a", "d": "a"})
+    rows = world.rows()
+    assert [rows[f"{SID}:{aid}"]["parentId"] for aid in "abc"] == [SID] * 3
+    assert rows[f"{SID}:d"]["parentId"] == f"{SID}:a"
+
+
+@pytest.mark.parametrize("body", ["not json", "[1]", "[" * 100_000, " " * (64 * 1024) + '{"parentAgentId": "one"}'])
+def test_unreadable_meta_falls_back_to_the_chat(world, body):
+    chat_with_agents(world, {"one": None, "kid": "one"})
+    (world.projects / SID / "subagents" / "agent-kid.meta.json").write_text(body, encoding="utf-8")
+    assert world.rows()[f"{SID}:kid"]["parentId"] == SID
+
+
+def test_parent_long_finished_stays_as_long_as_its_child_runs(world):
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1")])
+    old = NOW - claude_provider.CHILD_WINDOW_SECONDS - 600
+    for aid, parent in (("top", None), ("mid", "top"), ("leaf", "mid"), ("gone", None)):
+        agent_meta(world, aid, parent)
+    records = [ev(NOW - 5000, "UserPromptSubmit")]
+    for aid in ("top", "mid", "gone"):
+        records += [ev(old - 10, "SubagentStart", agent_id=aid), ev(old, "SubagentStop", agent_id=aid)]
+    records += [ev(NOW - 40, "SubagentStart", agent_id="leaf")]
+    world.hooks(records)
+    rows = world.rows()
+    assert rows[f"{SID}:leaf"]["parentId"] == f"{SID}:mid" and rows[f"{SID}:mid"]["parentId"] == f"{SID}:top"
+    assert rows[f"{SID}:top"]["parentId"] == SID and f"{SID}:gone" not in rows
+    assert rows[f"{SID}:mid"]["executionStatus"] != "running"
+
+
+def test_starter_is_seen_working_while_the_agent_it_started_reports(world):
+    # The widget folds a running agent away after 150 s without an event; waiting on a child is not silence.
+    world.transcript(SID, [user(NOW - 900), assistant(NOW - 800, "m1")])
+    agent_meta(world, "boss")
+    agent_meta(world, "hand", "boss")
+    world.hooks([ev(NOW - 700, "UserPromptSubmit"), ev(NOW - 600, "SubagentStart", agent_id="boss"),
+                 ev(NOW - 500, "SubagentStart", agent_id="hand"),
+                 ev(NOW - 10, "PreToolUse", agent_id="hand", tool_name="Read", tool_use_id="t1")])
+    rows = world.rows()
+    assert rows[f"{SID}:boss"]["executionStatus"] == "running"
+    assert rows[f"{SID}:boss"]["executionObservedAt"] == claude_events.iso(NOW - 10)
+
+
+def test_running_agent_keeps_a_chat_whose_own_events_are_a_day_old(world):
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1")])
+    day = claude_provider.ROW_WINDOW_SECONDS
+    records = [ev(NOW - day - 100, "UserPromptSubmit"), ev(NOW - 40, "SubagentStart", agent_id="late")]
+    (world.events / claude_events.day_names(NOW - day - 100)[1]).write_text(
+        json.dumps(records[0]) + "\n", encoding="utf-8")
+    world.hooks(records[1:])
+    rows = world.rows()
+    assert rows[f"{SID}:late"]["executionStatus"] == "running" and SID in rows
+
+
+@pytest.mark.parametrize("model,used,window,percent", [
+    ("claude-fable-5-2", 500_000, 1_000_000, 50), ("claude-opus-5-6", 500_000, 1_000_000, 50),
+    ("claude-sonnet-5-6", 500_000, 1_000_000, 50), ("claude-haiku-5-5", 500_000, 1_000_000, 50),
+    ("claude-opus-4-7", 500_000, 1_000_000, 50), ("claude-haiku-4-5", 100_000, 200_000, 50),
+    ("claude-haiku-4-5", 260_000, 200_000, 130), ("claude-opus-5-6", 1_100_000, 1_000_000, 110),
+    ("claude-opus-4-6", 150_000, None, None), ("claude-sonnet-4-6", 150_000, None, None),
+    ("claude-sonnet-4-6", 300_000, 1_000_000, 30),
+])
+def test_chat_context_uses_the_models_window_and_goes_over_100(world, model, used, window, percent):
+    world.transcript(SID, [user(NOW - 100), assistant(NOW - 60, "m1", model=model, use=usage(used, 0, 0, 1))])
+    world.hooks([ev(NOW - 20, "UserPromptSubmit")])
+    row = world.rows()[SID]
+    assert (row["contextWindow"], row["contextPercent"]) == (window, percent)
+
+
+# ------------------------------------------------- quiet inside one open tool call
+
+OPEN = claude_provider.OPEN_CALL_SECONDS
+
+
+def quiet_call(world, silent, extra=(), tools=("t1",)):
+    """A chat and a nested agent, each silent for ``silent`` seconds inside an open command."""
+    start = NOW - silent
+    world.transcript(SID, [user(start - 30), assistant(start - 5, "m1")])
+    agent_meta(world, "boss")
+    agent_meta(world, "hand", "boss")
+    records = [ev(start - 30, "UserPromptSubmit"), ev(start - 20, "SubagentStart", agent_id="boss"),
+               ev(start - 10, "SubagentStart", agent_id="hand")]
+    for tool in tools:
+        records += [ev(start, "PreToolUse", tool_name="Bash", tool_use_id=tool),
+                    ev(start, "PreToolUse", agent_id="hand", tool_name="Bash", tool_use_id="a" + tool)]
+    world.hooks(records + list(extra))
+
+
+def shows_running(row, now=NOW):
+    """The widget's rule: running, and observed no more than 150 s ago."""
+    observed = claude_provider._epoch(row["executionObservedAt"])
+    return row["executionStatus"] == "running" and observed is not None and 0 <= now - observed <= 150
+
+
+@pytest.mark.parametrize("silent", [300, 720])
+def test_open_command_keeps_chat_and_nested_agents_running(world, silent):
+    quiet_call(world, silent)
+    rows = world.rows()
+    for key in (SID, f"{SID}:boss", f"{SID}:hand"):
+        assert shows_running(rows[key]), key
+        assert rows[key]["silentSince"] == rows[key]["executionObservedAt"]
+    assert rows[f"{SID}:hand"]["executionActivity"]["kind"] == "running_command"
+
+
+def test_open_call_counts_for_fifteen_minutes_at_most(world):
+    # Also the missed PostToolUse: nothing else ever arrives.
+    quiet_call(world, OPEN + 60)
+    rows = world.rows()
+    assert not any(shows_running(rows[key]) for key in (SID, f"{SID}:boss", f"{SID}:hand"))
+    assert rows[SID]["executionObservedAt"] == claude_events.iso(NOW - OPEN - 60)
+
+
+def test_open_call_ends_at_once_when_the_process_is_gone(world):
+    quiet_call(world, 300)
+    rows = world.rows(alive=False)
+    assert not any(row["executionStatus"] == "running" for row in rows.values())
+
+
+@pytest.mark.parametrize("event,kw", [
+    ("PostToolUseFailure", {"tool_name": "Bash", "tool_use_id": "t1", "is_interrupt": True}),
+    ("Stop", {}),
+    ("SessionEnd", {"reason": "other"}),
+])
+def test_ended_chat_is_not_held_by_its_open_call(world, event, kw):
+    quiet_call(world, 300, [ev(NOW - 200, event, **kw)])
+    assert world.rows()[SID]["executionStatus"] != "running"
+
+
+def test_interrupted_chat_no_longer_holds_its_agents(world):
+    quiet_call(world, 300, [ev(NOW - 200, "PostToolUseFailure", tool_name="Bash", tool_use_id="t1",
+                               is_interrupt=True)])
+    rows = world.rows()
+    assert not any(shows_running(rows[key]) for key in (SID, f"{SID}:boss", f"{SID}:hand"))
+
+
+@pytest.mark.parametrize("ago,held", [(200, False), (320, True)])
+def test_an_interrupt_only_the_transcript_saw_stops_holding_the_agents(world, ago, held):
+    # No hook arrives for it. One from before the open call says nothing about that call.
+    quiet_call(world, 300)
+    world.transcript(SID, [user(NOW - 330), assistant(NOW - 305, "m1"), interrupted_user(NOW - ago)])
+    rows = world.rows()
+    assert [shows_running(rows[key]) for key in (f"{SID}:boss", f"{SID}:hand")] == [held, held]
+
+
+def test_post_written_before_its_pre_leaves_no_open_call(world):
+    world.transcript(SID, [user(NOW - 400), assistant(NOW - 350, "m1")])
+    world.hooks([ev(NOW - 400, "UserPromptSubmit"),
+                 ev(NOW - 299, "PostToolUse", tool_name="Bash", tool_use_id="t1"),
+                 ev(NOW - 300, "PreToolUse", tool_name="Bash", tool_use_id="t1")])
+    assert not shows_running(world.rows()[SID])
+
+
+@pytest.mark.parametrize("done,running", [(("t1",), True), (("t1", "t2"), False)])
+def test_parallel_calls_hold_while_one_is_still_open(world, done, running):
+    ends = [ev(NOW - 290, "PostToolUse", agent_id=aid, tool_name="Bash", tool_use_id=prefix + tool)
+            for tool in done for aid, prefix in (("", ""), ("hand", "a"))]
+    for record in ends:
+        if not record["agent_id"]:
+            del record["agent_id"]
+    quiet_call(world, 300, ends, tools=("t1", "t2"))
+    rows = world.rows()
+    assert [shows_running(rows[key]) for key in (SID, f"{SID}:hand")] == [running] * 2
+
+
+@pytest.mark.parametrize("silent", [20, 300])
+def test_agent_with_no_start_event_needs_its_transcript(world, silent):
+    world.transcript(SID, [user(NOW - 400), assistant(NOW - 350, "m1")])
+    folder = world.projects / SID / "subagents"
+    folder.mkdir(parents=True)
+    (folder / "agent-real.jsonl").write_text(json.dumps(assistant(NOW - silent, "a1")) + "\n", encoding="utf-8")
+    world.hooks([ev(NOW - 400, "UserPromptSubmit")]
+                + [ev(NOW - silent, "PreToolUse", agent_id=aid, tool_name="Bash", tool_use_id=aid)
+                   for aid in ("real", "phantom")])
+    rows = world.rows()
+    assert f"{SID}:phantom" not in rows
+    assert shows_running(rows[f"{SID}:real"])
+
+
+def waiting_on_agent(world, waited, child_silent, extra=()):
+    """Chat -> Sonnet (in a foreground Agent call for ``waited``) -> Haiku (in one command for ``child_silent``)."""
+    start, call = NOW - waited, NOW - child_silent
+    world.transcript(SID, [user(start - 60), assistant(start - 50, "m1")])
+    agent_meta(world, "sonnet")
+    agent_meta(world, "haiku", "sonnet")
+    world.hooks([ev(start - 40, "UserPromptSubmit"),
+                 ev(start - 30, "PreToolUse", tool_name="Agent", tool_use_id="r1"),
+                 ev(start - 20, "SubagentStart", agent_id="sonnet"),
+                 ev(start, "PreToolUse", agent_id="sonnet", tool_name="Agent", tool_use_id="s1"),
+                 ev(start + 1, "SubagentStart", agent_id="haiku"),
+                 ev(call, "PreToolUse", agent_id="haiku", tool_name="Bash", tool_use_id="h1"), *extra])
+    return world.rows()
+
+
+@pytest.mark.parametrize("waited", [OPEN + 120, 3 * OPEN])
+def test_parent_waiting_past_the_cap_follows_its_running_child(world, waited):
+    rows = waiting_on_agent(world, waited, 300)
+    assert rows[f"{SID}:sonnet"]["parentId"] == SID
+    assert rows[f"{SID}:haiku"]["parentId"] == f"{SID}:sonnet"
+    for key in (SID, f"{SID}:sonnet", f"{SID}:haiku"):
+        assert shows_running(rows[key]), key
+
+
+@pytest.mark.parametrize("child_end", [
+    [],  # died in its command: its own cap runs out
+    [ev(NOW - 200, "SubagentStop", agent_id="haiku")],
+])
+def test_child_that_ended_or_died_stops_holding_its_parent(world, child_end):
+    rows = waiting_on_agent(world, OPEN + 600, 300 if child_end else OPEN + 60, child_end)
+    assert not any(shows_running(rows[key]) for key in (SID, f"{SID}:sonnet", f"{SID}:haiku") if key in rows)
+
+
+def test_parent_keeps_its_own_cap_after_the_child_ends(world):
+    rows = waiting_on_agent(world, 600, 300, [ev(NOW - 200, "SubagentStop", agent_id="haiku")])
+    assert shows_running(rows[f"{SID}:sonnet"]) and shows_running(rows[SID])
+    assert rows[f"{SID}:haiku"]["executionStatus"] != "running"
+
+
+def test_held_row_is_never_observed_after_now(world):
+    now = int(NOW) + 0.9999999  # would round up to the next second
+    quiet_call(world, 300)
+    row = world.rows(now=now)[SID]
+    assert claude_provider._epoch(row["executionObservedAt"]) <= now

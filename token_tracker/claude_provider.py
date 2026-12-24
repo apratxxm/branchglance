@@ -50,6 +50,10 @@ PUBLIC_FIELDS = frozenset({
 })
 # A working chat with no events for longer than this has gone quiet for good.
 QUIET_MAX_SECONDS = 30 * 60
+# How long a tool call with no result yet keeps its row running without further events.
+OPEN_CALL_SECONDS = 15 * 60
+# A held row's observed time is brought up to now once it is this old.
+_OPEN_CALL_REFRESH_SECONDS = 60
 
 
 def claude_home() -> Path:
@@ -197,28 +201,65 @@ _AGENT_META_MAX_BYTES = 64 * 1024
 _AGENT_META_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
-def _read_agent_meta_description(path: Path) -> str | None:
+def _read_agent_meta(path: Path) -> tuple[str | None, str | None]:
+    """(description, parentAgentId) from a subagent's meta.json; untrusted, so size and format checked."""
     try:
         if path.stat().st_size > _AGENT_META_MAX_BYTES:
-            return None
+            return None, None
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeError):
-        return None
-    description = data.get("description") if isinstance(data, dict) else None
-    return description if isinstance(description, str) else None
+    except (OSError, ValueError, UnicodeError, RecursionError):
+        return None, None
+    if not isinstance(data, dict):
+        return None, None
+    description, parent_id = data.get("description"), data.get("parentAgentId")
+    return (description if isinstance(description, str) else None,
+            parent_id if isinstance(parent_id, str) and _AGENT_META_ID_RE.fullmatch(parent_id) else None)
 
 
-def _agent_meta_description(parent: Path | None, agent_id: str) -> str | None:
-    """Subagent `description` from its own `agent-<id>.meta.json`, written when it starts.
+def _agent_meta(parent: Path | None, agent_id: str) -> tuple[str | None, str | None]:
+    """One subagent's own `agent-<id>.meta.json`, written when it starts.
 
     Available while the subagent runs, before the parent's tool_result exists. The
     file sits beside the subagent transcripts and is read through the path stat memo.
     """
     if parent is None or not _AGENT_META_ID_RE.fullmatch(agent_id):
-        return None
+        return None, None
     from . import providers
     path = parent.with_suffix("") / "subagents" / f"agent-{agent_id}.meta.json"
-    return providers._file_memo(_AGENT_META_KIND, path, lambda: _read_agent_meta_description(path))
+    return providers._file_memo(_AGENT_META_KIND, path, lambda: _read_agent_meta(path))
+
+
+def _parent_agent(aid: str, parents: dict[str, str | None]) -> str | None:
+    """The agent that started ``aid``, or None for the chat itself.
+
+    ``parents`` maps every agent known in the chat to its recorded parent. An
+    unknown parent, or a chain that loops back to ``aid``, falls back to the chat.
+    """
+    parent = parents.get(aid)
+    if parent is None or parent not in parents:
+        return None
+    node, seen = parent, set()
+    while node in parents and node not in seen:
+        if node == aid:
+            return None
+        seen.add(node)
+        node = parents[node]
+    return parent
+
+
+def _agent_tree(children: dict[str, dict[str, Any]], shown: set[str],
+                transcript: Path | None) -> tuple[dict[str, str | None], set[str], dict[str, str | None]]:
+    """For one chat: parent per agent, ``shown`` widened to every ancestor, and each meta description."""
+    meta = {aid: _agent_meta(transcript, aid) for aid in children}
+    recorded = {aid: parent_id for aid, (_, parent_id) in meta.items()}
+    parents = {aid: _parent_agent(aid, recorded) for aid in children}
+    kept = set(shown)
+    for aid in shown:
+        node = parents[aid]
+        while node is not None and node not in kept:
+            kept.add(node)
+            node = parents[node]
+    return parents, kept, {aid: description for aid, (description, _) in meta.items()}
 
 
 def find_transcript(session_id: str, agent_id: str = "", root: Path | None = None) -> Path | None:
@@ -442,17 +483,18 @@ def _context_fields(transcript: dict[str, Any], model: str | None, reset_at: flo
         return empty  # context resets after a compaction until the next recorded request
     tokens = usage["input"] + usage["cached"] + usage["creation"]
     model = public_model(transcript.get("model")) or model
-    window = providers._claude_context_window(model) if model else None
+    window = providers._claude_chat_window(model, tokens) if model else None
     return {
         "contextTokens": tokens, "contextWindow": window,
-        "contextPercent": min(100, round(tokens * 100 / window)) if window else None,
+        "contextPercent": round(tokens * 100 / window) if window else None,
         "contextObservedAt": claude_events.iso(observed), "contextModel": model,
         "lastRequest": {"input": tokens, "cached": usage["cached"], "output": usage["output"]},
     }
 
 
 def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: float,
-              projects: Path | None, events_path: str) -> dict[str, Any]:
+              projects: Path | None, events_path: str, parent_aid: str | None = None,
+              meta_description: str | None = None) -> dict[str, Any]:
     state = entry["state"]
     sid, aid = entry["sid"], entry["aid"]
     root_state = root_entry["state"] if root_entry else state
@@ -481,7 +523,7 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
         parent = find_transcript(sid, "", projects)
         # Parent tool_use/tool_result first; the subagent's own meta.json while the result is pending.
         described = (public_title(_agent_descriptions(parent).get(aid))
-                     or public_title(_agent_meta_description(parent, aid)))
+                     or public_title(meta_description))
     title, model, branch = _remembered_identity(
         f"{sid}:{aid or ''}", described if aid else row_title(transcript),
         public_model(transcript.get("model")) or public_model(state.get("model")), transcript.get("branch"))
@@ -510,7 +552,7 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
     # `claude --resume <id>` only makes sense for a CLI-origin root session with a known id.
     row["resumable"] = (not aid) and transcript.get("entrypoint") == "cli"
     if aid:
-        row["parentId"] = sid
+        row["parentId"] = f"{sid}:{parent_aid}" if parent_aid else sid
         row["agentName"] = public_agent_name(state.get("atype"))
     if uncovered:
         explicit = transcript.get("explicit")
@@ -556,6 +598,46 @@ def _hook_row(entry: dict[str, Any], root_entry: dict[str, Any] | None, now: flo
         and row["executionStatus"] in {"running", "compacting"} and not row["executionTerminalAt"]
         and not row["telemetryUnavailable"] and observed is not None and 0 <= now - observed <= QUIET_MAX_SECONDS) else None
     return row
+
+
+def _holds_open(entry: dict[str, Any], root_state: dict[str, Any], now: float,
+                interrupted: float | None = None) -> bool:
+    """Whether an unfinished tool call still proves this running key is working.
+
+    A long command writes no events. It stops counting when the process is gone,
+    the chat was interrupted or ended after it began, or after OPEN_CALL_SECONDS.
+    `interrupted` is the chat's own transcript saying so: an interrupt may send no hook.
+    """
+    if entry["executionStatus"] != "running" or entry["alive"] is False:
+        return False
+    state = entry["state"]
+    tool = claude_events._open_tool(state, state["sub_start"] if entry["aid"] else state["prompt"])
+    if tool is None or not 0 <= now - tool[1] <= OPEN_CALL_SECONDS:
+        return False
+    ended = [interrupted, root_state["interrupt"], root_state["end"],
+             *(kinds.get("stopped") for kinds in root_state["turns"].values())]
+    return not any(ts is not None and ts >= tool[1] for ts in ended)
+
+
+def _keep_running(rows: list[dict[str, Any]], held: set[str], now: float) -> None:
+    """Mark held rows, and the running chat and agents above them, as observed now."""
+    by_id = {row["id"]: row for row in rows}
+    working: dict[str, dict[str, Any]] = {}
+    for key in held:
+        row = by_id[key]
+        if row["executionStatus"] != "running":
+            continue  # the transcript says it was interrupted or hooks stopped
+        while row is not None:
+            working[row["id"]] = row
+            row = by_id.get(row.get("parentId"))
+    at = claude_events.iso(int(now))  # down, so the age is never below zero
+    for row in working.values():
+        observed = _epoch(row["executionObservedAt"])
+        if row["executionStatus"] != "running" or observed is None or now - observed <= _OPEN_CALL_REFRESH_SECONDS:
+            continue
+        row["executionObservedAt"] = row["statusObservedAt"] = at
+        if row["silentSince"]:
+            row["silentSince"] = at
 
 
 def _fallback_row(path: Path, sid: str, mtime: float) -> dict[str, Any] | None:
@@ -606,21 +688,63 @@ def build_rows(now: float | None = None,
                       / claude_events.day_names(now)[1])
     roots = {e["sid"]: e for e in entries if not e["aid"]}
     rows: list[dict[str, Any]] = []
+    children: dict[str, dict[str, dict[str, Any]]] = {}
+    shown: dict[str, set[str]] = {}
+    held: set[str] = set()
     for entry in entries:
-        state = entry["state"]
+        sid, aid, state = entry["sid"], entry["aid"], entry["state"]
         age = now - (state["last"] or 0)
-        root_entry = roots.get(entry["sid"])
-        if entry["aid"]:
-            if root_entry is None or now - (root_entry["state"]["last"] or 0) > ROW_WINDOW_SECONDS:
+        root_entry = roots.get(sid)
+        # A chat whose agents are still reporting has not gone quiet.
+        chat_state = root_entry["state"] if root_entry else state
+        chat_age = now - max(chat_state["last"] or 0, chat_state["sub_activity"] or 0)
+        if aid:
+            if root_entry is None or chat_age > ROW_WINDOW_SECONDS:
                 continue
+            if state["sub_start"] is None and state["tools"]:
+                # A missed SubagentStart: believe it only if the agent has a transcript in this chat.
+                chat_path = find_transcript(sid, "", projects)
+                if chat_path is None or not _AGENT_META_ID_RE.fullmatch(aid) \
+                        or not (chat_path.with_suffix("") / "subagents" / f"agent-{aid}.jsonl").is_file():
+                    continue
+                entry = {**entry, **claude_events.project_key({**state, "sub_start": state["first"]},
+                                                              alive=entry["alive"])}
+                entry["state"] = {**state, "sub_start": state["first"]}
+            children.setdefault(sid, {})[aid] = entry
             if entry["executionStatus"] not in {"running", "waiting"} and age > CHILD_WINDOW_SECONDS:
                 continue
+            shown.setdefault(sid, set()).add(aid)
         else:
-            if age > ROW_WINDOW_SECONDS:
+            if chat_age > ROW_WINDOW_SECONDS:
                 continue
             if entry["stateDetail"] == "finished" and age > ENDED_WINDOW_SECONDS:
                 continue
-        rows.append(_hook_row(entry, root_entry, now, projects, events_path))
+            rows.append(_hook_row(entry, root_entry, now, projects, events_path))
+            if _holds_open(entry, state, now):
+                held.add(rows[-1]["id"])
+    for sid, wanted in shown.items():
+        chat = children[sid]
+        chat_path = find_transcript(sid, "", projects)
+        interrupted = transcript_summary(chat_path).get("interrupt_ts")
+        parents, kept, described = _agent_tree(chat, wanted, chat_path)
+        # A working agent proves the agents above it are still working, as it does for the chat.
+        latest: dict[str, float] = {}
+        for aid in kept:
+            seen_at, node = chat[aid]["state"]["last"] or 0, parents[aid]
+            while node is not None and seen_at > latest.get(node, 0):
+                latest[node] = seen_at
+                node = parents[node]
+        for aid in chat:
+            if aid not in kept:
+                continue
+            entry = chat[aid]
+            if entry["executionStatus"] in {"running", "compacting"} \
+                    and latest.get(aid, 0) > (entry["state"]["last"] or 0):
+                entry = {**entry, "executionObservedAt": claude_events.iso(latest[aid])}
+            rows.append(_hook_row(entry, roots[sid], now, projects, events_path, parents[aid], described[aid]))
+            if _holds_open(entry, roots[sid]["state"], now, interrupted):
+                held.add(rows[-1]["id"])
+    _keep_running(rows, held, now)
     covered = set(roots)
     base = projects or projects_root()
     fallback: list[tuple[float, Path, str]] = []
@@ -784,8 +908,19 @@ def usage_aggregates(now: float | None = None, root: Path | None = None,
     insight_hourly: dict[str, dict[str, dict[str, int]]] = {}
     active_hours: set[str] = set()
     session_activity: dict[str, dict[str, Any]] = {}
+    chat_roots: dict[str, str] = {}
+    chat_titles: dict[str, str] = {}
     for _created, _name, path in _usage_files(base, now - (days + 1) * 86400):
-        providers._incremental_jsonl_reduce_group(path, _claude_transcript_reducer_specs())
+        reduced = providers._incremental_jsonl_reduce_group(path, _claude_transcript_reducer_specs())
+        # A subagent transcript sits under <session>/subagents/; its chat is that session.
+        parts = path.parts
+        if "subagents" in parts[1:]:
+            chat_roots[path.stem] = parts[parts.index("subagents", 1) - 1]
+        elif not path.stem.startswith("agent-"):
+            chat_roots[path.stem] = path.stem
+            title = row_title(reduced.get("claude-code-transcript") or {})
+            if title:
+                chat_titles[path.stem] = title
         state = _run_claude_transcript_reducer(_USAGE_KIND, path)
         if not isinstance(state, dict):
             continue
@@ -855,6 +990,7 @@ def usage_aggregates(now: float | None = None, root: Path | None = None,
         "_insightsData": {"trackingWindowDays": days, "dailyModels": insight_daily,
                           "hourlyModels": insight_hourly, "activeHours": sorted(active_hours),
                           "sessions": list(session_activity.values())},
+        "_chatNames": providers.ChatNames(roots=chat_roots, titles=chat_titles, agents={}),
         "tracked31Days": tracked,
         "tracked31DaysLabel": providers._human_tokens(tracked),
         "trackingWindowDays": days,

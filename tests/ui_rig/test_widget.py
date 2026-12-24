@@ -1,6 +1,6 @@
 import os
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import pytest
 if os.environ.get("TOKEN_TRACKER_UI_RIG") == "1":
@@ -29,252 +29,9 @@ def open_settings(page):
     page.wait_for_function("() => { const s = window.TokenTrackerDashboard?.state; return !!s && s.settingsLoaded && !s.settingsBusy; }")
 
 
-def exercise_provider_switches(page):
-    # A hidden provider is offered back as a Show button (title and "hidden" figure). The last shown provider is aria-disabled and cannot be hidden.
-    shown = page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')
-    expect(shown).to_have_count(2)
-    first = shown.first.get_attribute("data-dashboard-provider")
-    last = shown.last.get_attribute("data-dashboard-provider")
-    shown.first.click()
-    hidden = page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{first}"]')
-    expect(hidden).to_have_attribute("aria-pressed", "false")
-    expect(hidden).to_have_attribute("title", f"Show {first}")
-    expect(hidden).to_contain_text("hidden")
-    lone = page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{last}"]')
-    expect(lone).to_have_attribute("aria-pressed", "true")
-    expect(lone).to_have_attribute("aria-disabled", "true")
-    # aria-disabled is not Playwright-enabled, so force the click: the product must ignore it.
-    lone.click(force=True)
-    expect(page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')).to_have_count(1)
-    hidden.click()
-    expect(page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')).to_have_count(2)
-    lone.click()
-    expect(lone).to_have_attribute("aria-pressed", "false")
-    expect(lone).to_have_attribute("title", f"Show {last}")
-    lone.click()
-    expect(page.locator(f'{ui.PROVIDERS}[aria-pressed="true"]')).to_have_count(2)
-
-
 def test_tree_smoke(page):
     expect(page.locator(ui.OPEN)).to_be_visible()
     open_insights(page)
-
-
-def test_ranges_metrics_and_providers(page):
-    open_insights(page)
-    for value in ("24h", "7d", "30d"):
-        button = page.locator(f'{ui.RANGE}[data-dashboard-range="{value}"]')
-        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/insights" and parse_qs(urlsplit(response.url).query).get("range") == [value]):
-            button.click()
-        expect(button).to_have_attribute("aria-pressed", "true")
-        expect(page.locator(ui.HERO)).to_contain_text({"24h": "24", "7d": "7", "30d": "30"}[value])
-    for value in ("tokens", "cost"):
-        page.locator(f'{ui.METRIC}[data-dashboard-metric="{value}"]').click()
-        expect(page.locator(f'{ui.METRIC}[data-dashboard-metric="{value}"]')).to_have_attribute("aria-pressed", "true")
-        if value == "tokens":
-            expect(page.locator(ui.HERO)).to_contain_text("Tokens over")
-        else:
-            expect(page.locator(f"{ui.HERO} .dash-hero-number")).to_contain_text("$")
-            expect(page.locator(ui.HERO)).to_contain_text("estimated")
-    exercise_provider_switches(page)
-
-
-@pytest.mark.parametrize("height", [608, 478])
-@pytest.mark.parametrize("range_name", ["24h", "7d", "30d"])
-@pytest.mark.parametrize("metric", ["tokens", "cost"])
-def test_insights_freshness_stamp_stays_below_chart(page, height, range_name, metric):
-    def fresh_insights(route):
-        data = route.fetch().json()
-        from datetime import datetime, timezone
-        data["generatedAt"] = datetime.now(timezone.utc).isoformat()
-        route.fulfill(json=data)
-
-    page.route("**/api/insights?*", fresh_insights)
-    page.set_viewport_size({"width": 720, "height": height})
-    open_insights(page)
-    providers = page.locator(ui.PROVIDERS)
-    expect(providers).to_have_count(2)
-    for index in range(2):
-        expect(providers.nth(index)).to_have_attribute("aria-pressed", "true")
-    page.locator(f'{ui.RANGE}[data-dashboard-range="{range_name}"]').click()
-    page.locator(f'{ui.METRIC}[data-dashboard-metric="{metric}"]').click()
-    # The stamp is attached to the panel and clipped to 1px by dashboard.css, so it is checked as attached rather than visible.
-    stamp = page.locator("#dashboard-insights > .dash-status-line.is-freshness")
-    expect(stamp).to_be_attached()
-    layout = page.evaluate("""() => {
-      const stamp=document.querySelector('#dashboard-insights > .dash-status-line.is-freshness');
-      const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
-      const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
-      const box=rect(stamp), plot=rect(document.querySelector('#dashboard-insights .dash-plot'));
-      const labels=[...document.querySelectorAll('#dashboard-insights .dash-axis-value,#dashboard-insights .dash-date')].map(rect);
-      return {plot:overlaps(box,plot),labels:labels.map(label=>overlaps(box,label)),text:stamp.textContent};
-    }""")
-    assert not layout["plot"], layout
-    assert not any(layout["labels"]), layout
-    assert "Updated" in layout["text"], layout
-
-
-@pytest.mark.parametrize("height", [608, 478])
-def test_insights_text_fits_all_filters_ranges_and_metrics(page, height):
-    def priced_insights(route):
-        data = route.fetch().json()
-        for provider in data.get("providers", []):
-            total = provider.get("totals", {}).get("tokens", 0)
-            provider["totals"]["apiEquivalentCost"] = round(total / 1_000_000 * 0.02, 2)
-            for point in provider.get("series", []):
-                point["apiEquivalentCost"] = round(point.get("tokens", 0) / 1_000_000 * 0.02, 2)
-        route.fulfill(json=data)
-
-    page.route("**/api/insights?*", priced_insights)
-    page.set_viewport_size({"width": 720, "height": height})
-    open_insights(page)
-
-    for filter_name in ("all", "Codex", "Claude"):
-        for switch in page.locator(ui.PROVIDERS).all():
-            if switch.get_attribute("aria-pressed") == "false":
-                switch.click()
-        if filter_name != "all":
-            other = "Claude" if filter_name == "Codex" else "Codex"
-            page.locator(f'{ui.PROVIDERS}[data-dashboard-provider="{other}"]').click()
-        for range_name in ("24h", "7d", "30d"):
-            range_button = page.locator(f'{ui.RANGE}[data-dashboard-range="{range_name}"]')
-            range_button.click()
-            expect(range_button).to_have_attribute("aria-pressed", "true")
-            for metric in ("tokens", "cost"):
-                metric_button = page.locator(f'{ui.METRIC}[data-dashboard-metric="{metric}"]')
-                metric_button.click()
-                expect(metric_button).to_have_attribute("aria-pressed", "true")
-                layout = page.evaluate("""() => {
-                  const panel = document.querySelector('#dashboard-insights');
-                  const bounds = panel.getBoundingClientRect();
-                  const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
-                  const boxes = [];
-                  for (let node; (node = walker.nextNode());) {
-                    if (!node.textContent.trim() || node.parentElement.closest('.sr-only, [inert]')) continue;
-                    const style = getComputedStyle(node.parentElement);
-                    if (style.display === 'none' || style.visibility === 'hidden') continue;
-                    const range = document.createRange();
-                    range.selectNodeContents(node);
-                    for (const rect of range.getClientRects()) {
-                      if (!rect.width || !rect.height) continue;
-                      boxes.push({text: node.textContent.trim(), right: rect.right});
-                    }
-                  }
-                  return {right: bounds.right, overflow: boxes.filter(box => box.right > bounds.right + .5)};
-                }""")
-                assert not layout["overflow"], (height, filter_name, range_name, metric, layout)
-
-
-@pytest.mark.parametrize("height", [608, 478])
-def test_by_work_folded_name_fits_at_compact_width(page, height):
-    # Models over six fold into the top five plus a "N more" row; that folded name must fit the compact width.
-    def many_models(route):
-        data = route.fetch().json()
-        data["providers"][0]["models"] = [
-            {"name": f"model-{i}", "tokens": 1000 - i, "apiEquivalentCost": 1} for i in range(10)
-        ]
-        route.fulfill(json=data)
-
-    page.route("**/api/insights?*", many_models)
-    page.set_viewport_size({"width": 720, "height": height})
-    open_insights(page)
-    page.locator(f'{ui.METRIC}[data-dashboard-metric="tokens"]').click()
-    page.locator('[data-dashboard-view="models"]').click()
-    folded = page.locator(f'{ui.INSIGHTS} .dash-slice-row[data-name$=" more"]')
-    expect(folded).to_have_count(1)
-    expect(folded).to_be_visible()
-    metrics = folded.evaluate("el => { const label = el.firstElementChild; return {text: label.textContent.trim(), scrollWidth: label.scrollWidth, clientWidth: label.clientWidth}; }")
-    assert re.fullmatch(r"\d+ more", metrics["text"]), metrics
-    assert metrics["scrollWidth"] <= metrics["clientWidth"], metrics
-    names = page.locator(f"{ui.INSIGHTS} .dash-pane:not([inert]) .dash-slice-row > span:first-child").evaluate_all(
-        "els => els.map(el => ({name: el.textContent.trim(), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}))")
-    assert names and all(row["scrollWidth"] <= row["clientWidth"] for row in names), names
-
-
-def test_provider_legend_values_share_one_line_box_at_compact_and_default_sizes(page):
-    open_insights(page)
-
-    def assert_provider_rows_share_line():
-        rows = page.locator(f"{ui.INSIGHTS} .dash-provider")
-        # A metric or range click re-renders the hero; measure only after that render settles, or the nodes can be detached.
-        page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
-        expect(rows.first).to_be_visible()
-        expect(rows).to_have_count(2)
-        boxes = rows.evaluate_all("""els => els.map(el => {
-          const name = el.querySelector('.dash-provider-name');
-          const range = document.createRange();
-          range.selectNodeContents(name);
-          const figure = el.children[1], n = name.getBoundingClientRect();
-          const f = figure ? figure.getBoundingClientRect() : null;
-          return {name: name.textContent.trim(), lineBoxes: range.getClientRects().length, nameY: n.y, figureY: f ? f.y : null};
-        })""")
-        assert len(boxes) == 2, f"expected provider name rows, got {boxes!r}"
-        for row in boxes:
-            assert row["lineBoxes"] == 1, f"provider name wrapped to multiple line boxes: {row!r}"
-            if row["figureY"] is not None:
-                assert abs(row["nameY"] - row["figureY"]) <= 2, f"provider name and figure must share one row: {row!r}"
-
-    for height in (608, 478):
-        page.set_viewport_size({"width": 720, "height": height})
-        for value in ("24h", "7d", "30d"):
-            button = page.locator(f'{ui.RANGE}[data-dashboard-range="{value}"]')
-            # Ranges load once and are cached, so the second viewport pass makes no request; wait on the pressed state.
-            button.click()
-            expect(button).to_have_attribute("aria-pressed", "true")
-            page.locator(f'{ui.METRIC}[data-dashboard-metric="cost"]').click()
-            expect(page.locator(f'{ui.METRIC}[data-dashboard-metric="cost"]')).to_have_attribute("aria-pressed", "true")
-            assert_provider_rows_share_line()
-        page.locator(f'{ui.METRIC}[data-dashboard-metric="tokens"]').click()
-        page.locator(f'{ui.RANGE}[data-dashboard-range="24h"]').click()
-        expect(page.locator(f'{ui.RANGE}[data-dashboard-range="24h"]')).to_have_attribute("aria-pressed", "true")
-        assert_provider_rows_share_line()
-
-
-def test_insights_buttons_click(page):
-    open_insights(page)
-    # Iterate current control identities, because clicking redraws the panel. Inert (off-view) panes are skipped.
-    buttons = page.locator(f"{ui.INSIGHTS} button:visible")
-    identities = buttons.evaluate_all("""els => els.filter(e => !e.closest('[inert]')).map(e => ({
-      provider: e.getAttribute('data-dashboard-provider'),
-      range: e.getAttribute('data-dashboard-range'),
-      metric: e.getAttribute('data-dashboard-metric'),
-      view: e.getAttribute('data-dashboard-view'),
-      step: e.getAttribute('data-dashboard-step'),
-      action: e.getAttribute('data-dashboard-action'),
-      label: e.getAttribute('aria-label') || e.textContent.trim()}))""")
-    assert identities
-    provider_chips = []
-    for item in identities:
-        if item["provider"] is not None:
-            provider_chips.append(item["provider"])
-            continue
-        if item["action"] == "set-plan":
-            # Navigates to Settings; its routing is covered by the Node dashboard tests.
-            continue
-        if item["step"] is not None:
-            page.locator(f'[data-dashboard-step="{item["step"]}"]').click()
-            continue
-        if item["view"] is not None:
-            button = page.locator(f'[data-dashboard-view="{item["view"]}"]')
-            button.click()
-            expect(button).to_have_attribute("aria-pressed", "true")
-            continue
-        attr, value = next(((name, val) for name, val in (("range", item["range"]), ("metric", item["metric"])) if val is not None), (None, None))
-        assert attr is not None, f"Unexpected visible Insights button without a known control identity: {item['label']!r}"
-        button = page.locator(f'[data-dashboard-{attr}="{value}"]')
-        if button.get_attribute("aria-disabled") == "true":
-            expect(button).to_have_attribute("aria-disabled", "true")
-            assert button.get_attribute("title"), f"disabled {item['label']!r} control explains why it is unavailable"
-            assert button.get_attribute("disabled") is None, "aria-disabled preserves keyboard focus so its reason can be discovered"
-            button.focus()
-            assert button.evaluate("el => document.activeElement === el"), "aria-disabled button remains keyboard focusable"
-            for key in ("Enter", "Space"):
-                button.press(key)
-                expect(button).to_have_attribute("aria-pressed", "false")
-            continue
-        button.click()
-    assert len(provider_chips) == 2
-    exercise_provider_switches(page)
 
 
 def test_settings_clock(page):
@@ -333,45 +90,6 @@ def test_settings_page_reachable(settings_window):
     if page_size["scroll"] > page_size["client"]:
         settings.evaluate("() => document.querySelector('.settings > footer').scrollIntoView({block: 'nearest'})")
     assert footer.evaluate("el => { const r=el.getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0; }")
-
-
-def test_tall_by_work_chart_scrolls_at_full_and_compact_heights(page):
-    open_insights(page)
-    # Let the insights loads that opening started finish first; their render would replace the injected fixture.
-    page.wait_for_load_state("networkidle")
-    page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
-    page.evaluate("""() => {
-      const panel = document.querySelector('#dashboard-insights');
-      // Height stand-in for the by-work table: tall enough that the compact panel must scroll.
-      panel.innerHTML = `<section class="dash-hero"><div class="dash-hero-line"><h2 class="sr-only">Tokens over 30 days</h2><strong class="dash-hero-number">12.4M</strong></div></section>
-        <dl class="dash-summary"><div><dt>sessions</dt><dd>12</dd></div><div><dt>active</dt><dd>34h</dd></div></dl>
-        <section class="dash-views" data-view="usage" style="--view:0"><div class="dash-stage"><div class="dash-track"><div class="dash-pane" data-pane="usage"><div class="dash-plot"><div class="dash-axis"><span class="dash-axis-value">2M</span></div><svg class="dash-chart" viewBox="0 0 668 100" aria-label="Daily token chart"></svg></div><div class="dash-dates"><span class="dash-date is-first">Oct 17</span><span class="dash-date is-last">Nov 15</span></div></div></div></div></section>
-        <div class="dash-work-filler" style="height:260px"></div>
-        <p class="dash-status-line">Updated 1m ago</p>`;
-    }""")
-    for height in (608, 478):
-        layout = page.evaluate("""height => {
-          const view = document.querySelector('#dashboard-view');
-          const panel = document.querySelector('#dashboard-insights');
-          view.style.setProperty('--dashboard-height', `${height}px`);
-          view.dataset.openCompact = String(height === 478);
-          view.dataset.size = height === 478 ? 'compact' : 'full';
-          const chart = panel.querySelector('.dash-plot'), views = panel.querySelector('.dash-views'), dates = panel.querySelector('.dash-dates');
-          const c = chart.getBoundingClientRect(), v = views.getBoundingClientRect(), d = dates.getBoundingClientRect();
-          const last=panel.lastElementChild, p=panel.getBoundingClientRect(), lastBox=last.getBoundingClientRect();
-          return {chartHeight:c.height, datesInside:d.top >= v.top && d.bottom <= v.bottom,
-            scrollHeight:panel.scrollHeight, clientHeight:panel.clientHeight,
-            lastChildBottom:lastBox.bottom-p.top+panel.scrollTop,
-            overflow:getComputedStyle(panel).overflowY,
-            headerOutside:!panel.contains(document.querySelector('.dashboard-header'))};
-        }""", height)
-        assert layout["chartHeight"] >= 140, (height, layout)
-        assert layout["datesInside"], (height, layout)
-        assert layout["overflow"] == "auto", (height, layout)
-        assert layout["lastChildBottom"] <= layout["scrollHeight"] + 0.5, (height, layout)
-        assert layout["headerOutside"], (height, layout)
-        # What does not fit is reached by scrolling, never clipped.
-        assert layout["scrollHeight"] >= layout["lastChildBottom"] - 0.5, (height, layout)
 
 
 def test_compact_quota_cells_do_not_overlap_at_328px(page):
@@ -448,7 +166,7 @@ def test_widget_quota_rows_and_elapsed_values_do_not_overlap(page, width, mode):
           const rendered=node=>{
             for(let el=node.parentElement;el;el=el.parentElement){
               const style=getComputedStyle(el);
-              if(el.hidden||el.classList.contains('sr-only')||el.getAttribute('aria-hidden')==='true'||style.display==='none'||style.visibility!=='visible'||Number(style.opacity)<=0)return false;
+              if(el.hidden||el.classList.contains('sr-only')||el.getAttribute('aria-hidden')==='true'||style.display==='none'||style.visibility!=='visible'||Number(style.opacity)<=0||style.clipPath==='inset(50%)')return false;
             }
             return textRect(node).length>0;
           };
@@ -498,8 +216,7 @@ def test_parent_and_child_job_titles_ellipsis_on_one_line(page):
             <span class="runway-refined-status t-live"><span class="runway-status-timer" title="Running"><span class="runway-refined-elapsed">1h 05m</span></span></span><span class="runway-refined-activity"></span>
             <span class="runway-refined-path"></span><span class="runway-refined-tokens"></span>
           </div>`;
-          document.querySelector('#chat-list').innerHTML = `<div class="chat"><div class="row">${row('r-title', title, 'feature/branch')}</div></div>
-            <div class="ag runway-agent"><div class="runway-agent-glance">${childRow(title)}</div></div>`;
+          document.querySelector('#chat-list').innerHTML = `<div class="chat"><div class="row">${row('r-title', title, 'feature/branch')}</div><div class="tray"><div class="tray-full"><div class="tray-clip"><div class="ag runway-agent" style="--agent-depth:0"><div class="runway-agent-glance">${childRow(title)}</div></div></div></div></div></div>`;
         }""")
         metrics = page.locator("#chat-list .runway-refined-title > span").evaluate_all("""els => els.map(el => {
           const label=el.querySelector('.runway-agent-label'), style=getComputedStyle(label), titleStyle=getComputedStyle(el), box=el.getBoundingClientRect();
@@ -519,8 +236,8 @@ def test_parent_and_child_job_titles_ellipsis_on_one_line(page):
         # The child keeps the parent's single band: its timer sits beside its title, not on a lower line.
         assert child["titleTop"] - 1 <= child["timingMid"] <= child["titleBottom"] + 1, (width, metrics)
         assert child["rowHeight"] <= parent["rowHeight"] + 1, (width, metrics)
-        # The child name takes over the freed timing column.
-        assert child["titleWidth"] >= parent["titleWidth"] + 50, (width, metrics)
+        # A card has no separate timing column: a child name keeps its track, less only its sheet's inset.
+        assert child["titleWidth"] >= parent["titleWidth"] - 24, (width, metrics)
 
 
 def test_recent_standalone_failure_is_visible_with_muted_age(page):
@@ -546,7 +263,7 @@ def test_child_timer_takes_the_status_column_in_the_dot_tone(page):
           document.body.classList.add('runway-compact'); document.body.dataset.notchMode='inspect';
           const parent=`<div class="runway-refined-row"><span class="runway-refined-title"><span class="r-title"><span class="runway-agent-label">Job title</span></span></span><span class="runway-refined-timing"><span class="runway-refined-elapsed">2m 00s</span></span><span class="runway-refined-status t-live">Running</span><span class="runway-refined-activity"><span class="runway-activity">Reading app.js</span></span><span class="runway-refined-path">feature/branch</span><span class="runway-refined-tokens"></span></div>`;
           const child=`<div class="runway-refined-row"><span class="runway-refined-title"><span class="runway-agent-name"><span class="runway-agent-label">Child job</span></span></span><span class="runway-refined-status t-attn"><button class="runway-waiting-link runway-status-timer"><span class="runway-refined-elapsed">1m 00s</span></button></span><span class="runway-refined-activity"><span class="runway-activity">Waiting for input</span></span><span class="runway-refined-path"></span><span class="runway-refined-tokens"></span></div>`;
-          document.querySelector('#chat-list').innerHTML=`<div class="chat"><div class="row">${parent}</div><div class="ag runway-agent"><div class="runway-agent-glance">${child}</div></div></div>`;
+          document.querySelector('#chat-list').innerHTML=`<div class="chat"><div class="row">${parent}</div><div class="tray"><div class="tray-full"><div class="tray-clip"><div class="ag runway-agent" style="--agent-depth:0"><div class="runway-agent-glance">${child}</div></div></div></div></div></div>`;
         }""")
         cells = page.locator("#chat-list .runway-refined-status").evaluate_all("""els => els.map(el => {
           const r=el.getBoundingClientRect(), row=el.closest('.runway-refined-row'), timer=row.querySelector('.runway-refined-elapsed'), t=timer.getBoundingClientRect(), a=row.querySelector('.runway-activity').getBoundingClientRect();
@@ -584,13 +301,11 @@ def test_overflowing_job_list_stays_keyboard_scrollable_without_a_more_cue(page)
 
 def test_locked_widget_dims_recenter_and_explains_why(page):
     page.evaluate("() => window.tokenTrackerInspect()")
-    lock = page.locator("#widget-lock")
-    expect(lock).to_be_visible()
-    if lock.get_attribute("aria-pressed") != "true":
-        lock.click()
+    expect(page.locator("#widget-lock")).to_have_count(0)
+    page.evaluate("() => window.tokenTrackerSetWidgetLock({locked: true, expanded: true, revision: 1000000})")
     recenter = page.locator("#window-recenter")
     expect(recenter).to_have_attribute("aria-disabled", "true")
-    expect(recenter).to_have_attribute("title", "Unlock the widget to move it")
+    expect(recenter).to_have_attribute("title", "Position is held. Turn off Hold position in Settings to move the widget.")
     assert recenter.evaluate("el => el.disabled && Number.parseFloat(getComputedStyle(el).opacity) < 1")
 
 
@@ -663,55 +378,43 @@ def test_debug_controls(page):
     assert page.evaluate("window.__rigCalls.some(call => call[0] === 'open')")
 
 
-def test_folded_model_tooltip_keeps_untrusted_names_as_text(page):
-    hostile_names = [
-        '<img src="/__tooltip_probe__" onerror="window.__tooltipInjected=true">',
-        '<svg onload="window.__tooltipInjected=true">& "quoted"</svg>',
-    ]
-
-    def model_payload(route):
-        data = route.fetch().json()
-        data["providers"][0]["models"] = [
-            {"name": f"safe-model-{i}", "tokens": 1000 - i, "apiEquivalentCost": 1}
-            for i in range(5)
-        ] + [{"name": name, "tokens": 1, "apiEquivalentCost": None}
-             for name in hostile_names]
-        route.fulfill(json=data)
-
-    page.route("**/api/insights?*", model_payload)
-    page.evaluate("window.__tooltipInjected=false")
-    open_insights(page)
-    page.locator('[data-dashboard-view="models"]').click()
-    # Seven models fold: the top five stay and the rest become a "N more" row whose detail lists the folded names.
-    other = page.locator(f'{ui.INSIGHTS} .dash-slice-row[data-name$=" more"]')
-    expect(other).to_have_count(1)
-    detail = page.locator(f"{ui.INSIGHTS} .dash-slice-detail.is-on")
-    for activate in (other.focus, other.hover):
-        activate()
-        expect(detail).to_be_visible()
-        for name in hostile_names:
-            expect(detail).to_contain_text(name)
-        assert detail.locator("img, svg").count() == 0
-        assert page.evaluate("window.__tooltipInjected") is False
-        expect(page.locator(ui.DASHBOARD)).to_be_visible()
-        other.blur()
-
-
 @pytest.mark.parametrize("native_settle", [True, False])
 def test_close_crossfade_hides_controls_even_with_explicit_visibility(page, native_settle):
     page.emulate_media(reduced_motion="no-preference")
     open_insights(page)
     tab = page.locator(".dashboard-tab").first
     tab.evaluate("el => el.style.setProperty('visibility', 'visible', 'important')")
-    page.evaluate("() => window.__tokenTrackerTest.closeDashboard()")
-    page.wait_for_function("window.__tokenTrackerTest.dashboardState.finish !== null")
-    page.wait_for_function("document.body.classList.contains('dashboard-closing') && getComputedStyle(document.querySelector('.dashboard-header')).opacity === '0'")
-    expect(tab).to_have_css("visibility", "visible")
+    # Each stage lasts about 90 ms, so the page records its own frames; calls from here could miss one.
+    frames = page.evaluate("""([dashboard, settle]) => new Promise(done => {
+      const state = window.__tokenTrackerTest.dashboardState, frames = [], ends = performance.now() + 15000;
+      const css = selector => getComputedStyle(document.querySelector(selector));
+      let settled = false;
+      const frame = () => {
+        const has = name => document.body.classList.contains(name), tab = document.querySelector('.dashboard-tab');
+        frames.push({closing: has('dashboard-closing'), ready: state.finish !== null, header: css('.dashboard-header').opacity,
+          tab: css('.dashboard-tab').visibility, tabShown: tab.checkVisibility({visibilityProperty: true}), crossfade: has('dashboard-crossfade'),
+          dashboardShown: document.querySelector(dashboard).checkVisibility({visibilityProperty: true}), widget: css('.widget').animationName});
+        const last = frames.at(-1);
+        if (settle && !settled && last.closing && last.ready && last.header === '0') {
+          settled = true; window.tokenTrackerNotchSettled(state.restoreMode, false, state.generation);
+        }
+        if ((!state.closing && !state.swapping) || performance.now() > ends) done(frames); else requestAnimationFrame(frame);
+      };
+      // A page still busy opening draws late and cuts the fade short: close once it draws steadily.
+      let calm = 0, before = performance.now();
+      const steady = now => {
+        calm = now - before < 40 ? calm + 1 : 0; before = now;
+        if (calm < 15) requestAnimationFrame(steady);
+        else { window.__tokenTrackerTest.closeDashboard(); requestAnimationFrame(frame); }
+      };
+      requestAnimationFrame(steady);
+    })""", [ui.DASHBOARD, native_settle])
+    faded = [f for f in frames if f["closing"] and f["ready"] and f["header"] == "0"]
+    assert faded and all(f["tab"] == "visible" for f in faded)
+    crossing = [f for f in frames if f["crossfade"]]
+    assert crossing and not any(f["dashboardShown"] or f["tabShown"] for f in crossing)
+    assert {f["widget"] for f in crossing} == {"dashboard-fade-in"}
     if native_settle:
-        page.evaluate("() => window.tokenTrackerNotchSettled('controls', false, window.__tokenTrackerTest.dashboardState.generation)")
-    page.wait_for_function("document.body.classList.contains('dashboard-crossfade')")
-    expect(page.locator(ui.DASHBOARD)).not_to_be_visible()
-    expect(tab).not_to_be_visible()
-    expect(page.locator(".widget")).to_have_css("animation-name", "dashboard-fade-in")
+        assert len(faded) == 1, "the window settling ends the close at once"
     page.wait_for_function("!window.__tokenTrackerTest.dashboardState.swapping")
     expect(page.locator(ui.DASHBOARD)).not_to_be_visible()

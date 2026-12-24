@@ -636,15 +636,15 @@ NOTCH_WIDTH = 680
 NOTCH_COLLAPSED_HEIGHT = 148
 NOTCH_MIN_HEIGHT, NOTCH_DEFAULT_HEIGHT = NOTCH_COLLAPSED_HEIGHT, 560
 COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard", "settings"}
-COMPACT_NOTCH_SIZES = {"idle": (328, 100), "rest": (328, 100),
-                       "controls": (328, 110), "inspect": (560, 114),
-                       "dashboard": (806, 676), "settings": (540, 470)}
+COMPACT_NOTCH_SIZES = {"idle": (600, 100), "rest": (600, 100),
+                       "controls": (600, 126), "inspect": (600, 114),
+                       "dashboard": (806, 676), "settings": (600, 470)}
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
 COMPACT_SETTINGS_HEIGHTS = (240, 676)
 # The page lives in a browser control this wide, whatever the window's size, so
 # opening and closing only uncover it: nothing inside reflows or slides about.
 PAGE_WIDTH = 840
-COMPACT_ONE_LIMIT_SAVING = 34  # one row of limits
+COMPACT_ONE_LIMIT_SAVING = 42  # one row of limits
 COMPACT_DRAG_LEASE_SECONDS = 60
 COMPACT_DRAG_WATCHDOG_SECONDS = 0.10
 COMPACT_DRAG_FOLLOW_SECONDS = 1 / 120
@@ -1115,6 +1115,9 @@ def _notch_transition_frame(start, target, progress):
     if eased <= 0:
         return tuple(start)
     width, height, y = (start[i] + (target[i] - start[i]) * eased for i in (0, 1, 3))
+    if (start[0], start[2]) == (target[0], target[2]):
+        # Opening and closing the list only change the height: moving the window sideways drags the page with it.
+        return start[0], round(height), start[2], round(y)
     width = round(width / 2) * 2
     centre = (start[2] + start[0] / 2) + ((target[2] + target[0] / 2) - (start[2] + start[0] / 2)) * eased
     return width, round(height), round(centre - width / 2), round(y)

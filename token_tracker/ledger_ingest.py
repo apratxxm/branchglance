@@ -37,7 +37,7 @@ _WRITER_CACHE_KIB = 16 * 1024
 # A prefix whose verification restarted this many times (the file kept growing) is verified in one pass.
 _VERIFY_RESTART_LIMIT = 8
 IDLE_VERIFY_SECONDS = 120
-DEADLINE_VERIFY_SECONDS = 1800
+DEADLINE_VERIFY_SECONDS = 300
 DEBT_BACKLOG_BYTES = 64 * 1024 * 1024
 VERIFY_RETRY_START_SECONDS = 60
 VERIFY_RETRY_MAX_SECONDS = 600
@@ -290,6 +290,7 @@ class Ingestor:
         self._pass_paths: dict[str, str] | None = None
         self._pass_cursors: dict[tuple[str, str], dict[str, Any] | None] | None = None
         self._pass_identities: set[tuple[str, str]] = set()
+        self._pass_unverified: set[tuple[str, str]] = set()  # unverified when the pass read its cursors
         self._pass_providers: list[str] = []
         self._pass_version: int | None = None
         self._last_fast_idle = False
@@ -352,7 +353,8 @@ class Ingestor:
             if version != self._pass_version:
                 raise _PassChanged
             return
-        loaded = store.load_sources(self.conn, self._pass_providers, self._pass_identities)
+        unverified: set[tuple[str, str]] = set()
+        loaded = store.load_sources(self.conn, self._pass_providers, self._pass_identities, unverified)
         after = self.conn.execute("PRAGMA data_version").fetchone()[0]
         if after != version:
             if should_stop and should_stop():
@@ -360,6 +362,7 @@ class Ingestor:
             raise _PassChanged
         self._pass_cursors.clear()
         self._pass_cursors.update(loaded)
+        self._pass_unverified = unverified
         self._pass_version = after
 
     @contextmanager
@@ -453,6 +456,7 @@ class Ingestor:
             self._pass_paths = None
             self._pass_cursors = None
             self._pass_identities = set()
+            self._pass_unverified = set()
             self._pass_providers = []
             self._pass_version = None
             self._active_source = None
@@ -549,6 +553,9 @@ class Ingestor:
         due_identities = {(provider, self._path_key(path)) for provider, path in due_entries}
         ordered = due_entries + [entry for entry in discovered if entry not in due_keys]
         self._capped_scan_used = False
+        self._awaiting_slot = False
+        capped_work = 0  # prefix bytes the capped scan read outside the pass budget
+        slot_taken = False
         cadence = {"cursorAdvanced": False, "actionableBytes": 0,
                    "verificationAdvanced": False, "verificationRemaining": 0}
         blocked_order: set[tuple[str, Path]] = set()
@@ -571,10 +578,18 @@ class Ingestor:
                               for positions in unresolved_positions.values())
             if blocked:
                 blocked_order.add((provider, path))
-            if budget is not None and read_total >= budget:
-                break
-            remaining = None if budget is None else budget - read_total
             before = source_cursors.get(identity)
+            if budget is not None and read_total >= budget:
+                if not capped_work or read_total - capped_work >= budget:
+                    break
+                # The capped scan alone used up the budget. Files with nothing to verify still get the
+                # ordinary allowance, so frequent capped scans can't keep new data unread.
+                held = (before or {}).get("state", {})
+                if held.get("verification_debt") or held.get("verify"):
+                    continue
+                remaining = budget - (read_total - capped_work)
+            else:
+                remaining = None if budget is None else budget - read_total
             self._last_fast_idle = False
             self._last_identity = identity
             self._last_cursor = before
@@ -582,6 +597,8 @@ class Ingestor:
             result = self.ingest_file(provider, path, remaining, fault, should_stop, block_events=blocked)
             self._active_source = None
             read_total += result
+            if self._capped_scan_used and not slot_taken:
+                capped_work = result
             visited += 1
             self._pass_read_total = read_total
             self._pass_visited = visited
@@ -609,9 +626,13 @@ class Ingestor:
                     bisect.insort(positions, source_position)
                 elif not new_unresolved and source_position in positions:
                     positions.remove(source_position)
-            if identity in due_identities and not blocked and debt_ids:
+            # The turn passes a file once it has been scanned. After the capped scan it stays just past
+            # that file, so the slot goes round every overdue file in order.
+            if (identity in due_identities and not blocked and debt_ids
+                    and not slot_taken and not self._awaiting_slot):
                 served_index = debt_ids.index(identity)
                 self._verification_turn = debt_ids[(served_index + 1) % len(debt_ids)]
+            slot_taken = self._capped_scan_used
             outcome = self._last_outcome
             cadence["cursorAdvanced"] = cadence["cursorAdvanced"] or outcome.get("cursorAdvanced", False)
             cadence["verificationAdvanced"] = cadence["verificationAdvanced"] or outcome.get("verificationAdvanced", False)
@@ -632,9 +653,12 @@ class Ingestor:
             debt = cursor["state"].get("verification_debt") if cursor else None
             stamp = _file_stamp(info)
             retry_due = not debt or now >= float(debt.get("next_attempt_epoch", 0))
+            # A file this pass didn't reach has an old change time, so compare its stamp too.
+            idle = bool(debt and debt.get("last_stamp") == stamp
+                        and now - float(debt.get("last_change_epoch", now)) >= IDLE_VERIFY_SECONDS)
             scan_due = bool(debt and retry_due and
                             (bool(debt.get("retry_pending"))
-                             or now - float(debt.get("last_change_epoch", now)) >= IDLE_VERIFY_SECONDS
+                             or idle
                              or now - float(debt.get("first_deferred_epoch", now)) >= DEADLINE_VERIFY_SECONDS
                              or max(0, info.st_size - offset) > DEBT_BACKLOG_BYTES))
             tail_ready = bool(debt and debt.get("verified_stamp") == stamp)
@@ -642,7 +666,12 @@ class Ingestor:
             if not blocked and (not debt or scan_due or tail_ready):
                 actionable += max(0, info.st_size - offset)
             if scan_due and not blocked:
-                verification_left += self._remaining(provider, path, cursor)
+                left = self._remaining(provider, path, cursor)
+                # A busy file waiting for the capped slot gets it at the normal pace. Counting it here
+                # would run passes back to back and report the ledger as still catching up.
+                if not (budget is not None and not idle and left > budget - min(_READ_CHUNK, max(1, budget // 4))
+                        and now - float(debt.get("first_deferred_epoch", now)) >= DEADLINE_VERIFY_SECONDS):
+                    verification_left += left
         cadence["actionableBytes"] = actionable
         cadence["verificationRemaining"] = verification_left
         pending_by_provider = {provider: self._pending(discovered, {provider: bool(collect.get(provider))}, None if compat else source_cursors)
@@ -669,7 +698,18 @@ class Ingestor:
     def _resolve_missing(self, conn: Any, provider: str, found: set[str], now: int) -> bool:
         """A source that was deleted or went undiscovered while unverified keeps no unconfirmed usage."""
         changed = False
-        for source in store.unverified_sources(conn, provider):
+        if self._pass_cursors is None:
+            sources = store.unverified_sources(conn, provider)
+        else:
+            # The pass already read every source, and _transaction refuses to run if another connection
+            # wrote since. So only sources unverified then, or visited by this pass, can be unverified now.
+            keys = {key for name, key in self._pass_unverified | self._pass_identities if name == provider}
+            sources = []
+            for key in sorted(keys - found):
+                cursor = store.load_source(conn, provider, key)
+                if cursor and store.is_unverified(cursor["state"]):
+                    sources.append({"path_key": key, **cursor})
+        for source in sources:
             if source["path_key"] in found:
                 continue
             key = source["path_key"]
@@ -682,6 +722,10 @@ class Ingestor:
             store.bump_counter(conn, provider, _GAP_COUNTERS["source-missing-unverified"])
             changed = True
         return changed
+
+    def _note_read_failure(self, conn: Any, provider: str) -> None:
+        store.bump_counter(conn, provider, "readFailures")
+        store.meta_set(conn, f"lastReadFailureAt:{provider}", int(self.clock()))
 
     def _remaining(self, provider: str, path: Path, cursor: dict[str, Any]) -> int:
         """Unverified bytes, less the partially hashed span this process is holding."""
@@ -753,6 +797,7 @@ class Ingestor:
                     should_stop: Callable[[], bool] | None = None, *, block_events: bool = False) -> int:
         self._last_outcome = {"cursorAdvanced": False, "verificationAdvanced": False}
         self._last_fast_idle = False
+        self._awaiting_slot = False
         identity = self._current_identity(provider, path)
         self._last_identity = identity
         key = identity[1]
@@ -775,10 +820,11 @@ class Ingestor:
                         and not any(state.get(k) for k in
                                     ("verification_debt", "verify", "provisional", "ordered_tail_pending")))
             plan = None if idle else self._plan(provider, path, info, cursor, budget, should_stop)
+            self._awaiting_slot = bool(plan and plan.get("awaiting_slot"))
         except _VerificationReadError as error:
             self._partial_verification.pop((provider, key), None)
             with self._transaction() as conn:
-                store.bump_counter(conn, provider, "readFailures")
+                self._note_read_failure(conn, provider)
                 if cursor and cursor["byte_offset"]:
                     state = error.state or {**_fresh_state(), **deepcopy(cursor["state"])}
                     debt = state.get("verification_debt")
@@ -795,7 +841,7 @@ class Ingestor:
         except OSError:
             self._partial_verification.pop((provider, key), None)
             with store.transaction(self.conn) as conn:
-                store.bump_counter(conn, provider, "readFailures")
+                self._note_read_failure(conn, provider)
             return 0
         final_stat_failed = False
         try:
@@ -806,7 +852,7 @@ class Ingestor:
             # A read failure is a fact about this attempt: it is counted on its own, even when the pass
             # index is stale or the cursor write that follows fails.
             with store.transaction(self.conn) as conn:
-                store.bump_counter(conn, provider, "readFailures")
+                self._note_read_failure(conn, provider)
         if plan is None:
             if not stable:
                 self._partial_verification.pop((provider, key), None)
@@ -849,7 +895,7 @@ class Ingestor:
                     state.pop("verify", None)
                 with self._transaction() as conn:
                     if debt and changed_stamp is None and not final_stat_failed:
-                        store.bump_counter(conn, provider, "readFailures")
+                        self._note_read_failure(conn, provider)
                     store.save_source(conn, provider, key, generation=cursor["generation"],
                                       byte_offset=cursor["byte_offset"], head_key=cursor["head_key"], state=state)
             return plan.get("work", plan["consumed"])
@@ -881,7 +927,7 @@ class Ingestor:
             except OSError:
                 stable = False
                 with store.transaction(self.conn) as conn:
-                    store.bump_counter(conn, provider, "readFailures")
+                    self._note_read_failure(conn, provider)
             if stable:
                 with self._transaction() as conn:
                     self._apply(conn, provider, key, plan, fault)
@@ -893,7 +939,7 @@ class Ingestor:
                 pass
         except OSError:
             with store.transaction(self.conn) as conn:
-                store.bump_counter(conn, provider, "readFailures")
+                self._note_read_failure(conn, provider)
             return 0
         if cursor is None or not cursor["byte_offset"]:
             return 0
@@ -987,6 +1033,12 @@ class Ingestor:
                             debt["replacement_observed"] = True
                             debt["replacement_boundary"] = info.st_size
                         state_changed = True
+                    # The clock was set back: times still ahead of it would hold the check until it catches up.
+                    for name, limit in (("first_deferred_epoch", now), ("last_change_epoch", now),
+                                        ("next_attempt_epoch", now + VERIFY_RETRY_MAX_SECONDS)):
+                        if float(debt.get(name) or 0) > limit:
+                            debt[name] = now
+                            state_changed = True
                     if debt.get("verified_stamp") == stamp:
                         # Compatibility with persisted round-one state: exact verification succeeded.
                         verified_tail_boundary = int(debt.get("tail_boundary", info.st_size))
@@ -1039,17 +1091,30 @@ class Ingestor:
                     capped = bool(verified_tail_boundary is None
                                   and now - float(debt.get("first_deferred_epoch", now)) >= DEADLINE_VERIFY_SECONDS
                                   and not self._capped_scan_used)
+                    # Leave a bounded allowance for complete tail records when exact verification finishes.
+                    tail_reserve = (min(_READ_CHUNK, max(1, budget // 4))
+                                    if budget is not None and info.st_size > offset else 0)
                     if capped:
                         self._capped_scan_used = True
+                    elif (verify and budget is not None
+                          and now - float(debt.get("first_deferred_epoch", now)) >= DEADLINE_VERIFY_SECONDS
+                          and now - float(debt.get("last_change_epoch", now)) < IDLE_VERIFY_SECONDS):
+                        # Overdue and still being written: a partial check would be thrown away by the next
+                        # append, so wait for the capped slot instead of starting one that can't finish.
+                        partial = self._partial_verification.get((provider, self._path_key(path)))
+                        left = (_verify_remaining({**state, "verify": verify}, offset)
+                                - (partial["position"] if partial else 0))
+                        if left > budget - tail_reserve:
+                            return {"generation": generation, "offset": offset, "head_key": head_key,
+                                    "state": state, "gaps": [], "facts": [], "threads": {}, "omissions": [],
+                                    "consumed": 0, "work": 0, "state_changed": state_changed, "counters": {},
+                                    "deferred": True, "awaiting_slot": True}
                     count = min(int(verify["count"]), len(spans)) if verify else 0
                     starts = []
                     span_start = 0
                     for length, _digest_text in spans:
                         starts.append(span_start)
                         span_start += length
-                    # Leave a bounded allowance for complete tail records when exact verification finishes.
-                    tail_reserve = (min(_READ_CHUNK, max(1, budget // 4))
-                                    if budget is not None and info.st_size > offset else 0)
                     # A capped scan ignores the pass budget, but only one is allowed per pass.
                     limit = offset + _HASH_CHUNK if budget is None or capped else max(1, budget - tail_reserve)
                     # Finish the boundary span first. A partial digest is process-local;
@@ -1219,6 +1284,9 @@ class Ingestor:
                 # An oversize record hides the next boundary: hold the gate until it is skipped.
                 state["ordered_tail_pending"] = {"boundary": offset + cut + probe_work,
                                                   "tail_boundary": verified_tail_boundary}
+            else:
+                # Read to the verified end. A marker left by an earlier check would block the thread's later files.
+                state.pop("ordered_tail_pending", None)
         elif ordered is not None and offset + cut >= int(ordered.get("boundary", 0)):
             order_boundary, probe_work = self._next_complete_line(
                 path, offset + cut, int(ordered.get("tail_boundary", info.st_size)))
@@ -1226,6 +1294,7 @@ class Ingestor:
             tail_boundary = int(ordered.get("tail_boundary", info.st_size))
             if order_boundary is None and offset + cut + probe_work >= tail_boundary:
                 state.pop("ordered_tail_pending", None)
+                state_changed = True  # saved even when this pass read nothing new
             elif order_boundary is None:
                 # No complete record before the verified boundary yet (an oversize record is being
                 # skipped): keep the gate until the boundary is passed.

@@ -3,7 +3,6 @@ function waitForBridge(promise,timeoutMs=10000,message="Native action timed out.
 function updateQueueCapability(){const root=typeof document!=="undefined"?document.documentElement:null,api=typeof window!=="undefined"?window.pywebview?.api:null;if(root?.classList)root.classList.toggle("queue-capable",typeof api?.queue_message==="function");}
 if(typeof window!=="undefined")window.addEventListener?.("pywebviewready",updateQueueCapability);
 updateQueueCapability();
-const RUNWAY_REFRESH_ICON='<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4.8A4.5 4.5 0 1 0 10 7"/><path d="M7.7 2.2H10v2.3"/></svg>';
 function preferredClockCycle(){try{return localStorage.getItem('branchglanceClockFormat')==='24'?'h23':'h12';}catch{return 'h12';}}
 let compactClockFormatter=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hourCycle:preferredClockCycle()});
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
@@ -21,6 +20,8 @@ function loadHiddenChats() {
   } catch { return new Set(); }
 }
 function saveHiddenChats() { try { localStorage.setItem('tokenTrackerRunwayHiddenChats',JSON.stringify([...state.hiddenChats])); } catch {} }
+// Agent trees used to remember their folds; they now follow the pointer, so the old choice is dropped.
+try { localStorage.removeItem('tokenTrackerRunwayFolded'); } catch {}
 // Live state every 2s; the full snapshot is throttled. limit=50 so a 7d window is not truncated server-side.
 const CHAT_LIMIT = 50, LIVE_MS = 2000, STRUCTURE_REFRESH_MS = LIVE_MS,
   FULL_REFRESH_MS = 120000, TODAY_REFRESH_MS = 60000;
@@ -30,7 +31,7 @@ const state = { snapshot:null, refreshedAt:null, lastOkAt:null, failSince:null, 
   windowDays:loadWindow(), pins:loadPins(), watcher:null,
   snapshotCache:null,snapshotCacheInvalid:false,watcherFetchError:null,watcherAcceptedSequence:new Map(),
   liveBusy:false, structuralRefreshAt:0, lastWatcherFetchAt:0, outsideSeen:new Map(), pendingOutside:new Map(), refreshPending:false, refreshPendingForce:false, pointerInList:false, lastOrder:null, agentLive:new Map(), finishedAt:new Map(), analyticsOpen:false,
-  hiddenChats:loadHiddenChats(), quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
+  hiddenChats:loadHiddenChats(), openTree:null, activityTree:false, quietOpen:false, quietDismissed:new Map(), showHidden:false, bootstrapRetryTimer:null, bootstrapRetryMs:2000, graphlessBootstrapTimer:null, graphlessBootstrapSnapshot:null, graphlessBootstrapAttempts:0, graphlessBootstrapTimedOut:false, graphlessBootstrapFallback:false, refreshing:false, initialBootstrapPending:!window.__TOKEN_TRACKER_TEST__, foregroundLivePending:false, modelVersions:new Map(), runwaySnapshotPainted:false, startupCalmUntil:STARTUP_STARTED_AT+STARTUP_CALM_MS, liveAcceptedGeneratedAt:null, liveSampleAccepted:false, liveRecoveryPending:false, seenQuestions:new Set(),parkedQuestion:null, providerPolicyGeneration:null,providerPolicy:null,providerPolicyReady:false,
   source:loadSource(), sourceManualAt:loadSourceManualAt(), sourceAttention:new Set(), sourceLive:new Set(), sourceBase:new Map(), sourceSwitching:false, sourceHeightHold:null, sourceRelease:null, notchOpeningTimer:null, policyWarnings:[] };
 const watcherLoader={promise:null,pending:false,sequence:0,successSequence:0,errorSequence:0};
 const watcherAcceptedQuota=new Map();
@@ -60,26 +61,16 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null};
+const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
 const dashboardState={open:false,returnMode:null,restoreMode:null,closing:false,swapping:false,generation:0,timer:null,returnHeight:110,height:608};
 let compactInputModality='pointer';
-const lockIcon=locked=>locked?'<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="5" width="7" height="5.5" rx="1"/><path d="M4 5V3.8a2 2 0 0 1 4 0V5"/></svg>':'<svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="5" width="7" height="5.5" rx="1"/><path d="M4 5V3.8a2 2 0 0 1 3.6-1.2"/></svg>';
-function updateWidgetLockButton() {
-  const button=$('#widget-lock');if(!button)return;
-  const label=widgetLock.locked?'Release position':'Hold position';
-  const title=widgetLock.locked?'Release position to move the widget. Prevents automatic repositioning.':'Lock widget position. Prevents automatic repositioning.';
-  button.disabled=widgetLock.pending||!widgetLock.known;
-  button.setAttribute?.('aria-pressed',String(widgetLock.locked));button.setAttribute?.('aria-label',label);button.title=title;
-  if(button.innerHTML!==lockIcon(widgetLock.locked))button.innerHTML=lockIcon(widgetLock.locked);
-  updateRecenterButton();
-}
 function updateRecenterButton() {
   const button=$('#window-recenter');if(!button)return;
   button.disabled=!widgetLock.known||widgetLock.pending||widgetLock.locked;button.setAttribute?.('aria-disabled',String(button.disabled));
-  button.title=widgetLock.locked?'Unlock the widget to move it':'Recenter widget';
+  button.title=widgetLock.locked?'Position is held. Turn off Hold position in Settings to move the widget.':'Recenter widget';
 }
 function updateKeepOpenButton() {
   const button=$('#widget-keep-open');if(!button)return;
@@ -152,7 +143,7 @@ function applyWidgetLock(value) {
   if(!value||typeof value.locked!=='boolean'||typeof value.expanded!=='boolean'||!Number.isSafeInteger(value.revision)||value.revision<0||value.revision<widgetLock.revision)return false;
   widgetLock.known=true;widgetLock.revision=value.revision;widgetLock.locked=value.locked;widgetLock.expanded=value.expanded;
   if(typeof value.keepOpen==='boolean'&&Number.isSafeInteger(value.keepOpenRevision))applyKeepOpen({keepOpen:value.keepOpen,keepOpenRevision:value.keepOpenRevision});
-  updateWidgetLockButton();setNotch(notch.expanded,true);return true;
+  updateRecenterButton();setNotch(notch.expanded,true);return true;
 }
 async function syncWidgetLock() {
   const initial=!widgetLock.known;
@@ -163,16 +154,16 @@ async function syncWidgetLock() {
   }catch{return null;}
 }
 async function setWidgetLock(locked) {
-  const button=$('#widget-lock'),api=window.pywebview?.api?.set_widget_lock;
+  const api=window.pywebview?.api?.set_widget_lock;
   if(widgetLock.pending||!widgetLock.known||typeof locked!=='boolean'||typeof api!=='function')return false;
   const expectedRevision=widgetLock.revision;
-  widgetLock.pending=true;updateWidgetLockButton();
+  widgetLock.pending=true;updateRecenterButton();
   try{
     const result=await waitForBridge(api(locked,notch.expanded,null,expectedRevision),10000,"Widget lock update timed out.");
     if(!applyWidgetLock(result))return false;
     return widgetLock.locked===locked;
   }catch{return false;}
-  finally{widgetLock.pending=false;updateWidgetLockButton();}
+  finally{widgetLock.pending=false;updateRecenterButton();}
 }
 async function toggleWidgetLock(){if(widgetLock.pending)return false;return setWidgetLock(!widgetLock.locked);}
 async function recenterWidget(){
@@ -252,7 +243,8 @@ function notchChromeHeight() {
   const visibleHeight=selector=>{const node=$(selector);if(!node||node.hidden||node.getAttribute?.('aria-hidden')==='true')return 0;const rects=node.getClientRects?.();if(rects&&rects.length===0)return 0;return node.offsetHeight||0;};
   const fixed=['.titlebar','.resets',...(notch.oneLimit?[]:['#weekly-resets']),'.totals'].reduce((sum,selector)=>sum+visibleHeight(selector),0)+
     (state.searchOpen?visibleHeight('#chats-head'):0);
-  return fixed+16;
+  // Plus what the column adds around the rows: 2px padding top and bottom and the 4px gaps (the toolbar takes one back).
+  return fixed+(notch.oneLimit?8:12);
 }
 // Tallest the compact widget can become, in CSS px: the usable height of its monitor, the limit the Windows app also applies. The macOS app stops at 420.
 function runwayMaxNotchHeight() {
@@ -260,13 +252,13 @@ function runwayMaxNotchHeight() {
   return Number.isFinite(height)&&height>0?height:COMPACT_FALLBACK_MAX_HEIGHT;
 }
 // One limit column puts both limits in the top row, so the widget is a row shorter.
-const ONE_LIMIT_SAVING=34;
+const ONE_LIMIT_SAVING=42;
 const limitRowSaving=()=>notch.oneLimit?ONE_LIMIT_SAVING:0;
 function notchHeight(mode=notch.mode) {
   if(mode==='dashboard')return dashboardHostHeight();
   if(mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
   if(mode==='idle'||mode==='rest')return 100-limitRowSaving();
-  if(mode==='controls')return 110-limitRowSaving();
+  if(mode==='controls')return 126-limitRowSaving();
   const list=$('#chat-list');
   if(!notch.expanded||!list?.querySelectorAll)return 148;
   const chrome=notchChromeHeight();
@@ -274,31 +266,25 @@ function notchHeight(mode=notch.mode) {
   // while avoiding the flex-filled height of its parent layout.
   const children=[...list.children||[]];
   const content=(children.length?children.reduce((sum,node)=>sum+(node.offsetHeight||0),0):0)||(notch.quiet?0:list.scrollHeight)||[...list.querySelectorAll('.chat')].reduce((sum,row)=>sum+(row.offsetHeight||0),0)||children.reduce((sum,node)=>sum+(node.offsetHeight||0),0);
-  const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
+  const space=window.getComputedStyle?.(list),pad=(parseFloat(space?.paddingTop)||0)+(parseFloat(space?.paddingBottom)||0);
+  // A tray still sliding is measured where it will end: its full height when opening, its 16px tuck when closing.
+  const opening=children.reduce((sum,node)=>{const clip=(node._unfolding||node._folding)&&node.querySelector?.('.tray-full>.tray-clip');return sum+(!clip?0:node._unfolding?Math.max(0,clip.scrollHeight-clip.offsetHeight):-Math.max(0,clip.offsetHeight-16));},0);
+  const measured=Math.max(148-limitRowSaving(),Math.ceil(chrome+content+pad+opening+(notch.quiet&&$('#quiet-line')?.offsetHeight||0)));
   return Math.min(runwayMaxNotchHeight(),Math.max(114,measured));
+}
+// A shorter list must not pull the window out from under a resting pointer: the open widget then stops just below it,
+// and stays that tall until the pointer moves up into the list or off the widget. It only ever limits shrinking.
+const REST_MARGIN=12;
+function restingHeight(mode,natural) {
+  let height=natural;
+  if(mode==='inspect'&&notch.hover&&notch.restY!==null&&!keepOpenState.value&&notch.sentHeight>natural&&notch.restY+REST_MARGIN>natural)
+    height=notch.held?notch.sentHeight:Math.max(natural,Math.min(notch.sentHeight,Math.ceil(notch.restY)+REST_MARGIN));
+  notch.held=height>natural;notch.sentHeight=mode==='inspect'?height:null;
+  return height;
 }
 function scheduleNotchSize() {
   if(typeof requestAnimationFrame!=='function')return;
-  cancelAnimationFrame(notch.frame);notch.frame=requestAnimationFrame(()=>{const changed=syncRunwayTreeConnectors();if(changed){scheduleNotchSize();return;}setNotch(notch.expanded,true);});
-}
-function runwayTreePathGeometry(rootRect, entries) {
-  const byIdentity=new Map(entries.map(entry=>[entry.provider+':'+entry.id,entry])),paths=[],dots=new Map();let bottom=0;
-  for(const child of entries){
-    const parentKey=Object.prototype.hasOwnProperty.call(child,'parentKey')?child.parentKey:child.parentId?child.provider+':'+child.parentId:null;
-    if(!parentKey)continue;
-    const parent=entries.find(entry=>entry.key===parentKey)||byIdentity.get(parentKey);
-    const parentRect=parent?.glanceRect||parent?.rowRect;
-    if(!parent?.nameRect||!parentRect||!child.nameRect||!child.glanceRect||parentRect.width<=0||child.glanceRect.width<=0)continue;
-    const parentDot=parent.dotRect,childDot=child.dotRect;
-    const px=Math.max(0,parentDot?.width?parentDot.left-rootRect.left+parentDot.width/2:parentRect.left-rootRect.left+2),py=parentDot?.height?parentDot.top-rootRect.top+parentDot.height/2:parent.nameRect.top-rootRect.top+Math.min(parent.nameRect.height||19,19)/2;
-    const cx=Math.max(0,childDot?.width?childDot.left-rootRect.left+childDot.width/2:child.glanceRect.left-rootRect.left+2),cy=childDot?.height?childDot.top-rootRect.top+childDot.height/2:child.nameRect.top-rootRect.top+Math.min(child.nameRect.height||19,19)/2;
-    if(![px,py,cx,cy].every(Number.isFinite)||cy<0)continue;
-    const direction=Math.sign(cx-px)||1,r=Math.max(0,Math.min(8,Math.abs(cx-px),Math.abs(cy-py)/2));
-    paths.push({d:r?`M${px} ${py}V${cy-r}Q${px} ${cy} ${px+direction*r} ${cy}H${cx}`:`M${px} ${py}V${cy}H${cx}`,from:parentKey,to:child.key||child.id,endY:cy});
-    for(const [x,y] of [[px,py],[cx,cy]])dots.set(x+':'+y,{cx:x,cy:y});
-    bottom=Math.max(bottom,cy);
-  }
-  return {width:Math.max(1,rootRect.width),height:Math.max(1,Math.ceil(bottom+2)),paths,dots:[...dots.values()]};
+  cancelAnimationFrame(notch.frame);notch.frame=requestAnimationFrame(()=>{const changed=syncRunwayRootRows();if(changed){scheduleNotchSize();return;}setNotch(notch.expanded,true);});
 }
 let treeScrollFrame=null,treeScrollListenerAttached=false;
 function scheduleRunwayTreeScrollSync(){
@@ -318,34 +304,18 @@ function setupRunwayTreeScrollSync(){
   list.addEventListener('scroll',scheduleRunwayTreeScrollSync,{passive:true});
   $('.layout')?.addEventListener?.('scroll',scheduleRunwayTreeScrollSync,{passive:true});treeScrollListenerAttached=true;
 }
-function syncRunwayTreeConnectors({updateTallRoot=true}={}) {
-  const list=$('#chat-list');if(!realDom(list)||typeof document.createElementNS!=='function')return;
-  const ns='http://www.w3.org/2000/svg',layoutHeight=updateTallRoot?($('.layout')?.clientHeight||0):0;let tallRootChanged=false;
+// A parent card too tall to stick scrolls with its agents; a stuck one is marked so it can cast its shadow.
+function syncRunwayRootRows({updateTallRoot=true}={}) {
+  const list=$('#chat-list');if(!realDom(list))return;
+  const layoutHeight=updateTallRoot?($('.layout')?.clientHeight||0):0;let tallRootChanged=false;
   for(const root of [...list.children].filter(el=>el.classList?.contains('chat'))){
     let rootRect=root.getBoundingClientRect?.();const row=root.querySelector?.('.row');let rowRect=row?.getBoundingClientRect?.();
     if(!rootRect||!row||!rowRect)continue;
     if(updateTallRoot){
-      const tallRoot=notch.mode==='inspect'&&layoutHeight>0&&rowRect.height>Math.max(50,layoutHeight/3),hasTallClass=Boolean(row.classList?.contains?.('runway-tall-root'));
+      const tallRoot=notch.mode==='inspect'&&layoutHeight>0&&rowRect.height>Math.max(60,layoutHeight/3),hasTallClass=Boolean(row.classList?.contains?.('runway-tall-root'));
       if(tallRoot!==hasTallClass){row.classList?.toggle?.('runway-tall-root',tallRoot);tallRootChanged=true;rootRect=root.getBoundingClientRect?.()||rootRect;rowRect=row.getBoundingClientRect?.()||rowRect;}
     }
-    const stuckOffset=notch.mode==='inspect'?rowRect.top-rootRect.top:0;
-    row.classList?.toggle?.('runway-root-stuck',stuckOffset>1);
-    // Measure a stuck parent where it sits unstuck, so the tree does not change as the list scrolls.
-    const unstick=rect=>rect&&stuckOffset>1?{left:rect.left,right:rect.right,width:rect.width,height:rect.height,top:rect.top-stuckOffset,bottom:rect.bottom-stuckOffset}:rect;
-    rowRect=unstick(rowRect);
-    const visible=[...root.querySelectorAll('.ag.runway-agent[data-sub]')].filter(el=>!el._leaving&&el.getClientRects?.().length!==0);
-    const entries=[{key:root.dataset.key,...(()=>{const item=state.forest?.rows.find(candidate=>candidate.key===root.dataset.key),name=row.querySelector?.('.r-title'),anchor=row.querySelector?.('.runway-refined-tree-anchor');return {provider:item?.provider,id:item?.id,parentKey:treeParentKey(item),rowRect,messageRect:rowRect,nameRect:unstick(name?.getBoundingClientRect?.()),dotRect:unstick(anchor?.getBoundingClientRect?.())};})()}];
-    for(const el of visible){const item=state.forest?.rows.find(candidate=>candidate.key===el.dataset.sub),glance=el.querySelector?.('.runway-agent-glance'),name=el.querySelector?.('.runway-agent-name'),anchor=glance?.querySelector?.('.runway-refined-tree-anchor');if(item)entries.push({key:item.key,provider:item.provider,id:item.id,parentKey:el.dataset.visibleParent||treeParentKey(item),rowRect:el.getBoundingClientRect?.(),messageRect:glance?.getBoundingClientRect?.(),nameRect:name?.getBoundingClientRect?.(),glanceRect:glance?.getBoundingClientRect?.(),dotRect:anchor?.getBoundingClientRect?.()});}
-    const geometry=runwayTreePathGeometry(rootRect,entries),paths=geometry.paths.map(path=>path.d),dots=geometry.dots;
-    let svg=[...root.children].find(el=>el.classList?.contains('runway-tree-connectors'));
-    if(!paths.length){svg?.remove();continue;}
-    const {width,height}=geometry;
-    const signature=width+':'+height+':'+paths.join('|')+':'+dots.map(dot=>dot.cx+','+dot.cy).join('|');
-    if(!svg){svg=document.createElementNS(ns,'svg');svg.setAttribute('class','runway-tree-connectors');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');root.appendChild(svg);}
-    if(svg.dataset.geometry===signature)continue;
-    svg.dataset.geometry=signature;svg.setAttribute('viewBox',`0 0 ${width} ${height}`);svg.setAttribute('width',String(width));svg.setAttribute('height',String(height));svg.replaceChildren();
-    for(const d of paths){const path=document.createElementNS(ns,'path');path.setAttribute('class','runway-tree-link');path.setAttribute('d',d);svg.appendChild(path);}
-    for(const dot of dots){const circle=document.createElementNS(ns,'circle');circle.setAttribute('class','runway-tree-dot');circle.setAttribute('cx',String(dot.cx));circle.setAttribute('cy',String(dot.cy));circle.setAttribute('r','1.7');svg.appendChild(circle);}
+    row.classList?.toggle?.('runway-root-stuck',notch.mode==='inspect'&&rowRect.top-rootRect.top>1);
   }
   return tallRootChanged;
 }
@@ -364,15 +334,15 @@ function setNotch(expanded, treeSynced=false) {
   blurPointerToolbarFocus(mode);
   const wasExpanded=notch.expanded;
   notch.mode=mode;notch.expanded=mode==='inspect';
-  if(notch.expanded&&!wasExpanded)beginNotchOpening();else if(!notch.expanded)clearNotchOpening();
+  if(notch.expanded&&!wasExpanded){beginNotchOpening();wakeGlow();}else if(!notch.expanded)clearNotchOpening();
   const dashboardView=$('#dashboard-view'),dashboardVisible=mode==='dashboard';
   if(dashboardView){put(dashboardView,'hidden',!dashboardVisible&&!dashboardState.swapping);put(dashboardView,'inert',!dashboardVisible);attr(dashboardView,'aria-hidden',String(!dashboardVisible));}
   const hidden=!notch.expanded,sections=[$('.chats'),$('.totals')].filter(Boolean);
-  if(hidden&&sections.some(section=>section.contains?.(document.activeElement)))$('#sync-age')?.focus?.({preventScroll:true});
+  if(hidden&&sections.some(section=>section.contains?.(document.activeElement)))$('#dashboard-open')?.focus?.({preventScroll:true});
   for(const section of sections){if(section.inert!==hidden)section.inert=hidden;if(section.getAttribute?.('aria-hidden')!==String(hidden))section.setAttribute?.('aria-hidden',String(hidden));}
   for(const name of ['idle','rest','controls','inspect','dashboard'])cls(document.body,'compact-'+name,mode===name);
   clearTimeout(pageBox.leaveTimer);pageBox.leaveTimer=null;
-  const flip=()=>{if(document.body?.dataset&&document.body.dataset.notchMode!==mode)document.body.dataset.notchMode=mode;cls(document.body,'notch-closing',false);};
+  const flip=()=>{if(document.body?.dataset&&document.body.dataset.notchMode!==mode)document.body.dataset.notchMode=mode;cls(document.body,'notch-closing',false);if(mode!=='inspect'){cancelTreeHover();setTree(null);}};
   // Closing the list: it stays in place and fades while the window shrinks over it.
   if(pageBox.fixed&&mode==='controls'&&document.body?.dataset?.notchMode==='inspect'&&!reducedMotion()){
     if(!pageBox.leaveUntil)pageBox.leaveUntil=Date.now()+190;
@@ -383,16 +353,19 @@ function setNotch(expanded, treeSynced=false) {
   cls(document.body,'notch-collapsed',!notch.expanded);
   cls(document.body,'notch-auto-open',notch.autoExpanded&&notch.expanded);
   cls(document.body,'notch-inspecting',mode==='inspect');
-  if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayTreeConnectors();}
+  if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayRootRows();}
   renderRunwayCounts(notch.counts);
-  const api=window.pywebview?.api?.set_notch,height=notchHeight(),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
+  const api=window.pywebview?.api?.set_notch,height=restingHeight(mode,notchHeight()),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
 function expandForNewWork() {
   if(notch.autoTimer!=null){notch.autoExpanded=true;setNotch(true);return;}
   notch.autoExpanded=true;setNotch(true);notch.autoClosePending=false;
-  notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;setNotch(false);},3000);
+  notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;
+    // The list may stay up (kept open, or looked at); a tree only the pop-up opened still closes with it.
+    if(state.activityTree&&treeHover.zone!==state.openTree){cancelTreeHover();setTree(null);}
+    setNotch(false);},3000);
 }
 // Reveal only on subagent lifecycle (started, finished, back after finishing) and on new questions;
 // messages, turns, token updates and silence never pop the widget. A status flap shorter than
@@ -463,35 +436,153 @@ function syncCompactNotch(count,items) {
     setNotch(false);return;
   }
   // Quiet chats and chats about to go cold keep the list reachable, but only active ones may open it.
+  // What was already running when the page loaded is not an event; only a later one opens its chat's tree.
+  if(newWork&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
   if(newWork&&notch.active)expandForNewWork();else setNotch(false);
 }
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
 }
+// Each live card's light circles its edge in CSS. A card keeps its own pace, start and direction, taken from its
+// key, so a redraw never changes them and neighbouring cards do not move in step.
+function glowStyle(key) {
+  let hash=2166136261;for(const char of String(key))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
+  const seconds=3.6+(hash%211)/100,start=((hash>>>8)%1000)/1000*seconds;
+  return '--glow-s:'+seconds.toFixed(2)+'s;--glow-d:-'+start.toFixed(2)+'s;--glow-way:'+((hash>>>20)&1?'reverse':'normal');
+}
+function setupGlowVisibility() {
+  const sync=()=>cls(document.body,'page-hidden',Boolean(document.hidden));
+  document.addEventListener('visibilitychange',sync);sync();
+  const widget=$('.widget');
+  widget.addEventListener('pointerenter',()=>{glow.inside=true;wakeGlow();});
+  widget.addEventListener('pointerleave',()=>{glow.inside=false;wakeGlow();});
+  wakeGlow();
+}
+// The lights cost processor time while they move, so a list left open with nobody at it holds them where they are.
+const GLOW_REST_MS=10000,glow={inside:false,timer:null};
+function wakeGlow(){
+  clearTimeout(glow.timer);glow.timer=null;cls(document.body,'glow-resting',false);
+  if(!glow.inside)glow.timer=setTimeout(()=>{glow.timer=null;cls(document.body,'glow-resting',true);},GLOW_REST_MS);
+}
+// One agent tree is open at a time. It follows the pointer after a short rest, keyboard focus at once, a tap on
+// touch, and the chat behind an activity pop-up. Timers run only while a hover is waiting to take effect.
+const TREE_DELAY_MS=200;
+const treeHover={last:null,client:null,zone:null,target:null,left:0,timer:null,leaveTimer:null,focus:null};
+const treeOpen=key=>state.openTree===key||parseQuery(state.query).active;
+const treeKeyAt=el=>{const chat=el?.closest?.('#chat-list>.chat');return chat?.classList.contains('has-agents')?chat.dataset.key:null;};
+const treeUnderPointer=()=>treeHover.client?treeKeyAt(document.elementFromPoint?.(treeHover.client.x,treeHover.client.y)):null;
+// An open question or a keyboard-focused control inside a tree holds it.
+function treeHeld() {
+  if(state.popover?.dataset?.action==='runway-question')return true;
+  const focused=document.activeElement;
+  return Boolean(focused?.matches?.(':focus-visible')&&treeKeyAt(focused)&&treeKeyAt(focused)===state.openTree);
+}
+function cancelTreeHover() {
+  clearTimeout(treeHover.timer);clearTimeout(treeHover.leaveTimer);
+  treeHover.timer=treeHover.leaveTimer=treeHover.target=null;treeHover.left=0;
+}
+function setTree(key,{activity=false}={}) {
+  state.activityTree=Boolean(key)&&activity;
+  if(state.openTree===key)return;
+  state.openTree=key;
+  for(const root of [...($('#chat-list')?.children||[])]){
+    if(!root.classList?.contains('has-agents'))continue;
+    const open=treeOpen(root.dataset.key);
+    if(root.classList.contains('is-folded')!==open)continue;
+    root.classList.toggle('is-folded',!open);
+    root.querySelector('.row .runway-fold')?.setAttribute('aria-expanded',String(open));
+    slideTray(root,open);
+  }
+}
+// The tray slides over a few hundred milliseconds; size the window for where it will end up.
+function slideTray(root,opening) {
+  clearTimeout(root._slideTimer);root._unfolding=root._folding=false;
+  if(!reducedMotion()){
+    root._unfolding=opening;root._folding=!opening;
+    root._slideTimer=setTimeout(()=>{root._unfolding=root._folding=false;scheduleNotchSize();},420);
+  }
+  scheduleNotchSize();
+}
+// The pointer really moved into this zone: a chat with agents, or null for anywhere else.
+function moveTreeHover(zone) {
+  treeHover.zone=zone;
+  if(zone===state.openTree){cancelTreeHover();state.activityTree=false;return;}
+  if(treeHover.timer!==null&&treeHover.target===zone)return;
+  const now=performance.now();
+  if(state.openTree&&!treeHover.left)treeHover.left=now;
+  clearTimeout(treeHover.timer);treeHover.target=zone;
+  treeHover.timer=setTimeout(()=>{
+    const target=treeHover.target;cancelTreeHover();
+    if(treeHeld())return;
+    // The list may have moved under a still pointer since: what it brought there was not pointed at.
+    const under=treeUnderPointer();
+    if(target){if(under===target)setTree(target);}else if(under!==state.openTree)setTree(null);
+  },TREE_DELAY_MS);
+  // Passing over other chats does not keep the open tree: it closes once the pointer has been away that long.
+  if(treeHover.left&&now>treeHover.left&&treeHover.leaveTimer===null)treeHover.leaveTimer=setTimeout(()=>{
+    treeHover.leaveTimer=null;treeHover.left=0;
+    if(!treeHeld()&&treeUnderPointer()!==state.openTree)setTree(null);
+  },treeHover.left+TREE_DELAY_MS-now);
+}
+function setupRunwayTrees(widget) {
+  // Screen coordinates tell a moving pointer from a list or window that moved under a still one.
+  const moved=event=>{
+    const point=event.screenX+','+event.screenY;
+    if(event.pointerType==='touch'||point===treeHover.last)return false;
+    treeHover.last=point;return true;
+  };
+  widget.addEventListener('pointermove',event=>{
+    if(!moved(event)||notch.mode!=='inspect')return;
+    treeHover.client={x:event.clientX,y:event.clientY};moveTreeHover(treeKeyAt(event.target));
+  },{passive:true});
+  widget.addEventListener('pointerleave',event=>{if(!moved(event))return;treeHover.client=null;moveTreeHover(null);});
+  widget.addEventListener('focusin',event=>{
+    if(!event.target?.matches?.(':focus-visible')||!event.target.closest?.('#chat-list>.chat'))return;
+    treeHover.focus=treeKeyAt(event.target);cancelTreeHover();setTree(treeHover.focus);
+  });
+  widget.addEventListener('focusout',event=>{
+    const key=treeHover.focus,next=event.relatedTarget;
+    // A window losing focus keeps the control focused: nothing was left.
+    if(!key||treeKeyAt(next)===key||(!next&&document.activeElement===event.target))return;
+    treeHover.focus=null;
+    if(state.openTree===key&&state.popover?.dataset?.action!=='runway-question')setTree(null);
+  });
+}
+// The pop-up opens the tree of the chat that caused it, picked in the order the source switch uses, and
+// closes the others. A tree being looked at is not taken away.
+function openActivityTree(items) {
+  if(treeHeld()||(state.openTree&&treeHover.zone===state.openTree))return;
+  const shown=state.snapshot?sourceNames(state.snapshot):SOURCES;
+  const first=(items||[]).filter(item=>shown.includes(item.provider)).sort((a,b)=>Number(Boolean(b.waiting))-Number(Boolean(a.waiting))||(b.activityAt||0)-(a.activityAt||0))[0];
+  if(!first)return;
+  cancelTreeHover();setTree(first.agents?first.root:null,{activity:true});
+}
 function setupNotch() {
   setupRunwayTreeScrollSync();
   const widget=$('.widget');
+  setupGlowVisibility();
+  setupRunwayTrees(widget);
   const pointerPoint=event=>Number.isFinite(event.screenX)&&Number.isFinite(event.screenY)?{x:event.screenX,y:event.screenY}:{x:event.clientX,y:event.clientY};
   const inHeader=event=>{
     if(event.target?.closest?.('.titlebar'))return true;
     const rect=$('.titlebar')?.getBoundingClientRect?.();
     return Boolean(rect&&event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom);
   };
-  const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
+  const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
     const held=keepOpenState.value||state.searchOpen||Boolean(state.popover);
     if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
-  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry)scheduleInspect();setNotch(false);});
+  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry)scheduleInspect();setNotch(false);});
   widget.addEventListener('pointermove',event=>{
     const point=pointerPoint(event),moved=notch.pointerX!=null&&Math.hypot(point.x-notch.pointerX,point.y-notch.pointerY)>=4;
     if(moved||notch.inspecting){notch.pointerX=point.x;notch.pointerY=point.y;}
-    notch.contentHover=notch.hover&&!inHeader(event);
+    notch.restY=event.clientY;notch.contentHover=notch.hover&&!inHeader(event);
     if(moved&&!notch.keyboardInspecting&&!notch.inspecting&&!notch.hoverSuppressed)scheduleInspect();
     setNotch(false);
   });
-  widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
+  widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.restY=null;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
   widget.addEventListener('focusin',()=>{clearTimeout(notch.exitTimer);notch.exitTimer=null;setNotch(false);});
   widget.addEventListener('focusout',event=>{if(event.relatedTarget&&widget.contains?.(event.relatedTarget))return;leave();});
   const closeInspection=()=>{state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
@@ -503,7 +594,7 @@ function setupNotch() {
   window.addEventListener('pywebviewready',()=>{notch.sent=null;compactBridge.appliedSignature=null;compactBridge.pending=null;void syncKeepOpen();void syncWidgetLock().then(()=>syncMonitors());});
   if(window.pywebview?.api?.get_widget_lock)void syncWidgetLock().then(()=>syncMonitors());
   $('#window-recenter')?.addEventListener('click',()=>{void recenterWidget();});
-  updateWidgetLockButton();updateKeepOpenButton();void syncKeepOpen();
+  updateRecenterButton();updateKeepOpenButton();void syncKeepOpen();
   syncMonitors();
   setInterval(syncMonitors,10000);
   setNotch(false);
@@ -520,7 +611,12 @@ window.tokenTrackerPageBox=(width,height,ms)=>{
   if(dashboardState.open){
     set('--dash-w',pageBox.width+'px');set('--dash-h',pageBox.height+'px');set('--dash-zoom',pageBox.width>=800?DASHBOARD_ZOOM:1);
   }
-  if(!pageBox.fixed){pageBox.fixed=true;root.classList?.add?.('fixed-page');}
+  if(!pageBox.fixed){
+    pageBox.fixed=true;root.classList?.add?.('fixed-page');
+    // A width measured from the page, or about to be, was the window's only until now.
+    clearInspectLayoutTimer();correctedInspectWidths.clear();
+    writeInspectLayoutWidth(predictedInspectLayoutWidth(monitorState.current)??INSPECT_FALLBACK_WIDTH);
+  }
   if(notch.mode==='inspect'&&pageBox.width>400&&Math.abs(pageBox.width-INSPECT_WIDTH_INSET-inspectLayoutWidth)>1){
     correctedInspectWidths.set(inspectWidthCacheKey,pageBox.width-INSPECT_WIDTH_INSET);writeInspectLayoutWidth(pageBox.width-INSPECT_WIDTH_INSET);
   }
@@ -534,7 +630,7 @@ function pageView(){
   return rect?{left:rect.left,top:rect.top,width:rect.width,height:rect.height}:{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
 }
 window.tokenTrackerPageView=pageView;
-const INSPECT_TARGET_WIDTH=560,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
+const INSPECT_TARGET_WIDTH=600,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
 let monitorState={known:false,pending:false,error:false,monitors:[],selected:null,current:null,signature:null};
 let monitorRequestGeneration=0,monitorSelectionGeneration=0,monitorSelectionPending=false;
 let inspectMonitorSignature='fallback',inspectLayoutWidth=INSPECT_FALLBACK_WIDTH,inspectLayoutGeneration=0;
@@ -645,12 +741,8 @@ function applyMonitorResult(result,requestGeneration,selectionGeneration=monitor
 }
 function setupWindowDrag() {
   let gesture=null,queue=Promise.resolve();
-  document.addEventListener('mousedown',event=>{
-    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('button,input,textarea,select,a,[role="button"],[data-action],[contenteditable="true"]'))return;
-    const api=window.pywebview?.api;
-    if(typeof api?.begin_drag!=='function'||typeof api?.end_drag!=='function')return;
-    let release;
-    const current={ended:false,commit:false,released:new Promise(resolve=>{release=resolve;})};current.release=release;gesture=current;
+  const start=current=>{
+    const api=window.pywebview.api;current.started=true;
     const operation=queue.then(async()=>{
       const result=await waitForBridge(api.begin_drag('compact-v1'),5000,"Widget drag could not start.");
       if(!result||result.accepted!==true||!Number.isSafeInteger(result.generation))return false;
@@ -658,13 +750,44 @@ function setupWindowDrag() {
       await waitForBridge(api.end_drag(result.generation,current.commit),5000,"Widget drag could not finish.");return true;
     });
     queue=operation.catch(()=>false);
-  },true);
-  const endCompact=event=>{
-    if(!gesture||(event?.type==='mouseup'&&event.button!==0))return;
-    const current=gesture;gesture=null;current.commit=event?.type==='mouseup'&&event.button===0;current.ended=true;current.release();
   };
-  document.addEventListener('mouseup',endCompact,true);window.addEventListener('mouseup',endCompact,true);
-  document.addEventListener('pointercancel',endCompact,true);window.addEventListener('blur',endCompact,true);
+  // The host moves the window at 3 physical pixels, so the page calls it a drag from the same distance.
+  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)>=3;
+  const end=commit=>{
+    const current=gesture;if(!current)return;
+    gesture=null;notch.pressed=false;current.commit=commit;current.ended=true;current.release();
+  };
+  // A drag that ends over a button must not also press it.
+  const swallowClick=()=>{
+    const swallow=event=>{event.preventDefault();event.stopImmediatePropagation();};
+    window.addEventListener('click',swallow,true);setTimeout(()=>window.removeEventListener('click',swallow,true),0);
+  };
+  document.addEventListener('mousedown',event=>{
+    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+    const api=window.pywebview?.api;
+    if(typeof api?.begin_drag!=='function'||typeof api?.end_drag!=='function')return;
+    let release;
+    const current={x:event.screenX,y:event.screenY,moved:false,started:false,ended:false,commit:false,released:new Promise(resolve=>{release=resolve;})};current.release=release;gesture=current;notch.pressed=true;
+    // Bare bar: the host holds the window at once. On a button, wait for movement so a click stays a click.
+    if(!event.target.closest('button,a,[role="button"],[data-action]'))start(current);
+  },true);
+  window.addEventListener('mousemove',event=>{
+    if(!gesture)return;
+    // The release never reached the page. A window already dragged stays where it was put.
+    if(!(event.buttons&1)){end(gesture.moved);return;}
+    if(gesture.moved||!travelled(gesture,event))return;
+    gesture.moved=true;if(!gesture.started)start(gesture);
+  },true);
+  const release=event=>{
+    if(!gesture||(event?.type==='mouseup'&&event.button!==0))return;
+    const up=event?.type==='mouseup';
+    if(up&&(gesture.moved||travelled(gesture,event)))swallowClick();
+    end(up);
+  };
+  document.addEventListener('mouseup',release,true);window.addEventListener('mouseup',release,true);
+  document.addEventListener('pointercancel',release,true);
+  // Only the window losing focus ends a drag; an element's blur passes through this capture listener too.
+  window.addEventListener('blur',event=>{if(!event.target||event.target===window)release(event);},true);
 }
 async function syncMonitors() {
   const requestGeneration=++monitorRequestGeneration,selectionGeneration=monitorSelectionGeneration;
@@ -886,8 +1009,8 @@ function renderRunwayCounts(counts) {
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
   const chatsWord=counts.roots===1?'chat':'chats';
   const label=stale?'Live job status unavailable':counts.roots+' active chat'+(counts.roots===1?'':'s')+', '+counts.total+' active subagent'+(counts.total===1?'':'s')+', '+counts.waiting+' waiting';
-  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
-  const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2 2h8v6H5l-3 2Z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3 1v8h6M3 4h6M9 2v4M9 7v4',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M6 2v5M6 9h.01','waiting',Boolean(counts.waiting));
+  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
+  const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2.5 3.2h11v7.3H8L5 13v-2.5H2.5z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3.5 2.5v9h5.3M3.5 5h5.3M9.1 5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0M9.1 11.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M2.3 8a5.7 5.7 0 1 0 11.4 0a5.7 5.7 0 1 0-11.4 0M8 5v3.4M8 10.9v.01','waiting',Boolean(counts.waiting));
   for(const node of nodes){
     if(node._runwayCountHTML!==html){node.innerHTML=html;node._runwayCountHTML=html;}
     if(node.title!==label)node.title=label;
@@ -1564,7 +1687,18 @@ function bankedResetView(banked) {
   const listed=Array.isArray(banked.items)?banked.items:[],items=listed.filter(item=>{const at=safeNumber(item?.expiresAt);return at==null||at*1000>Date.now();});
   const count=Math.round(reported)-(listed.length-items.length);if(count<1)return {text:"",tip:""};
   const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
-  return {text:"↻ "+count,tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
+  return {text:String(count),tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
+}
+const PACE_PATHS={fast:['var(--red)','M1.5 12 6 7.5l3 3L14.5 5M10.7 4.5h3.8v3.8','Too fast'],even:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','On pace'],slow:['#8fb4ff','M1.5 4 6 8.5l3-3 5.5 5.5M10.7 11.5h3.8V7.7','Slow, room to spare']};
+// Share used against share of the window gone. Under 5% of the window gone it would be a guess.
+function paceHTML(view,key) {
+  if(!view.hasValue||view.lastKnown||view.blocked||view.expired||!view.resetTarget)return '';
+  const length=(key==='fiveHour'?300:10080)*60000,left=view.resetTarget-clockNow();
+  if(!(left>0)||left>length)return '';
+  const gone=100*(length-left)/length;if(gone<5)return '';
+  const ratio=view.usedPercent/gone,[colour,path,label]=PACE_PATHS[ratio>1.1?'fast':ratio<.85?'slow':'even'];
+  const text=label+': '+Math.round(view.usedPercent)+'% used, '+Math.round(gone)+'% of the time gone';
+  return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><title>'+esc(text)+'</title><path d="'+path+'"/></svg>';
 }
 function renderResets(providers) {
   const oneLimit=providers.length===1&&Boolean(policyForSources(state.snapshot));
@@ -1588,7 +1722,7 @@ function renderResets(providers) {
     const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row");put(row,"title",view.tip);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
     const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
-    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i></span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left.innerHTML!==labelled)left.innerHTML=labelled;put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
+    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
     put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);
     const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;put(cd,"title",countdownText?(view.lastKnown?'Resets in '+countdownText:'Resets '+view.day+' '+view.time):'');attr(cd,'aria-hidden',String(!visibleCountdown));}
@@ -1699,9 +1833,9 @@ function runwayContextFactsHTML(chat) {
   if(tokens==null||windowSize==null)return '';
   const pct=windowSize>0&&tokens!=null?tokens*100/windowSize:null;
   const tone=pct==null?'':pct>75?'err':pct>50?'attn':'';
-  const headroom=tokens!=null&&windowSize!=null?Math.max(0,windowSize-tokens):null;
+  const over=tokens>windowSize,headroom=Math.abs(windowSize-tokens);
   const observed=pair.observed;
-  return '<div class="facts runway-context-facts"><div><span class="f-l">Recorded usage</span><span class="f-v"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+fmt(windowSize)+'</span></span></div><div><span class="f-l">Headroom</span><span class="f-v">'+fmt(headroom)+'</span></div></div>';
+  return '<div class="facts runway-context-facts"><div><span class="f-l">Recorded usage</span><span class="f-v"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+fmt(windowSize)+'</span></span></div><div><span class="f-l">'+(over?'Over limit by':'Headroom')+'</span><span class="f-v'+(over?' t-err':'')+'">'+fmt(headroom)+'</span></div></div>';
 }
 function runwayDetailHTML(chat, agent=false) {
   const currentEvidence=runwayCurrentEvidenceFresh(),run=currentEvidence?runInfo(chat):null,note=currentEvidence?runwayStateNote(chat):'';
@@ -1721,7 +1855,18 @@ function runwayDetailHTML(chat, agent=false) {
     (agent&&owner?'<div class="runway-owner">'+esc('Delegated by '+owner)+'</div>':'');
 }
 function rowHTML(chat) {
-  return runwayTelemetryHTML(chat,false);
+  const shown=shownAgents(chat);
+  return runwayTelemetryHTML(chat,false,shown.size?foldFacts(treeOpen(chat.key),(chat.descendants||[]).filter(a=>shown.has(a.key))):null);
+}
+const RUNWAY_BRANCH_ICON='<svg class="runway-branch-icon" viewBox="0 0 12 12" aria-hidden="true"><circle cx="3" cy="2.5" r="1.4"/><circle cx="3" cy="9.5" r="1.4"/><circle cx="9" cy="3.5" r="1.4"/><path d="M3 3.9v4.2M9 4.9c0 1.9-2.6 1.6-5.2 3.2"/></svg>';
+// A search shows everything it can match, open tree or not (see treeOpen). Nested levels open with their chat.
+const foldFacts=(open,agents)=>({open,count:agents.length,waiting:agents.filter(runwayWaiting).length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
+function runwayFoldHTML(chat,fold) {
+  if(!fold)return '';
+  const count=fold.count+' agent'+(fold.count===1?'':'s'),waiting=fold.waiting?', '+fold.waiting+' waiting':'',failed=fold.failed?', '+fold.failed+' failed':'';
+  // The arrow is a sign, after the whole label. On a chat it is also the keyboard's way in.
+  const label=esc(count+waiting+failed),inside='<span class="runway-fold-count">'+count+'</span>'+(waiting?'<span class="runway-fold-waiting">'+waiting+'</span>':'')+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
+  return hasTreeParent(chat)?'<span data-runway-slot="fold" class="runway-fold is-open" aria-label="'+label+'">'+inside+'</span>':'<button type="button" data-runway-slot="fold" class="runway-fold" data-action="fold" data-key="'+esc(chat.key)+'" aria-expanded="'+fold.open+'" aria-label="'+label+'">'+inside+'</button>';
 }
 
 /* ---------- stat strip (section N) ---------- */
@@ -1810,7 +1955,7 @@ function runwayTitle(chat,agent=false) {
   }
   return runwayCapTitle(title||chat.title)||'Untitled';
 }
-function runwayTelemetryHTML(chat,agent=false) {
+function runwayTelemetryHTML(chat,agent=false,fold=null) {
   const currentEvidence=runwayCurrentEvidenceFresh()||chat.retainedRun===true;
   const st=ownState(chat);
   const childWaiting=(chat.descendants||[]).some(runwayWaiting),childRunning=(chat.descendants||[]).some(runwayRunning);
@@ -1824,7 +1969,8 @@ function runwayTelemetryHTML(chat,agent=false) {
   const modelChanged=runwayModelRecentlyChanged(chat);
   const modelEvent=state.modelVersions.get(chat.key||[chat.provider,chat.id].join(':'))?.highlightEventAt;
    const modelColor=chat.provider==='Claude'?'is-claude-model':'is-codex-model';
-   const modelHTML=currentEvidence&&modelText&&chat.model&&!chat.telemetryUnavailable?'<span data-runway-slot="model" class="runway-telemetry-model" title="'+esc(modelText)+'"><span class="runway-model-name '+modelColor+(modelChanged?' model-changed':'')+'"'+(modelChanged&&modelEvent?' data-model-change-at="'+modelEvent+'"':'')+'>'+esc(modelText)+'</span></span>':'';
+   const modelName=currentEvidence&&modelText&&chat.model&&!chat.telemetryUnavailable?'<span data-runway-slot="model-name" class="runway-model-name '+modelColor+(modelChanged?' model-changed':'')+'"'+(modelChanged&&modelEvent?' data-model-change-at="'+modelEvent+'"':'')+'>'+esc(modelText)+'</span>':'';
+   const modelHTML=modelName||fold?'<span data-runway-slot="model" class="runway-telemetry-model" title="'+esc(modelName?modelText:'')+'">'+modelName+runwayFoldHTML(chat,fold)+'</span>':'';
   const directionText=runwayMessageDirection(chat);
   const statusCode=runwayWaiting(chat)?'needs-input':effectiveStatus;
   const messageCapable=Boolean(agent&&hasTreeParent(chat)),hasRecentMessage=currentEvidence&&messageCapable&&runwayAgentHasNewMessage(chat);
@@ -1869,16 +2015,27 @@ function runwayTelemetryHTML(chat,agent=false) {
     // The branch says which work this is; the folder is the fallback and stays in the tooltip.
     const branch=typeof chat.branch==='string'?chat.branch.trim():'';
     const branchTitle=(isCodexChat(chat)?'Branch when this session started · ':'Branch · ')+branch+(workspacePath?'\n'+workspaceTitle:'');
-    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(branchTitle)+'" aria-label="'+esc('Branch: '+branch+(workspacePath?'. '+workspaceLabel:''))+'"><span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(workspaceTitle)+'" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
+    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(branchTitle)+'" aria-label="'+esc('Branch: '+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(workspaceTitle)+'" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
     const contextValue=context?'<span data-runway-slot="context" class="runway-refined-context">'+context+'</span>':'';
     // Without a token count the cache share has nothing to be a share of.
-    const cacheValue=!context?'':warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+warning.tone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
+    // A coloured token count says why in the same colour: the cost warning, else how full the window is.
+    const pair=runwayContextPair(chat),full=pair.tokens!=null&&pair.windowSize>0?Math.round(pair.tokens*100/pair.windowSize):null;
+    const windowTone=full==null?'':pair.tokens*100/pair.windowSize>75?'err':pair.tokens*100/pair.windowSize>50?'attn':'';
+    const reasonTone=warning?.tone==='err'||windowTone==='err'?'err':warning?.tone||windowTone;
+    // Past the model's window both facts share the second line, each in its own colour.
+    const over=pair.tokens!=null&&pair.windowSize>0&&pair.tokens>pair.windowSize;
+    const overValue=!over||!context?'':'<span data-runway-slot="cache" class="runway-refined-cache t-err'+(warning?' is-over-cost':'')+'" title="'+esc('Over this model\u2019s context limit.'+(warning?' '+warning.title:''))+'">'+(warning?'Over \u00b7 <span class="runway-context-cost t-'+warning.tone+'">'+esc(warning.text)+'</span>':'Over limit')+'</span>';
+    const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'" title="'+esc(cachePercent==null?'':'Cache '+cachePercent+'%')+'">'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
     const visibleActivityHTML=!timerMode&&status&&['Compacting','Waiting for input','Agents running'].some(label=>activityHTML===runwayActivityMarkup(label))?'':activityHTML;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
     const awaitingSample=!contextValue&&!cacheValue&&ownCurrent&&currentEvidence&&!chat.telemetryUnavailable;
     const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" title="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';
-     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed">'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span></div>';
+    const failed=effectiveStatus==='failed'&&!runwayWaiting(chat)&&!runwayRunning(chat);
+    const provider=chat.provider==='Claude'?'cl':'cx';
+    const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
+    const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" style="'+glowStyle(chat.key)+'" aria-hidden="true"><b></b></i>').join('');
+     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
 
@@ -1935,8 +2092,8 @@ const isVisibleAgent = a => !runwayStoppedRun(a)&&(a.retainedRun===true||runwayV
 function trayState(chat) {
   return chat.descendants.some(isVisibleAgent)?"active":"resting";
 }
-function agentRowEntry(agent, query, visibleParent=null, visibleDepth=null) {
-  return {key:agent.key,cls:'ag runway-agent'+(query.active&&matchesQuery(agent,query)?' match':''),attrs:{'data-sub':agent.key,'data-provider':agent.provider,'data-visible-parent':visibleParent,style:'--agent-depth:'+Math.max(0,(visibleDepth??agent.depth??1)-1)},html:'<div class="runway-agent-glance">'+runwayTelemetryHTML(agent,true)+'</div>'};
+function agentRowEntry(agent, query, visibleParent=null, visibleDepth=null, fold=null) {
+  return {key:agent.key,cls:'ag runway-agent'+(fold?' has-kids':'')+(query.active&&matchesQuery(agent,query)?' match':''),attrs:{'data-sub':agent.key,'data-provider':agent.provider,'data-visible-parent':visibleParent,style:'--agent-depth:'+Math.max(0,(visibleDepth??agent.depth??1)-1)},html:'<div class="runway-agent-glance">'+runwayTelemetryHTML(agent,true,fold)+'</div>'};
 }
 const QUIET_AFTER_MS=150000,QUIET_MAX_MS=1800000;
 // A Claude chat whose process is alive but which has said nothing for a while.
@@ -1988,8 +2145,12 @@ function trayEntries(chat, query) {
   const children=new Map();
   for(const agent of agents){let parent=treeParentKey(agent),seen=new Set([agent.key]);while(parent!==chat.key&&!visible.has(parent)&&all.has(parent)&&!seen.has(parent)){seen.add(parent);parent=treeParentKey(all.get(parent));}if(!visible.has(parent))parent=chat.key;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(agent);}
   const entries=[];
-  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){entries.push(agentRowEntry(agent,query,parent.key,depth));visit(agent,depth+1);}}
-  visit(chat);return entries;
+  const below=agent=>(children.get(agent.key)||[]).flatMap(child=>[child,...below(child)]);
+  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(true,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));visit(agent,depth+1);}}
+  visit(chat);
+  // Later cards sit under earlier ones, so each needs its place in the stack.
+  entries.forEach((entry,index)=>{entry.attrs.style+=';--i:'+Math.min(index,28);});
+  return entries;
 }
 function traySummaryHTML(chat) { return ''; }
 
@@ -1997,7 +2158,7 @@ function traySummaryHTML(chat) { return ''; }
 /* ---------- chat list ---------- */
 function chatBlockHTML(chat, query) {
   const tray=chat.descendants.some(isVisibleAgent)?'<div class="tray runway-expanded"><div class="tray-sum"></div><div class="tray-full"><div class="tray-clip">'+trayEntries(chat,query).map(e=>'<div class="'+e.cls+'" data-key="'+esc(e.key)+'"'+attrString(e.attrs)+'>'+e.html+'</div>').join('')+'</div></div></div>':'';
-  return '<div class="chat" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
+  return '<div class="chat'+(tray?' has-agents'+(treeOpen(chat.key)?'':' is-folded'):'')+'" data-key="'+esc(chat.key)+'" data-provider="'+esc(chat.provider)+'"><div class="row">'+rowHTML(chat)+'</div>'+tray+'</div>';
 }
 function emptyHTML(forest, providers) {
   if(notch.quiet)return "";
@@ -2024,6 +2185,8 @@ function updateChatEl(el, chat, query) {
   row.title=chat.title||"";
   const has=chat.descendants.some(isVisibleAgent);
   tray.hidden=!has;
+  cls(el,'has-agents',has);cls(el,'is-folded',has&&!treeOpen(chat.key));
+  cls(el,'is-lit',Boolean(row.querySelector?.('.runway-wash.is-live')));
   if(!has)return;
   const [sum,full]=tray.children;
   if(tray.className!=='tray runway-expanded')tray.className='tray runway-expanded';
@@ -2094,6 +2257,7 @@ function renderChats(providers) {
   const previousForest=state.forest,forest=buildForest(providers,state.snapshot?.graph,acceptedHostOverlay,hiddenNames);stabilizeRunwayForest(forest,previousForest);
   let roots=visibleRoots(forest);const query=parseQuery(state.query);
   state.forest=forest;providers=providers.filter(provider=>!hiddenNames.includes(provider.name));
+  if(state.openTree&&!forest.roots.some(chat=>chat.key===state.openTree&&chat.descendants.some(isVisibleAgent))){state.openTree=null;state.activityTree=false;}
   if(state.popover?.dataset?.action==='runway-question'&&!runwayCurrentEvidenceFresh())closePopover({restoreFocus:true});
   if(state.popover?.dataset?.action==='runway-question'){
     const source=forest.rows.find(item=>item.key===state.popover.dataset.key);
@@ -2108,7 +2272,8 @@ function renderChats(providers) {
     // Trigger reveals for active lifecycle transitions and new parent messages,
     // not for every transcript or token update on an already-running chat.
       const evidenceFresh=runwayCurrentEvidenceFresh();
-      const itemsOf=roots=>roots.flatMap(chat=>[chat,...chat.descendants]).map(chat=>({
+      const itemsOf=roots=>roots.flatMap(root=>[root,...root.descendants].map(chat=>({root,chat}))).map(({root,chat})=>({
+        root:root.key,agents:root.descendants.some(isVisibleAgent),
         key:chat.key,provider:chat.provider,active:evidenceFresh&&runwayActive(chat)&&!chat.telemetryUnavailable&&chat.statusSource!=='unavailable',subagent:hasTreeParent(chat),
         ended:runwayTerminated(chat)||Boolean(stamp(chat.executionTerminalAt))||!chat.telemetryUnavailable&&chat.statusSource!=='unavailable'&&['idle','failed'].includes(chat.provider==='Claude'&&chat.statusSource==='transcript'?normalizeStatus(chat.status):runwayEffectiveStatus(chat)),
         waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,questionId:runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
@@ -2224,7 +2389,7 @@ function analyticsHTML(snapshot) {
   return html;
 }
 function renderAnalytics(snapshot) { const node=$("#analytics");if(node&&!node.hidden){const html=analyticsHTML(snapshot);if(node.innerHTML!==html)node.innerHTML=html;} }
-function syncCompactClock(){const localTime=compactClockFormatter.format(new Date());for(const node of [$('#compact-clock'),$('#toolbar-clock')])if(node&&node.textContent!==localTime)node.textContent=localTime;}
+function syncCompactClock(){const localTime=compactClockFormatter.format(new Date());for(const node of [$('#compact-clock'),$('#toolbar-clock')]){if(!node)continue;if(node.textContent!==localTime)node.textContent=localTime;}}
 window.TokenTrackerSetClockFormat=value=>{if(!['12','24'].includes(String(value)))return false;try{localStorage.setItem('branchglanceClockFormat',String(value));}catch{}compactClockFormatter=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hourCycle:String(value)==='24'?'h23':'h12'});syncCompactClock();return true;};
 const SNAPSHOT_FAILURE_CATEGORIES=new Set(['timeout','io_error','invalid_snapshot','worker_start_failed','build_failed']);
 function isoObservationTime(value,now=Date.now()){
@@ -2252,7 +2417,7 @@ function acceptSnapshotCache(snapshot,now=Date.now()){
 }
 function refreshControlTitle(){
   const parts=[];if(state.refreshing||state.loading||state.initialBootstrapPending)parts.push('Loading usage');
-  parts.push(state.refreshedAt?'Last successful refresh at '+clock(state.refreshedAt):'Refresh usage');
+  parts.push(state.refreshedAt?'Last successful refresh at '+clock(state.refreshedAt):'No usage read yet');
   const cache=state.snapshotCache;
   if(state.snapshotCacheInvalid)parts.push('Snapshot metadata unavailable');
   else if(cache){if(cache.stale)parts.push('Snapshot stale · '+runSpan(cache.ageSeconds));if(cache.building)parts.push('Snapshot building');if(cache.lastFailureCategory)parts.push('Snapshot build failed: '+cache.lastFailureCategory);}
@@ -2274,9 +2439,9 @@ function renderTitle(providers) {
   const name=$("#brand-name");if(name)name.textContent="Branchglance";
   syncCompactClock();
   renderUpdatedMarker();
-  const age=$("#sync-age");if(!age)return;
-  if(state.refreshing||state.loading||state.initialBootstrapPending){if(age.innerHTML!==RUNWAY_REFRESH_ICON)age.innerHTML=RUNWAY_REFRESH_ICON;age.title=refreshControlTitle();age.className="sync-age is-loading";age.setAttribute?.("aria-busy","true");return;}
-  if(age.innerHTML!==RUNWAY_REFRESH_ICON)age.innerHTML=RUNWAY_REFRESH_ICON;age.title=refreshControlTitle();age.className="sync-age";age.setAttribute?.("aria-busy","false");
+  // The clock carries what the Refresh button said: loading, and why data is old or missing.
+  const age=$("#toolbar-clock");if(!age)return;
+  age.title=refreshControlTitle();age.setAttribute?.("aria-busy",String(Boolean(state.refreshing||state.loading||state.initialBootstrapPending)));
 }
 const PHASES={account_changed:"Account changed, re-arm to keep greeting",waiting_for_exhaustion:"waiting for limit",armed_waiting_for_reset:"armed for reset",reset_observed_sending:"sending",needs_login:"sign-in expired",blocked_weekly:"held · weekly used",greeting_sent:"greeting sent",keepalive_scheduled:"scheduled",greeting_verifying:"verifying"};
 function applyIdentityPayload(payload) {
@@ -2339,7 +2504,7 @@ function openPopover(html, anchor, {focus=true}={}) {
 }
 function questionFacts(chat){return {key:chat.key,id:chat.pendingQuestionId??chat.questionId??null,at:chat.pendingQuestionAt||null,text:chat.pendingQuestion,options:JSON.stringify(chat.pendingOptions||[])};}
 function openQuestion(chat, button, {focus=true,expand=true}={}) {
-  if(expand){notch.manual=true;setNotch(true);}openPopover(runwayQuestionPopover(chat),button,{focus});
+  if(expand){notch.manual=true;setNotch(true);}setTree(runwayLineage(chat.key).at(-1)??state.openTree);openPopover(runwayQuestionPopover(chat),button,{focus});
   const f=questionFacts(chat);button.__questionId=f.id;button.__questionAt=f.at;button.__questionText=f.text;button.__questionOptions=f.options;
 }
 // Close an open question without dismissing it; restoreParkedQuestion brings it back once its row is on screen.
@@ -2372,7 +2537,7 @@ function questionRowFor(anchor) {
 }
 function clearQuestionRow(pop) {
   const row=pop?.__questionRow;
-  if(row){row.style.marginBottom='';row.classList?.remove?.('has-question');}
+  if(row){row.style.paddingBottom='';row.classList?.remove?.('has-question');}
   if(pop)pop.__questionRow=null;
 }
 function placeInlineQuestion(pop, anchor) {
@@ -2389,13 +2554,14 @@ function placeInlineQuestion(pop, anchor) {
   // The panel starts where the row's name does, so the tree lines to its left stay in view.
   const title=row.querySelector?.('.runway-refined-title,.runway-agent-name')?.getBoundingClientRect?.();
   const indent=Math.max(0,Math.round((title?title.left:r.left+24)-r.left)-12);
-  pop.style.left=(r.left+indent-view.left)+'px';pop.style.top=(r.bottom-view.top)+'px';pop.style.width=Math.max(0,r.width-indent-2)+'px';
+  const grown=parseFloat(row.style.paddingBottom)||0,under=r.bottom-grown;
+  pop.style.left=(r.left+indent-view.left)+'px';pop.style.top=(under-view.top)+'px';pop.style.width=Math.max(0,r.width-indent-2)+'px';
   const height=pop.offsetHeight||0;
-  if(row.style.marginBottom!==height+'px'){row.style.marginBottom=height+'px';scheduleNotchSize();}
+  if(row.style.paddingBottom!==height+'px'){row.style.paddingBottom=height+'px';scheduleNotchSize();}
   row.classList?.add?.('has-question');pop.__questionRow=row;
   // Scrolled under the title bar or past the footer, the panel is cut exactly where its row is.
-  const edge=Math.max(box?box.top:-Infinity,Number.isFinite(headBottom)?headBottom:-Infinity);
-  const top=Number.isFinite(edge)?Math.max(0,edge-r.bottom):0,bottom=box?Math.max(0,r.bottom+height-box.bottom):0;
+  const edge=Math.max(box?box.top:-Infinity,!own&&Number.isFinite(headBottom)?headBottom:-Infinity);
+  const top=Number.isFinite(edge)?Math.max(0,edge-under):0,bottom=box?Math.max(0,under+height-box.bottom):0;
   pop.style.clipPath=top||bottom?'inset('+Math.min(top,height)+'px 0 '+Math.min(bottom,height)+'px 0)':'';
   return true;
 }
@@ -2412,7 +2578,7 @@ function restoreQuestionFocus(anchor) {
     const usable=anchor?.isConnected&&!anchor.closest?.('[inert]');
     if(usable){anchor.focus?.({preventScroll:true});return;}
     const current=key?[...document.querySelectorAll?.('[data-action="runway-question"]')||[]].find(item=>item.dataset.key===key):null;
-    const target=current&&!current.closest?.('[inert]')?current:$('#sync-age');target?.focus?.({preventScroll:true});
+    const target=current&&!current.closest?.('[inert]')?current:$('#dashboard-open');target?.focus?.({preventScroll:true});
   },0);
 }
 function closePopover({restoreFocus=false,updateNotch=true}={}) {
@@ -3014,7 +3180,7 @@ function openSearch(open) {
   header?.classList?.toggle("searching",open);
   setNotch(false);
   if(open)input?.focus?.();
-  else {if(state.query){state.query="";if(input)input.value="";queueSelectionRefresh();}if($('.widget')?.contains?.(document.activeElement))$('#sync-age')?.focus?.({preventScroll:true});}
+  else {if(state.query){state.query="";if(input)input.value="";queueSelectionRefresh();}if($('.widget')?.contains?.(document.activeElement))$('#dashboard-open')?.focus?.({preventScroll:true});}
 }
 function jumpTo(target, sub) {
   if(parseQuery(state.query).active&&state.forest&&!visibleRoots(state.forest).some(c=>c.key===target))openSearch(false);
@@ -3025,13 +3191,21 @@ function jumpTo(target, sub) {
   const el=[...list.children].find(e=>e.dataset.key===target);if(!el)return;
   const focus=sub?[...el.querySelectorAll("[data-sub]")].find(e=>e.dataset.sub===sub)||el:el;
   const behavior=reducedMotion()?"auto":"smooth";
+  if(sub)setTree(target);
   focus.scrollIntoView?.({block:"nearest",behavior});
   // Once layer 2 has opened, bring the whole chat (row, panel, tray) into view.
   setTimeout(()=>{(focus===el?el:focus).scrollIntoView?.({block:"nearest",behavior});},reducedMotion()?0:220);
   focus.classList.remove("flash");void focus.offsetWidth;focus.classList.add("flash");
   setTimeout(()=>focus.classList.remove("flash"),1300);
 }
+// The card and every card above it in the tree.
+function runwayLineage(key) {
+  const rows=state.forest?.rows||[],byKey=new Map(rows.map(chat=>[chat.key,chat])),keys=[],seen=new Set();
+  for(let chat=byKey.get(key);chat&&!seen.has(chat.key);chat=byKey.get(treeParentKey(chat))){seen.add(chat.key);keys.push(chat.key);}
+  return keys;
+}
 function handleClick(event) {
+  const hadPopover=Boolean(state.popover);
   const button=event.target.closest("[data-action]");
   const pop=$("#popover");
   // A question set aside by search or Insights is dismissed by any click that is not part of those.
@@ -3046,8 +3220,15 @@ function handleClick(event) {
     else if(asking&&['dashboard','open-settings'].includes(button?.dataset.action))parkQuestion();
     else closePopover();
   }
-  if(!button)return;
+  // Touch has no hover: a tap on a parent card or its arrow opens or closes its tree. A mouse click does neither.
+  const tapped=event.pointerType==='touch'||event.pointerType==='pen';
+  if(!button){
+    const card=tapped&&!hadPopover&&!event.target?.closest?.('button,a,input,#popover,[data-action]')&&event.target?.closest?.('.chat.has-agents>.row');
+    if(card){const fold=card.querySelector?.('.runway-fold');if(fold)setTree(state.openTree===fold.dataset.key?null:fold.dataset.key);}
+    return;
+  }
   const {action,key}=button.dataset;
+  if(action==='fold'){if(tapped)setTree(state.openTree===key?null:key);return;}
   if(action==='widget-lock'){void toggleWidgetLock();return;}
   if(action==='open-settings'){openDashboard('settings');return;}
   if(action==='jump-waiting'){jumpToWaiting();return;}
@@ -3063,6 +3244,8 @@ function handleClick(event) {
   else if(action==="open"){openInCodex(button.dataset.thread,button);return;}
   else if(action==="runway-question"){
     const chat=state.forest?.rows.find(item=>item.key===key);if(!chat||!runwayWaiting(chat))return;
+    // A waiting question opens its chat: the card it sits under has to be on screen.
+    setTree(runwayLineage(chat.key).at(-1));
     if(!isCodexChat(chat)){openQuestion(chat,button);return;}
     openInCodex(chat.id,button);return;
   }
@@ -3097,10 +3280,10 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,setTree,setupRunwayTrees,paceHTML,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
-  setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,runwayTreePathGeometry,
+  setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,
   normalizeStatus,statusRank,contextTone,fmt,money,safeNumber,agentLabel,modelLabel,runwayStatus,runwayActivityAge,runwayActivityEvidence,runwayDetailHTML,runwayTelemetryHTML,jumpTo,isAutoReview,setWindow,filesHTML,optionsHTML,copyAndOpenAnswer,queueAnswer,analyticsHTML,renderAnalytics,renderGreeterStatus};
 Object.assign(window.__tokenTrackerTest,{sourceNames,effectiveSource,setSource,updateSourceSwitch,providersFor,limitProvidersFor,liveIdentity,resumeCommand,runwayExecutionView,runwayWaiting,isAsking,runwayVisibleActive,applyIdentityPayload,policyWarningHTML,validPublicProviderPolicy,initialActiveSource,openDashboard,closeDashboard,dashboardState});window.__tokenTrackerTest.bankedResetView=bankedResetView;Object.assign(window.__tokenTrackerTest,{setProviderDisplay,providerDisplayOf,policySourceNames,shownLimits,treeProvidersFor,renderLimits,applyWatcherLimits,quotaBootstrapTargets});window.__tokenTrackerTest.widgetLock=widgetLock;window.__tokenTrackerTest.loadQuota=loadQuota;window.__tokenTrackerTest.loadProviderPolicy=loadProviderPolicy;window.__tokenTrackerTest.quotaBootstrap=quotaBootstrap;window.__tokenTrackerTest.quotaLoader=quotaLoader;window.__tokenTrackerTest.validQuotaMetadata=validQuotaMetadata;
 if(!window.__TOKEN_TRACKER_TEST__){

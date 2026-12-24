@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import time
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -386,6 +387,9 @@ class Ledger:
             verifying = sum(int(store.meta_value(conn, "verifyingBytes:" + name) or 0) for name in allowed)
         verifying = max(verifying, store.verification_debt_bytes(conn, allowed))
         collected = set(json.loads(store.meta_value(conn, "collected") or "[]"))
+        since = store.oldest_debt_epoch(conn, [name for name in allowed if name in collected])
+        failed = [store.meta_value(conn, "lastReadFailureAt:" + name) for name in allowed]
+        failed = [int(value) for value in failed if value is not None]
         selected = allowed + ["*"]
         placeholders = ",".join("?" for _ in selected)
         counts = {name: int(value or 0) for name, value in conn.execute(
@@ -432,7 +436,10 @@ class Ledger:
             "verifyingBytes": verifying,
             "gaps": gaps,
             "gapCount": gap_count,
+            "verifyingSince": _iso(int(since)) if since is not None else None,
+            "omissions": omissions,
             "readFailures": counts.get("readFailures", 0),
+            "lastReadFailureAt": _iso(max(failed)) if failed else None,
             "truncations": counts.get("truncations", 0),
             "replacements": counts.get("replacements", 0),
             "malformedLines": counts.get("malformedLines", 0),
@@ -458,3 +465,266 @@ def read_summary(data_dir: Path | str, start: float, end: float, *, show: Mappin
         raise LedgerUnavailable("ledger database could not be read") from error
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------- Insights breakdown
+
+BREAKDOWN_SCHEMA_VERSION = 1
+BREAKDOWN_COLUMNS = ("h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
+                     "costOut", "costNew", "costRead", "flags")
+JOB_COLUMNS = ("h", "provider", "model", "kind", "chat", "result", "high", "medium", "low")
+CHAT_CAP = 1000
+BREAKDOWN_CACHE_PAGES_KB = 32_000
+FLAG_UNPRICED, FLAG_BASE_RATE, FLAG_CACHE_MISSING, FLAG_TTL_UNKNOWN, FLAG_SIZE_UNKNOWN = 1, 2, 4, 8, 16
+_JOB_RESULTS = {"done": "ok", "no_material_issues": "ok", "partial": "mid", "changes_needed": "mid",
+                "blocked": "bad"}
+
+
+class BreakdownCache:
+    """The thread-level aggregation of one build per range. Names, coverage and health are never cached."""
+
+    def __init__(self) -> None:
+        self.build_lock = threading.Lock()
+        self._entries: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+
+    def get(self, range_name: str, key: tuple[Any, ...], build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        entry = self._entries.get(range_name)
+        if entry is not None and entry[0] == key:
+            return entry[1]
+        with self.build_lock:
+            entry = self._entries.get(range_name)
+            if entry is None or entry[0] != key:
+                entry = self._entries[range_name] = (key, build())
+            return entry[1]
+
+
+BREAKDOWN_CACHE = BreakdownCache()
+
+
+def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_start: int, end: float, *,
+                   show: Mapping[str, bool] | None, clock: Callable[[], float] = time.time,
+                   cache: BreakdownCache | None = None) -> tuple[int, dict[str, Any], dict[str, Any]]:
+    """(revision, coverage, aggregation) from one read-only snapshot. The aggregation is shared: don't mutate it."""
+    cache = BREAKDOWN_CACHE if cache is None else cache
+    path = Path(data_dir) / store.DB_NAME
+    if not path.is_file():
+        raise LedgerUnavailable("ledger database is missing")
+    try:
+        conn = store.connect_readonly(path)
+    except sqlite3.Error as error:
+        raise LedgerUnavailable("ledger database could not be opened") from error
+    try:
+        conn.execute(f"PRAGMA cache_size=-{BREAKDOWN_CACHE_PAGES_KB}")
+        with store.snapshot(conn):
+            schema = int(store.meta_value(conn, LEDGER_SCHEMA_VERSION_KEY) or 0)
+            if schema != max(store.MIGRATIONS):
+                raise LedgerUnavailable("ledger schema is incompatible")
+            revision = int(store.meta_value(conn, "revision") or 0)
+            coverage = Ledger._coverage(conn, clock(), show)
+            shown = tuple(name for name in ledger_model.PROVIDERS if show is None or show.get(name))
+            # The hours a clock set back leaves out must not come from the cache.
+            last_hour = int(end) // 3600
+            key = (str(path), path.stat().st_ino, start, local_start, last_hour, revision, shown,
+                   ledger_model.pricing_version())
+            aggregate = cache.get(range_name, key, lambda: _breakdown_aggregate(conn, start, int(end), shown))
+        return revision, coverage, aggregate
+    except (sqlite3.Error, OSError) as error:
+        raise LedgerUnavailable("ledger database could not be read") from error
+    finally:
+        conn.close()
+
+
+def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: int,
+                         shown: tuple[str, ...]) -> dict[str, Any]:
+    """Thread-level rows and jobs. Rows: (hour, provider, model, kind, thread, past) ->
+    [requests, tokOut, tokNew, tokRead, costOut, costNew, costRead, flags], costs in USD or None."""
+    overrides = store.load_overrides(conn)
+    value_columns = store.VALUE_COLUMNS
+    # (hour, provider, model, kind, thread, past, tier) -> [requests, *VALUE_COLUMNS]
+    sums: dict[tuple[Any, ...], list[int]] = {}
+    tagged = False
+    for row in store.breakdown_groups(conn, start_hour, end_hour):
+        hour, provider, model, tier, kind, thread, past, has_tag = row[:8]
+        if provider not in shown:
+            continue
+        tagged = tagged or bool(has_tag)
+        if overrides:
+            kind = overrides.get((provider, thread)) or kind
+        key = (hour, provider, model, kind, thread, past, tier)
+        target = sums.get(key)
+        if target is None:
+            sums[key] = list(row[8:])
+        else:
+            sums[key] = [old + new for old, new in zip(target, row[8:])]
+
+    segment_models = store.segment_model_totals(conn, start_hour)
+    for sign, fact in store.staged_changes(conn):
+        provider = fact["provider"]
+        if provider not in shown:
+            continue
+        values = store.vector(fact["fields"])
+        if fact.get("segment_id") is not None:
+            models = segment_models.setdefault((provider, fact["segment_id"]), {})
+            models[fact["model"]] = models.get(fact["model"], 0) + sign * values["total"]
+        if not start_hour <= fact["hour"] < end_hour:
+            continue
+        tagged = tagged or (sign > 0 and fact["rule"] == "tag")
+        kind = overrides.get((provider, fact["thread_id"])) or fact["kind"]
+        key = (fact["hour"], provider, fact["model"], kind, fact["thread_id"],
+               store.past_flag(provider, fact.get("prompt_peak")), fact["price_tier"])
+        target = sums.setdefault(key, [0] * (1 + len(value_columns)))
+        target[0] += sign
+        for index, name in enumerate(value_columns, 1):
+            target[index] += sign * values[name]
+
+    # Each (row key, tier) is priced on its own, then the tiers collapse.
+    rows: dict[tuple[Any, ...], list[Any]] = {}
+    base_rate: dict[tuple[str, str], bool] = {}
+    for key, values in sums.items():
+        requests = values[0]
+        if not requests:
+            continue
+        _hour_start, provider, model, _kind, _thread, past, tier = key
+        record = dict(zip(value_columns, values[1:]))
+        parts = ledger_model.price_parts(provider, model, tier, record)
+        flags = 0
+        if parts is None and record["total"] > 0:
+            flags |= FLAG_UNPRICED
+        lower = base_rate.get((provider, model))
+        if lower is None:
+            lower = base_rate[(provider, model)] = bool(ledger_model.providers.base_rate_only(provider, model))
+        if lower:
+            flags |= FLAG_BASE_RATE
+        if any(record[store.NULLABLE_COLUMNS[name][1]] for name in ledger_model.COST_NULLABLE_FIELDS[provider]):
+            flags |= FLAG_CACHE_MISSING
+        if provider == ledger_model.CLAUDE:
+            if record["cache_write_unknown"] > 0:
+                flags |= FLAG_TTL_UNKNOWN
+            if past < 0:
+                flags |= FLAG_SIZE_UNKNOWN
+        cached = record["cached_read"]
+        _add_breakdown_row(rows, key[:6], (requests, record["output_total"], record["input_total"] - cached, cached,
+                                           *(parts or (None, None, None)), flags))
+
+    jobs = []
+    for (provider, segment_id), segment in store.segment_results(conn, start_hour, end_hour, overrides).items():
+        if provider not in shown:
+            continue
+        models = segment_models.get((provider, segment_id))
+        model = min(models, key=lambda name: (-models[name], name)) if models else None
+        result = segment["result"]
+        outcome, findings = None, (None, None, None)
+        if result is not None:
+            outcome, findings = _JOB_RESULTS.get(result[1]), tuple(result[2:])
+        jobs.append(((segment["tagEpoch"] // 3600) * 3600, provider, model, segment["kind"], segment["threadId"],
+                     outcome, *findings))
+    jobs.sort(key=lambda job: tuple("" if value is None else str(value) for value in job))
+    return {"rows": rows, "jobs": jobs, "tagged": tagged or bool(jobs)}
+
+
+def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
+    target = rows.get(key)
+    if target is None:
+        rows[key] = list(values)
+        return
+    for index in range(4):
+        target[index] += values[index]
+    for index in range(4, 7):
+        # A row key has one model, so its parts are all priced or all unpriced.
+        if target[index] is not None:
+            target[index] += values[index]
+    target[7] |= values[7]
+
+
+def _chat_of(names: Mapping[str, Any], provider: str, thread: str) -> tuple[str, str | None]:
+    """(provider, root thread id), or (provider, None) for a subagent whose chat can't be found."""
+    maps = names.get(provider) or {}
+    root = (maps.get("roots") or {}).get(thread)
+    if root is None:
+        unresolved = (thread.startswith("agent-") if provider == ledger_model.CLAUDE
+                      else thread in (maps.get("agents") or {}))
+        root = None if unresolved else thread
+    return provider, root
+
+
+def _agent_table(rows: Mapping[tuple[Any, ...], Any], start: int,
+                 chat_key: Callable[[str, str], tuple[str, str | None]],
+                 chat_index: Mapping[tuple[str, str | None], int], model_index: Mapping[tuple[str, str], int],
+                 kind_index: Mapping[str, int]) -> list[list[Any]]:
+    """[agent, chat, model, kind, hours] per thread, so a client can count distinct agents in a selection.
+
+    `agent` is a number for this response only. It is assigned by sorting what each thread did, never
+    its id, and threads that did the same things are interchangeable.
+    """
+    threads: dict[tuple[str, str], dict[tuple[int, int, int], set[int]]] = {}
+    for hour, provider, model, kind, thread, _past in rows:
+        place = (chat_index.get(chat_key(provider, thread), 0), model_index[(provider, model)], kind_index[kind])
+        threads.setdefault((provider, thread), {}).setdefault(place, set()).add((hour - start) // 3600)
+    agents = sorted(sorted((*place, sorted(hours)) for place, hours in places.items())
+                    for places in threads.values())
+    return [[ordinal, *entry] for ordinal, entries in enumerate(agents) for entry in entries]
+
+
+def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], start: int) -> dict[str, Any]:
+    """The response's tables: threads rolled up to their chats, with titles from the live name maps."""
+    chat_of: dict[tuple[str, str], tuple[str, str | None]] = {}
+
+    def chat_key(provider: str, thread: str) -> tuple[str, str | None]:
+        found = chat_of.get((provider, thread))
+        if found is None:
+            found = chat_of[(provider, thread)] = _chat_of(names, provider, thread)
+        return found
+
+    weight: dict[tuple[str, str | None], list[float]] = {}
+    for (_hour_start, provider, _model, _kind, thread, _past), values in aggregate["rows"].items():
+        totals = weight.setdefault(chat_key(provider, thread), [0.0, 0])
+        totals[0] += sum(value or 0 for value in values[4:7])
+        totals[1] += values[1] + values[2] + values[3]
+    for job in aggregate["jobs"]:
+        weight.setdefault(chat_key(job[1], job[4]), [0.0, 0])
+
+    def rank(index: int) -> list[tuple[str, str | None]]:
+        return sorted(weight, key=lambda key: (-weight[key][index], -weight[key][1 - index], key[0], key[1] or ""))
+
+    by_cost = rank(0)
+    listed = by_cost
+    if len(by_cost) > CHAT_CAP:
+        keep = set(by_cost[:CHAT_CAP]) | set(rank(1)[:CHAT_CAP])
+        listed = [key for key in by_cost if key in keep]
+    chats: list[dict[str, Any]] = [{"id": None, "provider": None, "title": None, "group": "other"}]
+    chat_index: dict[tuple[str, str | None], int] = {}
+    for provider, root in listed:
+        chat_index[(provider, root)] = len(chats)
+        title = None if root is None else ((names.get(provider) or {}).get("titles") or {}).get(root)
+        chats.append({"id": root, "provider": provider, "title": title,
+                      "group": "agents" if root is None else None})
+
+    models = sorted({(key[1], key[2]) for key in aggregate["rows"]}
+                    | {(job[1], job[2]) for job in aggregate["jobs"] if job[2] is not None})
+    kinds = sorted({key[3] for key in aggregate["rows"]} | {job[3] for job in aggregate["jobs"]})
+    model_index = {value: index for index, value in enumerate(models)}
+    kind_index = {value: index for index, value in enumerate(kinds)}
+
+    rows: dict[tuple[Any, ...], list[Any]] = {}
+    for (hour, provider, model, kind, thread, past), values in aggregate["rows"].items():
+        key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
+               chat_index.get(chat_key(provider, thread), 0), past)
+        _add_breakdown_row(rows, key, tuple(values))
+
+    def micro(value: float | None) -> int | None:
+        return None if value is None else round(value * 1_000_000)
+
+    return {
+        "agents": _agent_table(aggregate["rows"], start, chat_key, chat_index, model_index, kind_index),
+        "tagged": aggregate["tagged"],
+        "models": [list(value) for value in models],
+        "kinds": kinds,
+        "chats": chats,
+        "columns": list(BREAKDOWN_COLUMNS),
+        "rows": [[*key, *values[:4], *map(micro, values[4:7]), values[7]] for key, values in sorted(rows.items())],
+        "jobColumns": list(JOB_COLUMNS),
+        "jobs": [[(hour - start) // 3600, provider,
+                  None if model is None else model_index[(provider, model)], kind_index[kind],
+                  chat_index.get(chat_key(provider, thread), 0), result, high, medium, low]
+                 for hour, provider, model, kind, thread, result, high, medium, low in aggregate["jobs"]],
+    }

@@ -272,6 +272,14 @@ def test_switches_in_another_format_are_left_alone(switches, document):
     assert not features.enabled("ledger", root=switches.parent, environ={})
 
 
+def test_a_same_size_rewrite_in_the_same_clock_tick_is_noticed(switches):
+    assert features.enabled("ledger", root=switches.parent, environ={})
+    stamp = switches.stat().st_mtime_ns
+    switches.write_bytes(switches.read_bytes().replace(b'"schemaVersion": 1', b'"schemaVersion": 2'))
+    os.utime(switches, ns=(stamp, stamp))
+    assert not features.enabled("ledger", root=switches.parent, environ={})
+
+
 def test_oversized_switches_are_left_alone(switches):
     switches.write_bytes(b" " * (64 * 1024 + 1))
     with pytest.raises(ValueError, match="could not be changed"):

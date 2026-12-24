@@ -6,9 +6,9 @@ Branchglance runs on your machine. A local loopback HTTP server serves its UI. T
 
 | Source | When |
 |---|---|
-| Codex session data and the local Codex app server (chats, subagents, limits) | Always, if Codex is installed |
+| Codex session data, the Codex desktop thread index (`~/.codex/state_5.sqlite`: chat titles, including those Insights shows, and subagent threads, archived ones included) and the local Codex app server (chats, subagents, limits) | Always, if Codex is installed |
 | T3 Code's local database, opened read-only (which chat started which, and Claude chat titles) | Only when its database files exist under `~/.t3/userdata` (the database itself is opened only when its `-wal` and `-shm` files are both present), and only for providers you track and show. The links and titles read from it are not saved to disk |
-| Claude Code transcripts and Branchglance's hook events | Only after you turn on Claude tracking |
+| Claude Code transcripts, the small `agent-<id>.meta.json` Claude Code writes beside each subagent's (its description and which agent started it) and Branchglance's hook events | Only after you turn on Claude tracking |
 | The usage cache Claude Code keeps in `~/.claude.json` | Only after you turn on Claude tracking |
 | Claude Code's OAuth token in `.credentials.json` (see below) | Only when both Claude tracking and live usage are enabled, and only while Claude Code is signed in |
 
@@ -26,7 +26,9 @@ A debug report is not on this list. Branchglance builds one only when you ask fo
 
 ## What it stores
 
-Settings, the last snapshot and (if you enable it) the usage ledger live under `%LOCALAPPDATA%\Branchglance` on Windows. On macOS, the app and settings are in `~/Library/Application Support/Branchglance` and saved state in `~/Library/Application Support/TokenTracker`. The uninstaller keeps them; on Windows delete the folder, and on macOS run `./macos/build.sh uninstall --purge`, to remove them. A provider's saved ledger history can be deleted in the reset-action settings. The ledger keeps token counts, model names, kinds of work and job outcome words (such as `done` or `changes_needed`) with findings counts. It never keeps prompt, answer or title text.
+Settings, the last snapshot and (if you enable it) the usage ledger live under `%LOCALAPPDATA%\Branchglance` on Windows. On macOS, the app and settings are in `~/Library/Application Support/Branchglance` and saved state in `~/Library/Application Support/TokenTracker`. The uninstaller keeps them; on Windows delete the folder, and on macOS run `./macos/build.sh uninstall --purge`, to remove them. A provider's saved ledger history can be deleted in the reset-action settings. The ledger keeps token counts, model names, times, the providers' chat and message IDs, hashed file paths, kinds of work and job outcome words (such as `done` or `changes_needed`) with findings counts. If one of your messages contains a job name such as `myapp-sonnet-fix-login`, it keeps that name, up to 120 characters. It also keeps the word on a `kind:` line, even one it doesn't recognise, and the type name of a Claude subagent. It keeps no other prompt, answer or title text.
+
+The Insights page reads chat titles for up to the last 31 days, including older Codex titles that may quote the start of your first message. It also reads which agent belongs to which chat, to count agents under their chat. It shows both with your token counts, kinds of work and job outcomes. The titles and links are served only to this computer and are not written to disk by this feature. Insights also saves the range and metric you picked, and any plan prices you typed, in the app's browser storage.
 
 Claude tracking changes Claude Code's `settings.json` by adding hooks. Connecting the status line is a separate explicit action and is refused if a status line already exists. Branchglance backs up existing settings before editing and removes only its own hooks and status line. It refuses observed concurrent edits; a write between its final comparison and replacement remains a possible race.
 

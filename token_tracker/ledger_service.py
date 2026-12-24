@@ -24,8 +24,9 @@ from zoneinfo import ZoneInfo
 
 from . import product, features, insights
 from .claude_hook_install import claude_config_dir
-from .ledger import Ledger, LedgerUnavailable, read_summary
-from .ledger_model import PROVIDERS
+from .ledger import (BREAKDOWN_SCHEMA_VERSION, Ledger, LedgerUnavailable, assemble_breakdown, read_breakdown,
+                     read_summary)
+from .ledger_model import PROVIDERS, pricing_version
 from .provider_policy import POLICIES, policy_for
 
 ENV_FLAG = "TOKEN_TRACKER_LEDGER"
@@ -37,6 +38,7 @@ BACKFILL_DUTY_MULTIPLIER = 4  # wait 4 x pass duration: the writer takes about 2
 BACKOFF_START_SECONDS = 5.0
 BACKOFF_MAX_SECONDS = 300.0
 RANGES = frozenset({"24h", "7d", "30d", "all"})
+BREAKDOWN_RANGES = frozenset({"24h", "7d", "30d"})
 EXPORT_FORMATS = ("csv", "json")
 EXPORT_PATH = "/api/ledger/export"
 CSV_COLUMNS = ("provider", "modelId", "displayName", "kind", "inputTotal", "cachedRead", "cacheWrite5m",
@@ -357,13 +359,17 @@ def _iso(epoch: float) -> str:
     return datetime.fromtimestamp(int(epoch), timezone.utc).isoformat()
 
 
+def _local_range_start(range_name: str, now: float) -> float:
+    local_now = insights._local_now(datetime.fromtimestamp(now, timezone.utc))
+    return insights._range_window(range_name, local_now)["start"]
+
+
 def _range_start(range_name: str, now: float) -> float:
     if range_name == "all":
         return 0.0
-    local_now = insights._local_now(datetime.fromtimestamp(now, timezone.utc))
     # In half-hour zones, local midnight falls midway through a stored UTC hour;
     # include that whole hour by flooring to the hourly rollup grain.
-    return int(insights._range_window(range_name, local_now)["start"] // HOUR_SECONDS) * HOUR_SECONDS
+    return int(_local_range_start(range_name, now) // HOUR_SECONDS) * HOUR_SECONDS
 
 
 # ---------------------------------------------------------------------- HTTP views
@@ -398,6 +404,41 @@ def http_response(path: str, query: Mapping[str, list[str]], *, now: float | Non
         body, content_type = json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8"
     headers = {"Content-Disposition": f'attachment; filename="branchglance-ledger-{range_name}.{export_format}"'}
     return _respond(200, content_type, body, headers)
+
+
+def breakdown_response(query: Mapping[str, list[str]], names: Mapping[str, Any], *,
+                       now: float | None = None) -> tuple[int, dict[str, str], bytes]:
+    """(status, headers, body) for GET /api/ledger/breakdown. Read-only, like http_response.
+
+    `names` is the snapshot cache's chat-name maps per provider. They are added to every response and are
+    never cached or stored here.
+    """
+    range_name = _single(query, "range")
+    if range_name not in BREAKDOWN_RANGES:
+        return _error(400, "Unknown ledger range.")
+    service = _CURRENT
+    if service is None or service.health()["state"] == "disabled":
+        return _error(503, "Ledger is off.")
+    now = time.time() if now is None else now
+    start = int(_range_start(range_name, now))
+    local_start = int(_local_range_start(range_name, now))
+    try:
+        revision, coverage, aggregate = read_breakdown(service.data_dir, range_name, start, local_start, now,
+                                                       show=service.show, clock=lambda: now)
+    except LedgerUnavailable:
+        return _error(503, "Ledger is starting.")
+    payload = {
+        "schemaVersion": BREAKDOWN_SCHEMA_VERSION,
+        "ledgerRevision": revision,
+        "generatedAt": _iso(now),
+        "range": {"name": range_name, "start": start, "localStart": local_start, "end": int(now)},
+        "coverage": coverage,
+        "pricingVersion": pricing_version(),
+        "service": service.health(),
+        **assemble_breakdown(aggregate, names, start),
+    }
+    return _respond(200, "application/json; charset=utf-8",
+                    json.dumps(payload, separators=(",", ":")).encode("utf-8"))
 
 
 def csv_text(payload: Mapping[str, Any]) -> str:

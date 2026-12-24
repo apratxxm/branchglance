@@ -208,9 +208,9 @@ test("snapshot cache metadata gates the full-data refresh clock without affectin
   assert.equal(T.acceptSnapshotCache({ snapshotCache: stale }, baseNow).advanced, false);
   assert.equal(T.state.refreshedAt, baseNow - 60_000);
   T.state.refreshing = false; T.tick();
-  assert.match(nodes.get("#sync-age").title, /Snapshot stale/);
-  assert.match(nodes.get("#sync-age").title, /Snapshot building/);
-  assert.match(nodes.get("#sync-age").title, /timeout/);
+  assert.match(nodes.get("#toolbar-clock").title, /Snapshot stale/);
+  assert.match(nodes.get("#toolbar-clock").title, /Snapshot building/);
+  assert.match(nodes.get("#toolbar-clock").title, /timeout/);
 
   assert.equal(T.acceptSnapshotCache({ snapshotCache: cacheMeta({ builtAt: iso(baseNow - 1000) }) }, baseNow).advanced, true);
   assert.equal(T.state.refreshedAt, baseNow - 1000);

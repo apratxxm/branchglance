@@ -54,7 +54,7 @@ const cacheText=markup=>markup.match(/data-runway-slot="cache"[^>]*>([^<]*)</)?.
   assert.equal(text({...haiku,contextTokens:100000}),'5x at 100K');
   assert.equal(text({...haiku,contextTokens:100001}),'5x price');
   assert.equal(text({...haiku,contextTokens:100001,...child},true),'5x price','subagents pay it too');
-  assert.equal(text({model:'claude-haiku-4-5',contextModel:'claude-haiku-4-5',contextTokens:120000,contextWindow:200000}),'Cache 97%','only Haiku 5.5 has the step');
+  assert.equal(text({model:'claude-haiku-4-5',contextModel:'claude-haiku-4-5',contextTokens:120000,contextWindow:200000}),'60% full','only Haiku 5.5 has the step; past half the window the line says why the count is coloured');
   assert.equal(text({...haiku,contextTokens:120000,lastRequest:null}),'5x price','the warning needs the token count, not the cache share');
   assert.equal(text({contextTokens:240000,provider:'Codex',key:'Codex:a'}),'Cache 97%');
   const red=T.runwayTelemetryHTML(claude({...haiku,contextTokens:100001}));

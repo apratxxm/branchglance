@@ -4,6 +4,34 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Insights shows your chats, the models and kinds of work they went to, how agent jobs ended and how many review findings were high. Click a day, chat, model or kind to filter the rest, and press Replay to watch the period build up. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
+- Insights shows how much of your cost was re-reading old text, and marks days when you hit a limit.
+- An arrow on each limit shows whether you are using it too fast, on pace or slowly. It is hidden for the first 5% of the window.
+- **Hold position** in Settings keeps the widget where it is.
+
+### Changed
+
+- Insights is rebuilt as three panels on one screen, replacing the three graphs you switched between. The ranges are 24h, 7d and 30d; All is gone.
+- Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
+- A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
+- The closed widget is 600 px wide, the same as when open, so opening it never moves it sideways. Settings is 600 px wide too.
+- Refresh and Lock left the toolbar. Refresh stays in the tray menu, and Lock is now **Hold position** in Settings.
+- A partly priced cost is marked with `+`. A plan value that can only be a floor says "at least", and names the plan when another has no price.
+- Usage history re-checks a transcript that stays busy after about five minutes, and Insights says what it is still checking.
+- Less disk work: a changing T3 Code database is read again at most every 10 seconds, so a new agent link or a renamed chat can take up to 10 seconds to show. An idle usage-history check reads its source table once instead of twice.
+
+### Fixed
+
+- Agents are nested under the agent that started them, and a chat over its context limit says so.
+- A running T3 Code agent is linked to its parent sooner.
+- A chat and its agents stay running through one long tool call. An interrupted chat no longer keeps its agents running.
+- The list no longer sits off to the side when the widget is opened just as the app starts.
+- The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
+- A settings file rewritten twice in quick succession is noticed.
+- Usage history: a finished Codex file no longer holds back its chat's next file, and setting the clock back no longer stalls checks.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

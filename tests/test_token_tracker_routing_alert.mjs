@@ -80,7 +80,7 @@ function widget(){
   const toolbar=page.match(/<header class="titlebar compact-toolbar[\s\S]*?<\/header>/)[0];
   assert.doesNotMatch(toolbar,/id="toolbar-more"|id="toolbar-menu"/,"the overflow menu is gone");
   assert.match(toolbar,/id="dashboard-settings-open"[^>]*data-action="open-settings"/);
-  assert.ok(toolbar.indexOf('id="dashboard-open"')<toolbar.indexOf('id="dashboard-settings-open"')&&toolbar.indexOf('id="dashboard-settings-open"')<toolbar.indexOf('id="sync-age"')&&toolbar.indexOf('id="sync-age"')<toolbar.indexOf('id="widget-lock"')&&toolbar.indexOf('id="widget-lock"')<toolbar.indexOf('id="widget-keep-open"')&&toolbar.indexOf('id="widget-keep-open"')<toolbar.indexOf('id="window-recenter"')&&toolbar.indexOf('id="window-recenter"')<toolbar.indexOf('class="window-controls"'),"toolbar DOM order matches Insights, Settings | Refresh | Lock, Keep open, Recenter");
+  assert.ok(toolbar.indexOf('id="dashboard-open"')<toolbar.indexOf('id="dashboard-settings-open"')&&toolbar.indexOf('id="dashboard-settings-open"')<toolbar.indexOf('id="widget-keep-open"')&&toolbar.indexOf('id="widget-keep-open"')<toolbar.indexOf('id="window-recenter"')&&toolbar.indexOf('id="window-recenter"')<toolbar.indexOf('class="window-controls"'),"toolbar DOM order matches Insights, Settings | Refresh | Lock, Keep open, Recenter");
   // One quota grid for both bands, identical tracks, "resets in" stated once.
   assert.match(css,/#resets,body\.runway-refined\.runway-compact:not\(\.phone\) \.weekly-resets\{box-sizing:border-box;grid-template-columns:68px minmax\(0,1fr\) minmax\(0,1fr\);column-gap:14px;padding:0 12px;\}/);
   assert.match(css,/\.resets::after,body\.runway-refined\.runway-compact:not\(\.phone\) \.weekly-resets::after\{content:"resets in"/);

@@ -28,6 +28,9 @@ def shot(page, name):
 @pytest.fixture
 def fixed(page):
     page.set_viewport_size(PAGE)
+    # The capture fixture pins the list to its box once the sample data lands; the app never does.
+    page.wait_for_function("document.querySelector('.layout').style.minWidth === '100%'")
+    page.evaluate("() => { for (const name of ['width', 'min-width']) document.querySelector('.layout').style.removeProperty(name); }")
     box(page, 328, 110)
     return page
 
@@ -39,15 +42,27 @@ def test_collapsed_box_is_centred_and_contains_its_controls(fixed):
     shot(fixed, "controls")
 
 
+@pytest.mark.parametrize("wait", [0, 60, 150, 400])
+def test_a_width_measured_before_the_page_was_fixed_never_reaches_the_list(page, wait):
+    page.set_viewport_size(PAGE)
+    page.wait_for_function("document.querySelector('.layout').style.minWidth === '100%'")
+    page.evaluate("() => { for (const name of ['width', 'min-width']) document.querySelector('.layout').style.removeProperty(name); }")
+    page.evaluate("window.tokenTrackerInspect()")
+    page.wait_for_timeout(wait)
+    box(page, 600, 431)
+    page.wait_for_timeout(400)  # the measurement waits 180 ms
+    assert page.locator(".layout").bounding_box()["width"] == 596
+
+
 def test_opening_moves_nothing_sideways_in_the_list(fixed):
     assert fixed.evaluate("window.tokenTrackerInspect()")
     fixed.wait_for_function("document.body.dataset.notchMode === 'inspect'")
     left = []
-    for width, height in ((328, 110), (390, 250), (560, 431)):
+    for width, height in ((328, 110), (390, 250), (600, 431)):
         box(fixed, width, height)
         left.append(fixed.locator(".chat").first.bounding_box()["x"])
     assert len(set(left)) == 1, left
-    assert fixed.locator(".layout").bounding_box()["width"] == 556
+    assert fixed.locator(".layout").bounding_box()["width"] == 596
     assert not inside(fixed, ".titlebar button, .rr, .chat")
     shot(fixed, "inspect")
 
@@ -71,14 +86,14 @@ def test_closing_keeps_the_list_in_place_until_the_window_is_small(fixed):
     fixed.emulate_media(reduced_motion="no-preference")
     fixed.evaluate("window.tokenTrackerInspect()")
     fixed.wait_for_function("document.body.dataset.notchMode === 'inspect'")
-    box(fixed, 560, 431)
+    box(fixed, 600, 431)
     fixed.evaluate("window.tokenTrackerCloseInspection()")
     assert fixed.evaluate("window.__tokenTrackerTest.notch.mode") == "controls"
     assert fixed.evaluate("[document.body.dataset.notchMode, document.body.classList.contains('notch-closing')]") == ["inspect", True]
     fixed.wait_for_function("document.body.dataset.notchMode === 'controls' && !document.body.classList.contains('notch-closing')")
 
 
-@pytest.mark.parametrize("tab,width,height", [("insights", 806, 676), ("settings", 540, 0)])
+@pytest.mark.parametrize("tab,width,height", [("insights", 806, 676), ("settings", 600, 0)])
 def test_dashboard_fills_its_box(fixed, tab, width, height):
     sent = fixed.evaluate("""tab => { window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); }; window.tokenTrackerOpenDashboard(tab); }""", tab)
     fixed.wait_for_function("() => { const s = window.TokenTrackerDashboard.state; return s.tab !== 'settings' || s.settingsLoaded && !s.settingsBusy; }")
@@ -101,31 +116,22 @@ def test_dashboard_fills_its_box(fixed, tab, width, height):
     shot(fixed, tab)
 
 
-@pytest.mark.parametrize("height", [609, 548, 478])
-@pytest.mark.parametrize("view", ["usage", "models", "work"])
-def test_every_graph_is_whole_or_reachable(fixed, height, view):
+@pytest.mark.parametrize("height", [616, 554, 478])
+def test_every_insights_panel_is_whole_or_reachable(fixed, height):
     fixed.evaluate("()=>{window.pywebview.api.set_notch=async()=>{};window.tokenTrackerOpenDashboard('insights')}")
-    fixed.wait_for_timeout(400)
+    fixed.wait_for_selector("#dashboard-insights .iw:not(.loading) .i-p")
     box(fixed, 806, height)
-    fixed.evaluate("""() => {
-      const s=TokenTrackerDashboard.state, kinds=['build','review','research','check','chore','lead','design'];
-      s.insights.providers.forEach(p => ['a','b','c','d'].forEach((x,i) => p.models.push({name:p.name==='Codex'?`gpt-5.${i}-codex`:`claude-${x}-5-5`,tokens:1e6*(i+2),apiEquivalentCost:i+1})));
-      const models=s.insights.providers.flatMap(p=>p.models.map(m=>[p.name,m.name,m.tokens]));
-      s.ledger={rows:models.flatMap(([provider,modelId,t],i)=>kinds.map((kind,j)=>({provider,modelId,kind,totalTokens:Math.round(t/(1+(i+j)%5)),knownCostUsd:1,costComplete:true}))),coverage:{},service:{}};
-      s.ledgerRange=s.range; s.renderKey=''; TokenTrackerDashboard.render();
-    }""")
-    fixed.locator(f'[data-dashboard-view="{view}"]').click()
     fixed.wait_for_timeout(500)
-    result = fixed.evaluate("""view => {
-      const stage=document.querySelector('.dash-stage').getBoundingClientRect(), pane=document.querySelector(`.dash-pane[data-pane="${view}"]`);
-      const panel=document.querySelector('#dashboard-insights');
-      const parts=[...pane.querySelectorAll('.dash-chart,.dash-date,.dash-slice-row,.dash-slice-detail.is-on > *')].map(el=>el.getBoundingClientRect());
-      const bottom=Math.max(...parts.map(r=>r.bottom));
+    assert not inside(fixed, "#dashboard-insights .i-hero, #dashboard-insights .i-p")
+    result = fixed.evaluate("""() => {
+      const panel=document.querySelector('#dashboard-insights'), over=panel.scrollHeight-panel.clientHeight;
       panel.scrollTop=panel.scrollHeight;
-      return {count:parts.length, below:bottom-stage.bottom, hidden:document.querySelector('.dash-stage').getBoundingClientRect().bottom-panel.getBoundingClientRect().bottom,
-        chart:pane.querySelector('.dash-chart')?.getBoundingClientRect().height ?? null};
-    }""", view)
-    assert result["count"] > 1, result
-    assert result["below"] <= 1 and result["hidden"] <= 1, result
-    if view == "usage":
-        assert result["chart"] >= 150, result
+      const parts=[...panel.querySelectorAll('.i-p')], bottom=Math.max(...parts.map(e=>e.getBoundingClientRect().bottom));
+      // Each panel's own content is inside it, not cut off.
+      const cut=parts.filter(e=>{const r=e.getBoundingClientRect(), b=e.querySelector('.i-b').getBoundingClientRect(); return b.bottom>r.bottom+1;}).map(e=>e.dataset.id);
+      return {count:parts.length, over, hidden:bottom-panel.getBoundingClientRect().bottom, cut};
+    }""")
+    assert result["count"] == 3 and result["hidden"] <= 1 and not result["cut"], result
+    # 616 is the window the page asks for: 40 of header and the rest at 1.12. A shorter screen scrolls.
+    if height == 616:
+        assert result["over"] <= 1, result

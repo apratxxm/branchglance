@@ -31,9 +31,9 @@ assert.ok(pop.classList.contains("inline-question"),"a question opens inline on 
 assert.equal(pop.style.top,"150px","the panel starts at the bottom of the asking row");
 assert.equal(pop.style.left,"32px","the panel starts just before the row's name, leaving the tree lines to its left visible");
 assert.equal(pop.style.width,"518px","the panel runs to the row's right edge, inside the list border");
-assert.equal(agentRow.style.marginBottom,"64px","the rows below move down by the panel's height");
+assert.equal(agentRow.style.paddingBottom,"64px","the rows below move down by the panel's height");
 assert.ok(agentRow.classList.contains("has-question"));
-assert.equal(otherRow.style.marginBottom,undefined,"no other row moves");
+assert.equal(otherRow.style.paddingBottom,undefined,"no other row moves");
 // A wheel over the panel scrolls the list it sits in, so a long question can still be read.
 assert.equal(typeof popListeners.wheel,"function","the inline panel listens for the wheel");
 let prevented=0;layout.scrollTop=0;
@@ -47,7 +47,7 @@ layout.scrollTop=0;
 // Closing gives the space back and leaves no inline styling on the shared popover.
 T.closePopover();
 assert.equal(pop.hidden,true);
-assert.equal(agentRow.style.marginBottom,"","closing removes the space under the row");
+assert.equal(agentRow.style.paddingBottom,"","closing removes the space under the row");
 assert.ok(!agentRow.classList.contains("has-question"));
 assert.ok(!pop.classList.contains("inline-question"));
 assert.equal(pop.style.width,"");
@@ -58,7 +58,7 @@ const ghost=element({dataset:{action:"runway-question",key:"Claude:gone"},getBou
 T.openPopover('<div class="runway-question-panel">?</div>',ghost);
 assert.equal(pop.style.top,"66px","without its row the panel floats under the clicked control");
 assert.ok(!pop.classList.contains("inline-question"),"a floating fallback keeps the card styling");
-assert.equal(agentRow.style.marginBottom,"");
+assert.equal(agentRow.style.paddingBottom,"");
 T.closePopover();
 
 const keep=list.querySelectorAll;
@@ -84,7 +84,7 @@ rootChat.querySelector=selector=>selector==='.row'?rootRow:null;rootChat.classLi
 list.children=[rootChat];list.querySelectorAll=()=>[];
 T.openPopover('<div class="runway-question-panel">?</div>',element({dataset:{action:"runway-question",key:"Claude:lead"}}));
 assert.equal(pop.style.top,"50px","a stuck parent's own panel sits where the row is unstuck, so it scrolls with its chat");
-assert.equal(pop.style.clipPath,"inset(40px 0 0px 0)","and is cut under the stuck row");
+assert.equal(pop.style.clipPath,"","the asking parent row does not stick while it holds its panel, so nothing cuts the panel");
 T.closePopover();
 list.children=[];list.querySelectorAll=keep;
 
@@ -92,7 +92,7 @@ list.children=[];list.querySelectorAll=keep;
 body.classList.add("phone");
 T.openPopover('<div class="runway-question-panel">?</div>',parentTitle);
 assert.ok(!pop.classList.contains("inline-question"),"the phone layout keeps the floating card");
-assert.equal(agentRow.style.marginBottom,"");
+assert.equal(agentRow.style.paddingBottom,"");
 T.closePopover();
 body.classList.remove("phone");
 // A question whose row is filtered out by search, or covered by Insights, is set aside and comes back with
@@ -116,7 +116,7 @@ open();assert.equal(closeFocus,1,"opening by click focuses the close button");
 T.state.searchOpen=true;context.document.activeElement=searchInput;T.notch.manual=false;
 rowGone();
 assert.equal(pop.hidden,true,"the panel leaves with its row");
-assert.equal(agentRow.style.marginBottom,"");
+assert.equal(agentRow.style.paddingBottom,"");
 assert.equal(T.state.parkedQuestion?.key,"Claude:ask","the question is set aside, not dismissed");
 assert.equal(anchorFocus,0,"setting it aside does not move focus out of the search box");
 T.restoreParkedQuestion();assert.equal(pop.hidden,true,"it stays aside while its row is still gone");
