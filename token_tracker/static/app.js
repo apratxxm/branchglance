@@ -67,6 +67,9 @@ const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:f
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
 const dashboardState={open:false,returnMode:null,restoreMode:null,closing:false,swapping:false,generation:0,timer:null,returnHeight:110,height:608};
 let compactInputModality='pointer';
+// The limit reset panel: which provider it asks about, the icon that opened it, and whether the widget was open then.
+const resetPanel={open:false,provider:null,anchor:null,mode:'controls',timer:null};
+const resetFlows={};
 function updateRecenterButton() {
   const button=$('#window-recenter');if(!button)return;
   button.disabled=!widgetLock.known||widgetLock.pending||widgetLock.locked;button.setAttribute?.('aria-disabled',String(button.disabled));
@@ -109,6 +112,8 @@ function compactHasFocus(){
 function compactModeForState(){
   if(dashboardState.open)return 'dashboard';
   if(dashboardState.restoreMode)return dashboardState.restoreMode;
+  // While the reset panel is up the widget stays as it was: nothing above it opens or folds.
+  if(resetPanel.open)return resetPanel.mode;
   const focus=compactHasFocus(),explicit=notch.manual||notch.keyboardInspecting||state.searchOpen||Boolean(state.popover);
   // Keep-open ignores a list holding only stopped runs.
   // With no active chats there is nothing to show: keep-open, hover and focus stay on the toolbar. A chat about to go cold keeps an open list open but never opens it.
@@ -177,6 +182,7 @@ async function recenterWidget(){
 }
 function openDashboard(tab){
   if(dashboardState.open)return false;
+  closeResetPanel();
   const reopening=dashboardState.closing||dashboardState.swapping,gen=++dashboardState.generation;
   clearTimeout(dashboardState.timer);dashboardState.timer=null;dashboardState.closing=false;dashboardState.swapping=false;
   document.body?.classList?.remove?.('dashboard-crossfade');document.body?.classList?.remove?.('dashboard-closing');
@@ -242,7 +248,7 @@ const COMPACT_FALLBACK_MAX_HEIGHT=420;
 function notchChromeHeight() {
   const visibleHeight=selector=>{const node=$(selector);if(!node||node.hidden||node.getAttribute?.('aria-hidden')==='true')return 0;const rects=node.getClientRects?.();if(rects&&rects.length===0)return 0;return node.offsetHeight||0;};
   const fixed=['.titlebar','.resets',...(notch.oneLimit?[]:['#weekly-resets']),'.totals'].reduce((sum,selector)=>sum+visibleHeight(selector),0)+
-    (state.searchOpen?visibleHeight('#chats-head'):0);
+    (state.searchOpen?visibleHeight('#chats-head'):0)+(resetPanelHeight()?resetPanelHeight()+4:0);
   // Plus what the column adds around the rows: 2px padding top and bottom and the 4px gaps (the toolbar takes one back).
   return fixed+(notch.oneLimit?8:12);
 }
@@ -254,11 +260,12 @@ function runwayMaxNotchHeight() {
 // One limit column puts both limits in the top row, so the widget is a row shorter.
 const ONE_LIMIT_SAVING=42;
 const limitRowSaving=()=>notch.oneLimit?ONE_LIMIT_SAVING:0;
+function resetPanelHeight(){const node=resetPanel.open?$('#reset-panel'):null;return node&&!node.hidden&&node.offsetHeight||0;}
 function notchHeight(mode=notch.mode) {
   if(mode==='dashboard')return dashboardHostHeight();
   if(mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
   if(mode==='idle'||mode==='rest')return 100-limitRowSaving();
-  if(mode==='controls')return 126-limitRowSaving();
+  if(mode==='controls')return 126-limitRowSaving()+(resetPanelHeight()?resetPanelHeight()+4:0);
   const list=$('#chat-list');
   if(!notch.expanded||!list?.querySelectorAll)return 148;
   const chrome=notchChromeHeight();
@@ -357,7 +364,7 @@ function setNotch(expanded, treeSynced=false) {
   cls(document.body,'notch-inspecting',mode==='inspect');
   if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayRootRows();}
   renderRunwayCounts(notch.counts);
-  const api=window.pywebview?.api?.set_notch,height=restingHeight(mode,notchHeight()),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
+  const api=window.pywebview?.api?.set_notch,height=restingHeight(mode,notchHeight()),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode==='controls'&&resetPanel.open?'inspect':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
@@ -572,7 +579,7 @@ function setupNotch() {
   };
   const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
-    const held=keepOpenState.value||state.searchOpen||Boolean(state.popover);
+    const held=keepOpenState.value||state.searchOpen||Boolean(state.popover)||resetPanel.open;
     if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
@@ -587,12 +594,12 @@ function setupNotch() {
   widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.restY=null;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
   widget.addEventListener('focusin',()=>{clearTimeout(notch.exitTimer);notch.exitTimer=null;setNotch(false);});
   widget.addEventListener('focusout',event=>{if(event.relatedTarget&&widget.contains?.(event.relatedTarget))return;leave();});
-  const closeInspection=()=>{state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
+  const closeInspection=()=>{closeResetPanel({updateNotch:false});state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
   document.addEventListener('pointerdown',()=>{compactInputModality='pointer';},true);document.addEventListener('keydown',()=>{compactInputModality='keyboard';},true);
   document.addEventListener('pointermove',event=>{const point=pointerPoint(event);notch.globalPointerX=point.x;notch.globalPointerY=point.y;},true);
   window.tokenTrackerInspect=()=>{if(!state.runwaySnapshotPainted)return false;notch.keyboardInspecting=true;notch.manual=true;notch.inspecting=true;clearTimeout(notch.exitTimer);setNotch(true);if(widget&&!widget.hasAttribute?.('tabindex'))widget.setAttribute?.('tabindex','-1');widget?.focus?.({preventScroll:true});return true;};
   window.tokenTrackerCloseInspection=closeInspection;
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!state.popover&&!state.searchOpen){closeInspection();}});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!state.popover&&!state.searchOpen&&!resetPanel.open){closeInspection();}});
   window.addEventListener('pywebviewready',()=>{notch.sent=null;compactBridge.appliedSignature=null;compactBridge.pending=null;void syncKeepOpen();void syncWidgetLock().then(()=>syncMonitors());});
   if(window.pywebview?.api?.get_widget_lock)void syncWidgetLock().then(()=>syncMonitors());
   $('#window-recenter')?.addEventListener('click',()=>{void recenterWidget();});
@@ -1687,12 +1694,28 @@ function runwayExit(el) {
 }
 // Resets the provider granted but the user has not spent yet; the soonest expiry leads the tooltip.
 function bankedResetView(banked) {
-  const reported=safeNumber(banked?.available);if(!reported||reported<1)return {text:"",tip:""};
+  const reported=safeNumber(banked?.available)||0;if(reported<1)return {text:"",tip:""};
   // A cached or restored snapshot can outlive a reset's expiry, so expired entries are dropped here too.
   const listed=Array.isArray(banked.items)?banked.items:[],items=listed.filter(item=>{const at=safeNumber(item?.expiresAt);return at==null||at*1000>Date.now();});
   const count=Math.round(reported)-(listed.length-items.length);if(count<1)return {text:"",tip:""};
   const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
   return {text:String(count),tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
+}
+// The count is a button only where a reset can be used from here, or one still has something to say.
+function renderBankedReset(node,provider) {
+  if(!node)return;
+  const banked=provider.bankedResets,view=bankedResetView(banked),pending=banked?.pending===true,name=String(provider.name||'');
+  const usable=(banked?.canUse===true||pending)&&(Boolean(view.text)||pending)&&typeof window.pywebview?.api?.reset_offer==='function';
+  const tag=usable?'BUTTON':'SPAN';
+  if(node.tagName&&node.tagName!==tag&&node.replaceWith){
+    const next=document.createElement(tag.toLowerCase()),focused=document.activeElement===node;
+    next.id=node.id;next.className='rr-banked';
+    if(usable){next.type='button';next.dataset.action='use-reset';next.dataset.provider=name.toLowerCase();}
+    node.replaceWith(next);node=next;if(focused&&usable)node.focus?.({preventScroll:true});
+  }
+  if(node.textContent!==view.text)node.textContent=view.text;
+  attr(node,'aria-label',usable?(view.text?'Use a '+name+' reset. '+view.tip:'Check your '+name+' reset'):view.tip);
+  node.hidden=!view.text&&!usable;
 }
 const PACE_PATHS={fast:['var(--red)','M1.5 12 6 7.5l3 3L14.5 5M10.7 4.5h3.8v3.8','Too fast'],even:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','On pace'],slow:['#8fb4ff','M1.5 4 6 8.5l3-3 5.5 5.5M10.7 11.5h3.8V7.7','Slow, room to spare']};
 // Share used against share of the window gone. Under 5% of the window gone it would be a guess.
@@ -1744,7 +1767,7 @@ function renderResets(providers) {
     const meter=$(id+"-meter");if(meter){put(meter,"className","meter"+(view.lastKnown?" last-known":""));if(view.blocked){meter.removeAttribute?.('aria-valuenow');attr(meter,'aria-valuetext',view.tip);meter.removeAttribute?.('aria-hidden');}else if(!view.hasValue){meter.removeAttribute?.('aria-valuenow');meter.removeAttribute?.('aria-valuetext');meter.setAttribute?.('aria-hidden','true');}else{attr(meter,"aria-valuenow",String(Math.round(view.usedPercent)));attr(meter,'aria-valuetext',(view.lastKnown?"Last known: ":"")+Math.round(view.usedPercent)+"% used");meter.removeAttribute?.('aria-hidden');}}
     const bar=$(id+"-bar");if(bar){const width=view.blocked?"100%":(view.usedPercent??0)+"%";if(bar.style.width!==width)bar.style.width=width;put(bar,"className",view.blocked?"is-blocked":view.lastKnown?"last-known":view.tone?"t-"+view.tone:"");}
     if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
-    else{const banked=$(id+"-banked"),view=bankedResetView(p.bankedResets);if(banked){if(banked.textContent!==view.text)banked.textContent=view.text;attr(banked,"aria-label",view.tip);banked.hidden=!view.text;}}
+    else renderBankedReset($(id+"-banked"),p);
   }));
   renderGreeterStatus(providers);
 }
@@ -2483,6 +2506,7 @@ function watcherPopoverHTML(name) {
 }
 function openPopover(html, anchor, {focus=true}={}) {
   const pop=$("#popover");if(!pop)return;
+  closeResetPanel({updateNotch:false});
   cleanupPopoverPlacement(pop);state.parkedQuestion=null;
   pop.innerHTML=html;pop.hidden=false;
   state.popover=anchor;
@@ -2526,7 +2550,7 @@ function parkQuestion() {
   closePopover({updateNotch:false});notch.manual=notch.keyboardInspecting;state.parkedQuestion=parked;
 }
 function restoreParkedQuestion() {
-  const parked=state.parkedQuestion;if(!parked||state.popover||dashboardState.open||dashboardState.closing||dashboardState.swapping)return;
+  const parked=state.parkedQuestion;if(!parked||state.popover||resetPanel.open||dashboardState.open||dashboardState.closing||dashboardState.swapping)return;
   const chat=state.forest?.rows.find(item=>item.key===parked.key);
   if(!chat||!runwayWaiting(chat)||!chat.pendingQuestion||isCodexChat(chat)||!runwayCurrentEvidenceFresh()){state.parkedQuestion=null;return;}
   const f=questionFacts(chat);if(f.id!==parked.id||f.at!==parked.at||f.text!==parked.text||f.options!==parked.options){state.parkedQuestion=null;return;}
@@ -2600,6 +2624,210 @@ function closePopover({restoreFocus=false,updateNotch=true}={}) {
   if(wasQuestion&&updateNotch){notch.manual=notch.keyboardInspecting;if(notch.keyboardInspecting||notch.inspecting)setNotch(true);else if(notch.autoExpanded&&!notch.autoClosePending)setNotch(true);else setNotch(false);}
   if(notch.autoClosePending&&updateNotch){notch.autoClosePending=false;notch.autoExpanded=false;if(notch.keyboardInspecting||notch.inspecting)setNotch(true);else setNotch(false);}
   if(restoreFocus&&wasQuestion&&hadFocus)restoreQuestionFocus(anchor);
+}
+
+/* ---------- using a banked limit reset ---------- */
+// "Use reset" ignores the click or key that opened the panel: nothing counts this soon after the buttons appear.
+const RESET_ARM_MS=500,RESET_SEEN_MS=700,RESET_POLL_MS=2000;
+const resetName=provider=>provider==='claude'?'Claude':'Codex';
+const resetFlow=provider=>resetFlows[provider]||(resetFlows[provider]={view:{type:'loading'},flying:false,unseen:false,loading:null,seen:null,ack:null});
+const resetPause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function resetCall(name,value,ms) {
+  const api=window.pywebview?.api;
+  if(typeof api?.[name]!=='function')return Promise.reject(new Error('Resets are unavailable.'));
+  return waitForBridge(api[name](value),ms,'Resets timed out.');
+}
+const resetManage=request=>resetCall('reset_manage',request,15000);
+function openResetPanel(provider,anchor) {
+  const flow=resetFlow(provider);
+  if(resetPanel.open&&resetPanel.provider===provider){if(flow.flying)closeResetPanel({restoreFocus:true});else focusResetPanel();return;}
+  const held=resetPanel.open?resetPanel.mode:notch.mode==='inspect'?'inspect':'controls';
+  closeResetPanel({updateNotch:false});closePopover({updateNotch:false});
+  Object.assign(resetPanel,{open:true,provider,anchor,mode:held});
+  // A use still running, or one that ended while the panel was closed, is shown as it is.
+  if(!flow.flying&&!flow.unseen)flow.view={type:'loading'};
+  flow.unseen=false;renderResetPanel();focusResetPanel();
+  if(!flow.flying&&flow.view.type==='loading')void loadResetOffer(provider);
+}
+function closeResetPanel({restoreFocus=false,updateNotch=true}={}) {
+  if(!resetPanel.open)return;
+  const node=$('#reset-panel'),{provider,anchor}=resetPanel,active=document.activeElement;
+  const hadFocus=!active||active===document.body||node?.contains?.(active);
+  clearTimeout(resetPanel.timer);resetPanel.timer=null;
+  Object.assign(resetPanel,{open:false,provider:null,anchor:null});
+  if(node){node.hidden=true;node.textContent='';}
+  acknowledgeReset(provider);
+  if(updateNotch)setNotch(notch.expanded);
+  if(restoreFocus&&hadFocus){
+    const icon=anchor?.isConnected&&!anchor.hidden?anchor:document.querySelector?.('.rr-banked[data-provider="'+provider+'"]:not([hidden])');
+    (icon||$('#dashboard-open'))?.focus?.({preventScroll:true});
+  }
+}
+// A notice is forgotten only after it was on screen, and only once the panel is gone: forgetting it
+// earlier would make the buttons beside it stale.
+function acknowledgeReset(provider) {
+  const flow=resetFlow(provider),id=flow.seen;
+  if(!id||flow.flying)return;
+  flow.seen=null;
+  flow.ack=resetManage({action:'acknowledge',provider,notice:id}).catch(()=>{});
+}
+function showReset(provider,view) {
+  const flow=resetFlow(provider);
+  flow.view=view;
+  if(resetPanel.open&&resetPanel.provider===provider)renderResetPanel();else if(view.type!=='loading')flow.unseen=Boolean(view.result);
+}
+const resetMessage=(text,extra={})=>({type:'message',text:String(text||''),...extra});
+// Every reply that is not a list of resets to use.
+function resetReplyView(reply,result) {
+  if(!reply||typeof reply.status!=='string'||reply.status==='retryable')return resetMessage(reply?.error||"Couldn't read resets right now.",{again:true,result});
+  const notice=reply.notice&&typeof reply.notice==='object'?reply.notice:null;
+  const view=resetMessage(reply.message,{result,notice,noticeId:notice?.id||(typeof reply.notice==='string'?reply.notice:null)});
+  if(reply.status==='unreadable'){view.warning=reply.clearWarning||'';view.clear=Boolean(view.warning);view.again=!view.clear;return view;}
+  if(reply.status==='none'&&reply.count>0)view.detail=reply.count+(reply.count===1?' reset':' resets')+' on your account.';
+  view.again=Boolean(reply.resumable)||['account_changed','expired_offer','stale','unavailable','busy','cleared'].includes(reply.status);
+  return view;
+}
+function resetOfferView(reply,lead='') {
+  if(reply?.status==='ready'&&Array.isArray(reply.resets)&&reply.resets.length)
+    return {type:'offer',offer:reply,lead,notice:reply.notice||null,noticeId:reply.notice?.id||null};
+  return resetReplyView(reply,false);
+}
+async function loadResetOffer(provider) {
+  const flow=resetFlow(provider);
+  if(flow.loading)return;
+  showReset(provider,{type:'loading'});
+  flow.loading=(async()=>{
+    await flow.ack;
+    for(let tries=0;;tries++){
+      let reply;
+      try{reply=await resetCall('reset_offer',provider,60000);}catch(error){return resetMessage("Couldn't read resets right now.",{again:true});}
+      if(reply?.status!=='working')return resetOfferView(reply);
+      showReset(provider,{type:'working'});
+      // After a reload a use may still be running: ask for its result, never send another.
+      const first=await resetManage({action:'status',provider}).catch(()=>null);
+      if(first?.status==='working'){flow.flying=true;try{return await awaitResetResult(provider);}finally{flow.flying=false;}}
+      if(tries>=2)return resetMessage(reply.message,{again:true});
+      await resetPause(RESET_POLL_MS);
+    }
+  })();
+  const view=await flow.loading;
+  flow.loading=null;showReset(provider,view);
+}
+async function awaitResetResult(provider) {
+  for(let failures=0;;){
+    await resetPause(RESET_POLL_MS);
+    let reply=null;
+    try{reply=await resetManage({action:'status',provider});}catch{}
+    if(!reply||typeof reply.status!=='string'||reply.status==='retryable'){
+      if(++failures>=10)return resetMessage("Couldn't confirm it. The reset may have been used.",{again:true,result:true});
+      continue;
+    }
+    failures=0;
+    if(reply.status==='working')continue;
+    // Nothing on record: the request never became a use here, so only a new look can say more.
+    if(reply.status==='idle')return resetMessage('That took too long. Check the resets again.',{again:true,result:true});
+    return resetReplyView(reply,true);
+  }
+}
+async function useReset(provider,token) {
+  const flow=resetFlow(provider);
+  if(flow.flying)return;
+  flow.flying=true;flow.view={type:'working',offer:flow.view.offer};lockResetPanel('Using the reset\u2026');
+  let view;
+  try{
+    const reply=await resetCall('reset_use',token,60000);
+    if(reply?.status==='working')view=await awaitResetResult(provider);
+    else if(reply?.status==='stale'&&reply.offer){
+      view=resetOfferView(reply.offer,reply.message);view.result=true;
+      if(view.type==='message')view.detail=reply.message;
+    }else view=resetReplyView(reply,true);
+  }catch{view=await awaitResetResult(provider);}
+  flow.flying=false;showReset(provider,view);
+}
+async function manageReset(provider,request) {
+  const flow=resetFlow(provider);
+  if(flow.flying)return;
+  flow.flying=true;lockResetPanel();
+  let view;
+  try{view=resetReplyView(await resetManage(request),true);}
+  catch{view=resetMessage("Couldn't read resets right now.",{again:true,result:true});}
+  flow.flying=false;showReset(provider,view);
+}
+// Text only ever goes in as text: titles and messages come from outside.
+function resetNode(tag,className,...children) {
+  const node=document.createElement(tag);
+  if(className)node.className=className;
+  for(const child of children)if(child!==null&&child!==undefined&&child!=='')node.append(child);
+  return node;
+}
+function resetButton(label,className,act,{armed=false,disabled=false}={}) {
+  const node=resetNode('button',className,label),shown=Date.now();
+  node.type='button';node.disabled=disabled;
+  node.addEventListener('click',()=>{if(node.disabled||armed&&Date.now()-shown<RESET_ARM_MS)return;act();});
+  return node;
+}
+function resetUsageLine(offer) {
+  const usage=offer.usage||{},parts=[['5-hour',usage.fiveHour],['weekly',usage.weekly]].filter(([,value])=>safeNumber(value)!=null).map(([label,value])=>label+' '+Math.round(value)+'%');
+  const chats=safeNumber(offer.continues)||0;
+  return [parts.join(', '),chats>0?'This will also continue '+chats+(chats===1?' chat':' chats'):''].filter(Boolean).join('. ');
+}
+function resetRow(provider,row,locked) {
+  const at=safeNumber(row.expiresAt),left=safeNumber(row.left);
+  const meta=[left!=null?left+' left':'',at?(left!=null?'expires ':'Expires ')+new Date(at*1000).toLocaleDateString([], {month:'short',day:'numeric'}):''].filter(Boolean).join(', ');
+  return resetNode('li','rp-row',
+    resetNode('div','rp-what',resetNode('div','rp-kind',String(row.title||'Limit reset')),
+      resetNode('div','rp-text',String(row.text||'')),resetNode('div','rp-text',meta),
+      row.resume?resetNode('div','rp-note',String(row.resumeText||'')):null),
+    resetButton('Use reset','rp-use',()=>void useReset(provider,row.token),{armed:true,disabled:locked}));
+}
+function renderResetPanel() {
+  const node=$('#reset-panel');if(!node||!resetPanel.open)return;
+  const provider=resetPanel.provider,flow=resetFlow(provider),view=flow.view,locked=flow.flying;
+  const inside=node.contains?.(document.activeElement);
+  node.textContent='';node.hidden=false;node.className='reset-panel provider-'+provider;
+  const title=resetNode('h2','rp-title','Use a ',resetNode('span','rp-provider',resetName(provider)),' reset?');
+  title.id='reset-title';node.append(title);
+  const note=text=>{if(text)node.append(resetNode('p','rp-note',String(text)));};
+  const offer=view.offer,rows=offer?.resets||[],close=()=>closeResetPanel({restoreFocus:true});
+  const actions=[];let quiet='';
+  if(view.type==='confirm-stop'){
+    note(view.row.stopWarning);
+    actions.push(resetButton('Back','rp-plain',()=>showReset(provider,view.back)),
+      resetButton('Stop retrying','rp-use',()=>void manageReset(provider,{action:'stop',token:view.row.token}),{armed:true,disabled:locked}));
+  }else{
+    note(view.lead);note(view.notice?.message);
+    if(rows.length){
+      const list=resetNode('ul','rp-rows');
+      for(const row of rows)list.append(resetRow(provider,row,locked));
+      node.append(list);quiet=resetUsageLine(offer);
+      const resume=rows.find(row=>row.resume);
+      if(resume)actions.push(resetButton('Stop retrying this one','rp-plain',()=>showReset(provider,{type:'confirm-stop',row:resume,back:view}),{disabled:locked}));
+    }
+    if(view.type==='message'){note(view.text);note(view.detail);note(view.warning);}
+    if(view.clear)actions.push(resetButton('Clear','rp-plain',()=>void manageReset(provider,{action:'clear',provider}),{armed:true,disabled:locked}));
+    if(view.again)actions.push(resetButton('Check again','rp-plain',()=>void loadResetOffer(provider),{disabled:locked}));
+    if(view.type==='loading')quiet='Checking\u2026';
+    if(view.type==='working')quiet=offer?'Using the reset\u2026':'Still working.';
+  }
+  const cancel=resetButton(view.type==='message'?'Close':'Cancel','rp-plain rp-cancel',close,{disabled:locked});
+  const status=resetNode('p','rp-quiet',quiet);status.setAttribute('role','status');
+  node.append(resetNode('div','rp-foot',status,...actions,cancel));
+  if(inside)focusResetPanel();
+  clearTimeout(resetPanel.timer);resetPanel.timer=null;
+  if(view.noticeId)resetPanel.timer=setTimeout(()=>{if(resetPanel.open&&resetPanel.provider===provider&&!document.hidden)flow.seen=view.noticeId;},RESET_SEEN_MS);
+  scheduleNotchSize();
+}
+function focusResetPanel() {
+  const node=$('#reset-panel');if(!node||node.hidden)return;
+  const cancel=node.querySelector?.('.rp-cancel');
+  (cancel&&!cancel.disabled?cancel:node).focus?.({preventScroll:true});
+}
+// Locked where it stands, so nothing moves: every button off and the quiet line says why.
+function lockResetPanel(text) {
+  const node=$('#reset-panel');if(!node||!resetPanel.open)return;
+  for(const button of node.querySelectorAll('button'))button.disabled=true;
+  const quiet=node.querySelector('.rp-quiet');if(quiet&&text)quiet.textContent=text;
+  node.focus?.({preventScroll:true});
 }
 
 /* ---------- render ---------- */
@@ -3258,6 +3486,7 @@ function handleClick(event) {
   if(action==='source'){setSource(button.dataset.source);return;}
   if(action==='dashboard'){openDashboard();return;}
   if(action==='keep-open'){void toggleKeepOpen();return;}
+  if(action==='use-reset'){openResetPanel(button.dataset.provider,button);return;}
 
   if(action==="pin"){togglePin(key);closePopover();queueSelectionRefresh();}
   else if(action==="copy"){copyText(button.dataset.copy,button);closePopover();return;}
@@ -3291,9 +3520,12 @@ function handleClick(event) {
   if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
 }
 function handleKey(event) {
+  // A held Enter must not press what it just opened, or whatever took the focus after it.
+  if(event.repeat&&(event.key==='Enter'||event.key===' ')&&event.target?.closest?.('#reset-panel,button.rr-banked')){event.preventDefault();return;}
   const typing=/INPUT|TEXTAREA/.test(event.target?.tagName||"");
   if(event.key==="Escape"){
     if(dashboardState.open||dashboardState.closing){event.preventDefault();event.stopImmediatePropagation?.();closeDashboard();return;}
+    if(resetPanel.open){closeResetPanel({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();return;}
     if(state.popover){closePopover({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
     if(state.searchOpen){openSearch(false);event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
     return;
