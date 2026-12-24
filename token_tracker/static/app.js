@@ -2684,7 +2684,7 @@ function resetReplyView(reply,result) {
   const view=resetMessage(reply.message,{result,notice,noticeId:notice?.id||(typeof reply.notice==='string'?reply.notice:null)});
   if(reply.status==='unreadable'){view.warning=reply.clearWarning||'';view.clear=Boolean(view.warning);view.again=!view.clear;return view;}
   if(reply.status==='none'&&reply.count>0)view.detail=reply.count+(reply.count===1?' reset':' resets')+' on your account.';
-  view.again=Boolean(reply.resumable)||['account_changed','expired_offer','stale','unavailable','busy','cleared'].includes(reply.status);
+  view.again=Boolean(reply.resumable)||['account_changed','expired_offer','stale','unavailable','busy','cleared','sign_in','codex_sign_in'].includes(reply.status);
   return view;
 }
 function resetOfferView(reply,lead='') {

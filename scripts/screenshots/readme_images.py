@@ -201,7 +201,7 @@ class Window:
 
     def shoot(self):
         self.page.wait_for_timeout(200)
-        return rounded(opened(self.page.screenshot(clip=self.page.locator(self.selector).bounding_box(), animations="disabled")))
+        return rounded(opened(self.page.screenshot(clip=self.page.locator(self.selector).bounding_box(), animations="disabled", omit_background=True)))
 
 
 def widget(browser, base, stats):
@@ -213,6 +213,7 @@ def widget(browser, base, stats):
         page, errors = open_page(browser, base, "tree", viewport, 1000, ratio)
         page.evaluate("""() => {
           window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); return true; };
+          document.body.classList.add('see-through');  // as the Windows app draws it: no panel behind the cards
           window.tokenTrackerCloseInspection();
         }""")
         return page, errors
@@ -427,7 +428,7 @@ def rounded(image):
     """Round the window's corners, as Windows does."""
     mask = Image.new("L", (image.width * 2, image.height * 2), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), round(16 * SCALE), fill=255)
-    image.putalpha(mask.resize(image.size, Image.LANCZOS))
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask.resize(image.size, Image.LANCZOS)))
     return image
 
 
@@ -449,6 +450,7 @@ def main():
             shots, places = widget(browser, base, data["/api/stats"])
             widget_film(shots, places)
             still(page, "widget", shots["asking"])
+            shots["closed"].save(OUT / "widget-collapsed.png", optimize=True)  # for the guide, without the backdrop
             shots, spots = insights(browser, base)
             insights_film(shots, spots)
             still(page, "insights", shots["rest"])

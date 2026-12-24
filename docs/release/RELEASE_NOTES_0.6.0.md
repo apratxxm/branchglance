@@ -29,6 +29,7 @@ Full list: [CHANGELOG](https://github.com/apratxxm/branchglance/blob/v0.6.0/CHAN
 - Claude subagent coverage depends on the hook events Claude Code reports.
 - Chats and work in Insights need usage history, which is off by default. Turn it on in Settings.
 - Switching ranges in Insights uses more CPU for a moment than in 0.5.0, because the panels animate.
+- Claude resets need Claude live usage, which is off by default. Turn it on in Settings.
 - Resets that haven't loaded or can't be read show no icon. On macOS the widget shows the count but can't use one.
 - Opening Insights widens the window, which can jitter sideways for a moment.
 - The widget cannot be dragged while Resets, Claude and history is open.

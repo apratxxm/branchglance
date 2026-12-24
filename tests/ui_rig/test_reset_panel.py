@@ -280,6 +280,8 @@ def test_offer_statuses_show_their_words_and_no_use_button(page, status, message
     expect(page.locator(f"{PANEL} .rp-use")).to_have_count(0)
     if status == "none":
         expect(page.locator(PANEL)).to_contain_text("3 resets on your account.")
+    if status in ("sign_in", "codex_sign_in"):
+        expect(page.locator(PANEL).get_by_role("button", name="Check again")).to_have_count(1)
 
 
 @pytest.mark.parametrize("status,message", [
