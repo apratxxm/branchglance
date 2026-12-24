@@ -14,7 +14,7 @@ When work is spread across many chats and subagents, checking progress means ope
 2. **What needs me?** Chats waiting for an answer are marked and counted, with a shortcut to the exact chat.
 3. **How much room do I have?** Five-hour and weekly limits and their reset times, for Codex and Claude side by side.
 
-It reads local data by default; the optional Claude live usage feature asks Anthropic for your usage (see [Privacy](PRIVACY.md)). It never answers for you, and never starts or stops work on its own. The one exception is reset actions, which you have to switch on yourself (see [Reset actions](#reset-actions)).
+It reads local data by default; the optional Claude live usage feature asks Anthropic for your usage (see [Privacy](PRIVACY.md)). It never answers for you, and never starts or stops work on its own. The exceptions are a [limit reset](#limits) you confirm, and reset actions, which you have to switch on yourself (see [Reset actions](#reset-actions)).
 
 ## A day with Branchglance
 
@@ -119,6 +119,8 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 - A Claude figure can go down before its reset time, for example after you use a limit reset. The newest reading tied to your account wins.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.
 - Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, and drop off when they expire.
+- On Windows, when you can use a reset, that clock icon and count are a button, for Claude and Codex. It opens a panel listing each kind of reset, what it refills, how many are left and when it expires. **Use reset** is the confirmation; nothing is sent before it, and it ignores clicks for half a second after it appears.
+- If a reply is lost, the panel says so and offers to repeat the same request or stop retrying. Closing the panel doesn't cancel a reset being used. Escape or **Cancel** closes it.
 - When the weekly limit is used up, the 5-hour band reads **blocked** and counts down to the weekly reset.
 - A red dot beside a 5-hour value means that provider's last greeting or quota check failed. Click it for details.
 
