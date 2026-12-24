@@ -108,6 +108,8 @@ def test_insights_has_no_native_title_and_every_tooltip_fits(page):
         check_tip(page.locator(button), button, whole=True)
     page.locator(ui.SETTINGS_TAB).click()
     expect(page.locator(ui.SETTINGS)).to_be_visible()
+    # Settings is drawn again once its values have loaded.
+    page.wait_for_function("() => { const s = window.TokenTrackerDashboard.state; return s.settingsLoaded && !s.settingsBusy; }")
     assert page.evaluate(TITLES, ui.DASHBOARD) == []
     hints = page.locator(f"{ui.SETTINGS} [data-tip]")
     assert hints.count()
