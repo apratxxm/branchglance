@@ -21,7 +21,7 @@ from http.server import ThreadingHTTPServer
 from PIL import Image, ImageChops, ImageDraw
 from playwright.sync_api import sync_playwright
 
-from fixture_server import Handler, fixtures
+from fixture_server import Handler, breakdown, fixtures
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "images"
@@ -32,7 +32,7 @@ MODELS = {"claude-opus-5-5": "claude-opus-5-6", "gpt-6.1-sol": "gpt-6.2-sol"}
 CLOCK = "10:52 AM"
 # The chats as (minutes running, what it is doing, context used in thousands). "ask" is waiting for an answer.
 SESSION = {"lead": (13, "thinking", 83), "worker": (11, "testing", 79), "question": (9, "thinking", 44),
-           "review": (9, "checking_data", 31), "docs": (16, "editing", 65), "docs-review": (2, "thinking", 14)}
+           "review": (9, "thinking", 31), "docs": (16, "editing", 65), "docs-review": (2, "thinking", 14)}
 ASKS = {**SESSION, "question": (9, "ask", 44)}
 CHAT = "Claude:lead"  # the chat the pointer rests on; it is the first in the list
 CURSOR = """<path d="M2 2v18.5l4.6-4.2 3 7 3.2-1.4-3-6.8h6.2z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/>"""
@@ -47,8 +47,53 @@ def app_sizes():
     return found
 
 
-def payloads():
+# The shared fixture spends $25,000 a month and its longest chats outgrow their models. These pictures use a smaller month.
+SHRINK = 20
+NAMES = {"Spike 22": "Search ranking", "Spike 29": "Session cleanup", "Spike 07": "Queue backlog"}
+# Opens Insights on cost, with a $100 plan for each provider.
+OPEN_INSIGHTS = """() => { localStorage.setItem('branchglanceInsightsMetric', 'cost');
+  for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '100');
+  window.__tokenTrackerTest.openDashboard(); }"""
+
+# Insights says when it last read your history. Like the widget's clock, it shows one fixed time here.
+SET_CLOCK = """() => { const walk = document.createTreeWalker(document.querySelector('#dashboard-insights'), NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) walk.currentNode.data = walk.currentNode.data.replace(/\\d+:\\d\\d [AP]M/, '10:50 AM'); }"""
+
+
+def month(range_name="30d"):
+    """The fixture's Insights data at a believable size: every amount of tokens and money divided by the same number."""
+    data = breakdown(range_name)
+    for chat in data["chats"]:
+        chat["title"] = NAMES.get(chat["title"], chat["title"])
+    row_at, job_at = data["columns"].index, data["jobColumns"].index
+    lead, claude = data["kinds"].index("lead"), [i for i, model in enumerate(data["models"]) if model[0] == "Claude"]
+    for rows, fields in ((data["rows"], [row_at(name) for name in ("requests", "tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead", "thinkTok", "thinkOf")]),
+                         (data["jobs"], [job_at(name) for name in ("cost", "tokens")])):
+        for row in rows:
+            for at in fields:
+                row[at] = None if row[at] is None else round(row[at] / SHRINK)
+    peak = row_at("peak")
+    for row in data["rows"]:
+        if row[peak] and row[peak] > 100_000:
+            row[peak] = round(100_000 + (row[peak] - 100_000) * .25)
+    # Claude's main chats had a break now and then, and sent part of their old text again as new input.
+    data["breaks"]["rows"] = [[*row[:5], round(row[row_at("tokNew")] * .6), round(row[row_at("costNew")] * .6), 1]
+                              for row in data["rows"] if row[1] in claude and row[2] == lead]
+    return data
+
+
+def released(range_name="30d"):
+    """The same month without what 0.6.0 doesn't show: thinking, breaks, chat sizes and the cost of a job."""
+    data = month(range_name)
+    for columns, rows, keep in (("columns", "rows", 13), ("jobColumns", "jobs", 9)):
+        data[columns], data[rows] = data[columns][:keep], [row[:keep] for row in data[rows]]
+    del data["breaks"]
+    return data
+
+
+def payloads(insights=released):
     data = fixtures()
+    data["/api/ledger/breakdown"] = insights
     for provider in data["/api/stats"]["providers"]:
         for chat in provider["chats"]:
             chat["model"] = chat["contextModel"] = MODELS.get(chat["model"], chat["model"])
@@ -102,8 +147,9 @@ EASE = "cubic-bezier(.4,0,.2,1)"
 class Film:
     """An SVG whose parts follow CSS keyframes, all on one loop of the same length."""
 
-    def __init__(self, width, height, seconds):
-        self.width, self.height, self.seconds = width, height, seconds
+    def __init__(self, width, height, seconds, start=0):
+        """start is the moment of the loop a reader sees first, so the first frame can be the best one."""
+        self.width, self.height, self.seconds, self.start = width, height, seconds, start
         self.rules, self.body = [], []
 
     def moves(self, *stops):
@@ -111,7 +157,7 @@ class Film:
         name = f"m{len(self.rules)}"
         stops = [(0, stops[0][1]), *[stop for stop in stops if 0 < stop[0] < self.seconds], (self.seconds, stops[-1][1])]
         frames = "".join(f"{at / self.seconds * 100:.3f}%{{{style}}}" for at, style in stops)
-        self.rules.append(f"@keyframes {name}{{{frames}}}.{name}{{animation:{name} {self.seconds}s {EASE} infinite}}")
+        self.rules.append(f"@keyframes {name}{{{frames}}}.{name}{{animation:{name} {self.seconds}s {EASE} -{self.start}s infinite}}")
         return name
 
     def shown(self, start, end, fade=.16):
@@ -201,6 +247,8 @@ class Window:
 
     def shoot(self):
         self.page.wait_for_timeout(200)
+        if self.page.locator(".runway-jobs-stale:visible").count():
+            raise RuntimeError("the page says its jobs are stale: run this again while the computer is less busy")
         return rounded(opened(self.page.screenshot(clip=self.page.locator(self.selector).bounding_box(), animations="disabled", omit_background=True)))
 
 
@@ -251,7 +299,9 @@ def widget(browser, base, stats):
     fit()
     card, row = f'#chat-list > .chat[data-key="{CHAT}"]', f'#chat-list > .chat[data-key="{CHAT}"] > .row'
     second = "#chat-list > .chat:nth-child(2)"
-    places = {"head": window.box(".chats")[1], "split": window.box(second)[1]}
+    page.mouse.move(2, 990)
+    places = {"toolbar": window.box(".compact-toolbar")[1], "head": window.box(".chats")[1], "split": window.box(second)[1]}
+    update(SESSION)  # each look is taken on fresh data, or the page says its jobs are stale
     shots["folded"] = window.shoot()
 
     def rest_on_chat():
@@ -272,11 +322,14 @@ def widget(browser, base, stats):
 
     places["chat"] = rest_on_chat()
     places["opened"] = window.box(second)[1]
+    update(SESSION)
+    places["end"] = window.box("#chat-list > .chat:last-child")[3]
     shots["open"] = window.shoot()
     update(ASKS)
     fit()
     shots["asking"] = window.shoot()
     leave()
+    update(ASKS)
     shots["folded-asking"] = window.shoot()
     update(SESSION)
     rest_on_chat()
@@ -292,7 +345,7 @@ def widget_film(shots, places):
     """The strip opens, the pointer rests on a chat, its agents open, one asks, and everything closes again."""
     wide = WIDGET_WIDE
     closed, folded, open_ = (round(shots[name].height / SCALE) for name in ("closed", "folded", "open"))
-    film = Film(wide + 2 * MARGIN, open_ + 2 * MARGIN, 7.6)
+    film = Film(wide + 2 * MARGIN, open_ + 2 * MARGIN, 7.6, start=2.8)
     head, split = down(places["head"]), down(places["split"])
     foot = open_ - (closed - head)  # where the weekly line starts in the open window
     delta = open_ - folded  # how much the agents add
@@ -345,17 +398,29 @@ def widget_film(shots, places):
     film.save("widget")
 
 
+PHONE_WIDE, PHONE_MARGIN = 414, 12  # a phone picture stops after a row's status, so no word is cut
+
+
+def widget_phone(shots, places):
+    """The hero on a phone, where the whole widget would be too small to read: the cards alone, and one asking."""
+    top, end = down(places["toolbar"]), up(places["end"] + 4)
+    box = (0, top, PHONE_WIDE - PHONE_MARGIN, end)
+    film = Film(PHONE_WIDE, end - top + 2 * PHONE_MARGIN, 7)
+    film.add(f'<g transform="translate({PHONE_MARGIN} {PHONE_MARGIN - top})">{picture(shots["open"], box)}',
+             f'<g class="{film.shown(2, 6, .3)}">{picture(shots["asking"], box)}</g></g>')
+    film.save("widget-phone")
+
+
 def insights(browser, base):
     """The three panels at rest, with a day pointed at, chosen, and seen with the pointer away, and their places."""
     view = "#dashboard-view"
 
     def start(ratio, width, height):
         page, errors = open_page(browser, base, "tree", width, height, ratio)
-        page.evaluate("""() => { localStorage.setItem('branchglanceInsightsMetric', 'cost');
-          for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '200');
-          window.__tokenTrackerTest.openDashboard(); }""")
+        page.evaluate(OPEN_INSIGHTS)
         page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
         page.wait_for_timeout(1500)
+        page.evaluate(SET_CLOCK)
         return page, errors
 
     # A first look only to learn how big the window is drawn.
@@ -432,9 +497,9 @@ def rounded(image):
     return image
 
 
-def still(page, name, window):
-    frame = stage(page, round(window.width / SCALE) + 2 * MARGIN, round(window.height / SCALE) + 2 * MARGIN)
-    frame.alpha_composite(window, (round(MARGIN * SCALE), round(MARGIN * SCALE)))
+def still(page, name, window, margin=MARGIN, wide=None):
+    frame = stage(page, wide or round(window.width / SCALE) + 2 * margin, round(window.height / SCALE) + 2 * margin)
+    frame.alpha_composite(window, (round(margin * SCALE), round(margin * SCALE)))
     frame.save(OUT / f"{name}.png", optimize=True)
 
 
@@ -450,6 +515,9 @@ def main():
             shots, places = widget(browser, base, data["/api/stats"])
             widget_film(shots, places)
             still(page, "widget", shots["asking"])
+            widget_phone(shots, places)
+            box = (0, down(places["toolbar"]), PHONE_WIDE - PHONE_MARGIN, up(places["end"] + 4))
+            still(page, "widget-phone", shots["asking"].crop(tuple(round(edge * SCALE) for edge in box)), PHONE_MARGIN, PHONE_WIDE)
             shots["closed"].save(OUT / "widget-collapsed.png", optimize=True)  # for the guide, without the backdrop
             shots, spots = insights(browser, base)
             insights_film(shots, spots)
