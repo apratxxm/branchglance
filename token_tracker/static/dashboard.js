@@ -498,8 +498,8 @@ const InsightsPage=(()=>{
           e.classList.toggle("no",!on);
           const money=v?C.tokens(v):"unknown";$("b",e).textContent=money;describe(e,money,false,"biggest context "+money);
         });
-        const known=listed.size,all=new Set(facts.filter(f=>h(f)>0&&f.c!=="other"&&!f.c.startsWith("agents:")).map(f=>f.c)).size;
-        return `<span tabindex="0" data-tip="Biggest context each chat reached, its agents left out&#10;Codex doesn't record it">${known.toLocaleString("en-US")} of ${all.toLocaleString("en-US")} known</span>`;
+        const unknown=new Set(facts.filter(f=>h(f)>0&&f.c!=="other"&&!f.c.startsWith("agents:")&&!listed.has(f.c)).map(f=>f.c)).size;
+        return unknown?`<span tabindex="0" data-tip="Biggest context each chat reached, its agents left out&#10;Codex doesn't record it">${unknown.toLocaleString("en-US")} unknown</span>`:"";
       }};
   }
   function chatsPanel(){

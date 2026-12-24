@@ -1154,13 +1154,17 @@ def test_the_longest_chats_are_one_key_away_and_keep_the_selection(page):
     page.keyboard.press("Enter")
     expect(longest).to_have_attribute("aria-pressed", "true")
     expect(longest).to_be_focused()
-    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(re.compile(r"^\d+ of \d+ known$"))
+    unknown = page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")
+    expect(unknown).to_have_text("")  # every Claude chat has a size
     sizes = [int(text.rstrip("K")) for text in page.locator(f"{ui.INSIGHTS} [data-id=chats] .li b").all_inner_texts()]
     assert sizes and sizes == sorted(sizes, reverse=True), sizes
     expect(page.locator(f"{ui.INSIGHTS} .i-hl .nm")).to_have_text("Claude")
     page.keyboard.press("Shift+Tab")
     page.keyboard.press("Space")
     expect(chats).to_have_attribute("aria-pressed", "true")
+    longest.click()
+    click(page, '.i-pv [data-s="p:Claude"]')
+    expect(unknown).to_have_text(re.compile(r"^\d+ unknown$"))  # Codex records none
 
 
 @pytest.mark.parametrize("width", (720, 360))
