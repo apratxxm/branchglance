@@ -65,6 +65,23 @@ def test_a_leave_the_browser_missed_is_noticed(page):
     page.mouse.move(260, 40, steps=6)
     page.clock.run_for(1500)
     assert mode(page) == "inspect"
+    page.clock.run_for(12000)
+    assert not page.evaluate("document.body.classList.contains('glow-resting')"), "the lights stay on under the pointer"
+
+
+def test_a_running_chat_without_a_start_time_shows_one_word(page):
+    ready(page)
+    enter(page)
+    page.clock.run_for(3000)
+    row = page.evaluate("""() => { const t = window.__tokenTrackerTest, now = new Date(Date.now()).toISOString();
+      const box = document.querySelector('#chat-list > .chat > .row');
+      box.innerHTML = t.rowHTML({id: 'x', key: 'Claude:x', provider: 'Claude', title: 'No start', model: 'claude-opus-5-6', status: 'running',
+        statusSource: 'transcript', executionStatus: 'running', executionSource: 'transcript', executionObservedAt: now, updatedAt: now,
+        executionActivity: {kind: 'reading', observedAt: now}});
+      const word = box.querySelector('.runway-state-word'), act = box.querySelector('.runway-refined-activity');
+      return {word: word?.textContent, wide: word?.closest('.sr-only')?.getBoundingClientRect().width, act: act?.textContent.trim()}; }""")
+    assert row["act"] and row["word"] == "Running", row
+    assert row["wide"] is not None and row["wide"] <= 2, row
 
 
 def test_a_question_closed_after_the_pointer_left_closes_the_widget_too(page):

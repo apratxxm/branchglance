@@ -27,6 +27,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Chat and agent rows are easier to scan: the time sits over the context size on one line, what the chat is doing is one or two short words over the window size, and a long branch wraps to three lines. File names no longer show in the row; screen readers still get them.
 - The widget opens, closes and grows in smaller, more even steps on Windows. Insights no longer draws itself twice while it opens, and a new range fades in with its own numbers instead of over the old ones.
 - The light on the bars rests 10 seconds after the pointer leaves, like the ones on the cards, so a widget left alone uses less processor time.
+- A running chat with no known start time no longer shows two words on top of each other.
 - The limit rows show only the time left; the small "resets in" line under **5-hour** and **Weekly** is gone.
 - The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Tooltips are two short lines at most, on a near-black background, and only in Insights and Settings. The compact widget, closed and open, has none; screen readers still get the full names and details.

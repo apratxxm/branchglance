@@ -617,7 +617,7 @@ function setupNotch() {
   widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.leftWhileHeld=false;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);notch.exitTimer=null;clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry&&!notch.autoExpanded)scheduleInspect();setNotch(false);});
   widget.addEventListener('pointermove',event=>{
     // Back after a leave only Windows noticed: the browser never saw it, so it reports no entry.
-    if(!notch.hover&&event.pointerType==='mouse'){notch.hover=true;notch.leftWhileHeld=false;clearTimeout(notch.exitTimer);notch.exitTimer=null;watchPointer(event);}
+    if(!notch.hover&&event.pointerType==='mouse'){notch.hover=true;notch.leftWhileHeld=false;clearTimeout(notch.exitTimer);notch.exitTimer=null;glow.inside=true;wakeGlow();watchPointer(event);}
     const point=pointerPoint(event),moved=notch.pointerX!=null&&Math.hypot(point.x-notch.pointerX,point.y-notch.pointerY)>=4;
     if(moved||notch.inspecting){notch.pointerX=point.x;notch.pointerY=point.y;}
     notch.restY=event.clientY;notch.contentHover=notch.hover&&!inHeader(event);
@@ -2096,6 +2096,8 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" role="img" aria-label="'+esc(warning.text+'. '+warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'"'+(cachePercent==null?'':' role="img" aria-label="'+full+'% full. Cache '+cachePercent+'%"')+'>'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
     const visibleActivityHTML=!timerMode&&status&&[['Compacting'],['Needs you','Waiting for input'],['Agents running']].some(words=>activityHTML===runwayActivityMarkup(...words))?'':activityHTML;
+    // With no start time there is no timer, and both words would land in one cell. The activity already says it runs.
+    const rootState=status==='Running'&&visibleActivityHTML?'<span class="sr-only">'+stateContent+'</span>':stateContent;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
     const awaitingSample=!contextValue&&!cacheValue&&ownCurrent&&currentEvidence&&!chat.telemetryUnavailable;
     const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" role="img" aria-label="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';
@@ -2103,7 +2105,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const provider=chat.provider==='Claude'?'cl':'cx';
     const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
     const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" style="'+glowStyle(chat.key)+'" aria-hidden="true"><b></b></i>').join('');
-     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
+     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:rootState)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
 
