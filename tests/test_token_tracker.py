@@ -5,6 +5,7 @@ import sqlite3
 import threading
 import ctypes
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPConnection
@@ -17,6 +18,9 @@ import pytest
 from token_tracker import provider_policy, providers, server, widget
 from token_tracker.providers import ClaudeDesktopProvider, CodexProvider, CodexUnavailable, _human_tokens, _reset_label
 from token_tracker.provider_policy import load_policies
+
+
+HANG_SECONDS = 30  # only ends a test that is stuck; nothing is measured against it
 
 
 def _observed_now():
@@ -897,61 +901,92 @@ def test_snapshot_cache_honors_ttl_and_forced_refresh(monkeypatch):
 
 
 def test_snapshot_cache_serializes_concurrent_builds(monkeypatch):
-    started = threading.Event()
     release = threading.Event()
     calls = []
+
     def build():
         calls.append(1)
-        started.set()
-        release.wait(1)
-        return {"value": 1}
+        assert release.wait(HANG_SECONDS)
+        return {"providers": [], "value": 1}
+
     monkeypatch.setattr(server, "build_snapshot", build)
+    monkeypatch.setattr(server, "_record_insights_peaks", lambda value: None)
     cache = server.SnapshotCache(ttl=30)
-    first = threading.Thread(target=cache.get)
-    second = threading.Thread(target=cache.get)
-    first.start(); started.wait(1); second.start(); release.set()
-    first.join(1); second.join(1)
-    assert len(calls) == 1
+    cache.REQUEST_TIMEOUT_SECONDS = 2 * HANG_SECONDS
+    waiting = set()
+    both_waiting = threading.Event()
+    original_wait = cache.condition.wait
+
+    def observed_wait(timeout=None):
+        waiting.add(threading.get_ident())
+        if len(waiting) == 2:
+            both_waiting.set()
+        return original_wait(timeout)
+
+    cache.condition.wait = observed_wait
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        results = [pool.submit(cache.get) for _ in range(2)]
+        # Only then is the second request sure to have met a build in progress.
+        assert both_waiting.wait(HANG_SECONDS)
+        release.set()
+        assert [result.result(timeout=HANG_SECONDS)["value"] for result in results] == [1, 1]
+    finally:
+        release.set()
+        pool.shutdown(wait=True)
+    assert calls == [1]
 
 
 def test_live_cache_bounds_cold_wait_and_shares_one_builder(monkeypatch):
     entered = threading.Event()
     release = threading.Event()
     calls = []
+    clocks, waits = {}, {}  # one clock per caller, moved only by its own waits
 
     def build(**_budget):
         calls.append(1)
         entered.set()
-        assert release.wait(2)
+        assert release.wait(HANG_SECONDS)
         return {"live": True}
 
+    class SteppedCondition(threading.Condition):
+        def wait(self, timeout=None):
+            me = threading.get_ident()
+            if me not in clocks:
+                return super().wait(timeout)
+            assert timeout is not None, "a cold caller must not wait for as long as the build takes"
+            waits[me].append(timeout)
+            self.notify_all()
+            while not all(waits.values()) or len(waits) < 2:
+                assert super().wait(HANG_SECONDS), "the other caller never waited"
+            # The first wait wakes early, as a real one may: the rest must not start the limit again.
+            clocks[me] += 0.1 if len(waits[me]) == 1 else timeout
+            return False
+
     monkeypatch.setattr(server, "live_state", build)
+    monkeypatch.setattr(server.time, "monotonic", lambda: clocks.get(threading.get_ident(), 100.0))
     cache = server.LiveCache()
+    cache.condition = SteppedCondition()
 
-    def get_timed():
-        started = time.perf_counter()
-        value = cache.get()
-        return value, time.perf_counter() - started
+    def get():
+        me = threading.get_ident()
+        clocks[me], waits[me] = 100.0, []
+        return cache.get(), waits[me]
 
-    with pytest.MonkeyPatch.context() as _:
-        from concurrent.futures import ThreadPoolExecutor
-
-        pool = ThreadPoolExecutor(max_workers=2)
-        try:
-            first = pool.submit(get_timed)
-            assert entered.wait(1)
-            second = pool.submit(get_timed)
-            first_result = first.result(timeout=1)
-            second_result = second.result(timeout=1)
-            assert first_result[0] is None and second_result[0] is None
-            assert first_result[1] <= server.LIVE_COLD_WAIT_SECONDS + 0.15
-            assert second_result[1] <= server.LIVE_COLD_WAIT_SECONDS + 0.15
-            assert calls == [1]
-        finally:
-            release.set()
-            pool.shutdown(wait=True)
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        results = [pool.submit(get) for _ in range(2)]
+        for result in results:
+            value, waited = result.result(timeout=2 * HANG_SECONDS)
+            assert value is None
+            assert waited == pytest.approx([server.LIVE_COLD_WAIT_SECONDS, server.LIVE_COLD_WAIT_SECONDS - 0.1])
+        assert entered.wait(HANG_SECONDS)
+        assert calls == [1]
+    finally:
+        release.set()
+        pool.shutdown(wait=True)
     with cache.condition:
-        assert cache.condition.wait_for(lambda: not cache.building, timeout=1)
+        assert cache.condition.wait_for(lambda: not cache.building, timeout=HANG_SECONDS)
     assert cache.value == {"live": True}
 
 
@@ -1349,10 +1384,13 @@ def test_native_region_is_removed_when_native_window_is_maximized(monkeypatch):
         app.control.close()
 
 
-def test_native_region_ignores_unavailable_native_handle():
+def test_native_region_ignores_unavailable_native_handle(monkeypatch):
+    user32, gdi32 = _FakeUser32(), _FakeGdi32()
+    _install_fake_win32(monkeypatch, user32, gdi32)
     app = widget.WidgetApp(); app.window = object()
     try:
         app.apply_native_window_region()
+        assert user32.regions == [] and gdi32.created == []
     finally:
         app.control.close()
 

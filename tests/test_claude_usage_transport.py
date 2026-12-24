@@ -491,7 +491,12 @@ def test_bound_read_without_private_raw_socket_uses_connection_socket():
 
 def test_bound_read_without_any_socket_is_a_no_op():
     response = SimpleNamespace(fp=SimpleNamespace(raw=object()))
-    api._bound_read(response, [SimpleNamespace(sock=None), object()], 0.7)
+    closed, recorder = SimpleNamespace(sock=None), _Sock()
+    api._bound_read(response, [closed, object()], 0.7)
+    assert closed.sock is None
+    # A connection without a socket is stepped over, not the end of the search.
+    api._bound_read(response, [closed, object(), SimpleNamespace(sock=recorder)], 0.7)
+    assert recorder.timeouts == [0.7]
 
 
 def test_missing_raw_socket_still_enforces_the_deadline(tls_material, route_to, monkeypatch):
