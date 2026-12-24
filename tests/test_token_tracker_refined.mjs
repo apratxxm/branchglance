@@ -72,7 +72,7 @@ T.render({ generatedAt: stamp(0), enabledProviders: ["Codex"], providers: [provi
 const parentHTML = T.rowHTML(T.state.forest.rows.find(chat => chat.id === parent.id));
 const childHTML = T.rowHTML(T.state.forest.rows.find(chat => chat.id === child.id));
 for (const slot of ["title", "status", "activity-column", "path-column", "tokens"]) assert.ok(parentHTML.includes(`data-runway-slot="${slot}"`), `parent has ${slot} slot`);
-assert.match(parentHTML, /title="Context occupancy: 160000 \/ 258400 tokens"/);
+assert.match(parentHTML, /aria-label="Context occupancy: 160000 \/ 258400 tokens"/);
 assert.match(parentHTML, /Cache 80%/);
 assert.match(parentHTML, /runway-refined-elapsed">2m</);
 assert.match(parentHTML, /runway-waiting-link runway-status-timer[^>]*><span data-runway-slot="elapsed"/, "a waiting parent opens its question from its timer, like a waiting subagent");
@@ -86,7 +86,7 @@ assert.match(parentHTML, /data-action="runway-question" data-key="Codex:exact-th
 assert.match(childHTML, /data-runway-slot="message-lane"/);
 assert.match(childHTML, /data-runway-slot="status"[^>]*data-own-waiting="false" data-child-waiting="false"/);
 const childAgentHTML = T.runwayTelemetryHTML(child, true);
-assert.match(childAgentHTML, /title="Agent check live updates"/);
+assert.match(childAgentHTML, /aria-label="Agent check live updates"/);
 assert.match(childAgentHTML, /data-runway-slot="label"[^>]*>Agent check live updates<\/span>/);
 assert.doesNotMatch(childAgentHTML, /\/root\//);
 assert.equal((childAgentHTML.match(/class="runway-message-indicator"/g) || []).length, 1);
@@ -139,7 +139,7 @@ for (const [direction, label] of Object.entries(directionLabels)) {
   assert.equal(T.notch.autoTimer, null, `${direction} arrival does not pop the widget open`);
   const badgeHTML = T.runwayTelemetryHTML(nextChild, true);
   assert.equal((badgeHTML.match(/class="runway-message-indicator"/g) || []).length, 1);
-  assert.ok(badgeHTML.includes(`Recent message · ${label} · visible for 10 seconds`));
+  assert.ok(badgeHTML.includes(`aria-label="Recent message · ${label}"`));
 }
 testNow += 2000;
 const unsupportedMessage = { ...child, latestMessageAt: new Date(testNow - 500).toISOString(), latestMessageDirection: "assistant-analysis" };

@@ -360,10 +360,13 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-fold:focus-visible{outline:2px solid #9bb0ff;}
 #dashboard-view .iw .i-less{justify-self:start;height:24px;color:var(--d-link);}
 
-/* One item's own figures, beside the pointer. */
-.iw .i-tip{position:absolute;z-index:10;display:grid;max-width:240px;width:max-content;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#12151f;box-shadow:0 2px 6px #0008;font-size:12px;line-height:17px;overflow-wrap:anywhere;pointer-events:none;}
-.iw .i-tip[hidden]{display:none;}
-.iw .i-tip .fl{margin-top:3px;}
+/* Two short lines: a name and its figure, then a fact or two. The header and Settings use the same box. */
+.iw .i-tip,#dash-tooltip{position:absolute;z-index:10;display:grid;grid-template-columns:minmax(0,1fr);box-sizing:border-box;max-width:190px;width:max-content;padding:5px 8px;border:1px solid rgb(206 212 232/.24);border-radius:7px;background:#07080d;box-shadow:0 2px 6px #0008;color:#d3daee;font:400 14px/17px var(--d-font);text-align:left;pointer-events:none;}
+.iw .i-tip[hidden],#dash-tooltip[hidden]{display:none;}
+.iw .i-tip .t1,#dash-tooltip .t1{display:flex;align-items:baseline;gap:10px;min-width:0;}
+.iw .i-tip .tn,#dash-tooltip .tn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.iw .i-tip .t1 b{flex:none;color:#fff;font-weight:600;}
+.iw .i-tip .t2,#dash-tooltip .t2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a9b1c9;font-size:12px;line-height:16px;}
 
 /* Loading, history off and empty. */
 .iw .i-blank{display:block;align-self:center;width:130px;height:30px;border-radius:5px;background:var(--d-track);}

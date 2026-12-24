@@ -18,8 +18,8 @@
         <button id="dashboard-settings-open" class="icon-btn" data-action="open-settings" aria-label="Open Settings" title="Settings"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h1.3M7.2 5h6.3M2.5 11h6.3M12.2 11h1.3"/><circle cx="5.5" cy="5" r="1.7"/><circle cx="10.5" cy="11" r="1.7"/></svg></button>
       </div>
       <div class="toolbar-group" aria-label="Widget position">
-        <button id="widget-keep-open" class="icon-btn compact-keep-open" data-action="keep-open" aria-pressed="false" aria-label="Keep widget open" title="Keep widget open"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.3 2.5h5.4M6.3 2.5v4L4 9.4h8L9.7 6.5v-4M8 9.4v4.1"/></svg></button>
-        <button id="window-recenter" class="icon-btn" aria-label="Recenter widget" title="Recenter widget"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.8"/><rect x="6.5" y="6.75" width="3" height="2.5" rx=".6" fill="currentColor" stroke="none"/></svg></button>
+        <button id="widget-keep-open" class="icon-btn compact-keep-open" data-action="keep-open" aria-pressed="false" aria-label="Keep widget open" title="Keep open"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.3 2.5h5.4M6.3 2.5v4L4 9.4h8L9.7 6.5v-4M8 9.4v4.1"/></svg></button>
+        <button id="window-recenter" class="icon-btn" aria-label="Recenter widget" title="Recenter"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.8"/><rect x="6.5" y="6.75" width="3" height="2.5" rx=".6" fill="currentColor" stroke="none"/></svg></button>
       </div>
       <span class="tb-fill pywebview-drag-region"></span>
       <span id="notch-counts" class="notch-counts" aria-label="Live chat counts"></span>
@@ -27,7 +27,7 @@
       <span id="updated-marker" class="updated-marker" role="status" hidden></span>
       <div class="window-controls" aria-label="Window controls">
         <button id="window-minimize" aria-label="Minimize"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
-        <button id="window-fit" aria-label="Fit widget to screen" title="Fit widget to screen"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.5v-4h4M9.5 13.5h4v-4M2.5 2.5l4 4M13.5 13.5l-4-4"/></svg></button>
+        <button id="window-fit" aria-label="Fit widget to screen" title="Fit to screen"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.5v-4h4M9.5 13.5h4v-4M2.5 2.5l4 4M13.5 13.5l-4-4"/></svg></button>
         <button id="window-maximize" aria-label="Maximize or restore"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/></svg></button>
         <button id="window-close" aria-label="Hide to tray"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
       </div>
@@ -59,15 +59,15 @@
         <div class="dashboard-controls" id="dashboard-insights-controls">
           <div class="dash-segment" role="group" aria-label="Date range"><button data-dashboard-range="24h" aria-label="24 hours">24h</button><button data-dashboard-range="7d" aria-label="7 days">7d</button><button data-dashboard-range="30d" class="is-active" aria-label="30 days">30d</button></div>
           <div class="dash-segment" role="group" aria-label="Metric"><button data-dashboard-metric="tokens">Tokens</button><button data-dashboard-metric="cost" class="is-active">Cost</button></div>
-          <button id="dashboard-refresh" type="button" aria-label="Refresh Insights" title="Refresh"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4.8A4.5 4.5 0 1 0 10 7"/><path d="M7.7 2.2H10v2.3"/></svg>Refresh</button>
+          <button id="dashboard-refresh" type="button" aria-label="Refresh Insights" data-tip="Refresh"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4.8A4.5 4.5 0 1 0 10 7"/><path d="M7.7 2.2H10v2.3"/></svg>Refresh</button>
         </div>
-        <button id="dashboard-close" class="dashboard-close" data-dashboard-action="close" aria-label="Close dashboard and return to widget" title="Close dashboard"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>
+        <button id="dashboard-close" class="dashboard-close" data-dashboard-action="close" aria-label="Close dashboard and return to widget" data-tip="Close"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>
       </header>
       <div id="dashboard-content" class="dashboard-content">
         <section id="dashboard-insights" class="dashboard-panel" role="tabpanel" aria-labelledby="dashboard-tab-insights"></section>
         <section id="dashboard-settings" class="dashboard-panel" role="tabpanel" aria-labelledby="dashboard-tab-settings" hidden></section>
       </div>
-      <div id="dash-tooltip" class="dash-tooltip" role="tooltip" aria-hidden="true"></div>
+      <div id="dash-tooltip" class="dash-tooltip" role="tooltip" aria-hidden="true" hidden></div>
     </section>
     <div id="weekly-resets" class="weekly-resets" aria-label="Weekly limits"></div>
     <div id="popover" class="popover" role="dialog" hidden></div>
