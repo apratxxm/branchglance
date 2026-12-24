@@ -34,7 +34,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 ### Collapsed
 
-On Windows, the collapsed widget is 600 px wide at 100% scaling, the same width as when open. It is a thin card with:
+On Windows, the collapsed widget is 450 px wide at 100% scaling, the same width as when open. It is a thin card with:
 
 - the local time (12- or 24-hour, set in Settings)
 - live chat counts

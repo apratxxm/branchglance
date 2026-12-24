@@ -38,7 +38,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
     var widgetLocked = UserDefaults.standard.bool(forKey: "widgetLocked")
     var reducedMotion = false
     /// Size the web UI last asked for; shown only while the notch is open.
-    var requestedSize = compactSizes["inspect"]!
+    var requestedSize = scaled(compactSizes["inspect"]!)
     /// The web UI is showing something worth keeping open (inspection, dashboard, new work).
     var webWantsOpen = false
     var hovering = false
@@ -82,6 +82,7 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
             source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
+        webView.pageZoom = uiScale
         webView.navigationDelegate = self
         webView.uiDelegate = self
         container = NotchContainerView(frame: .zero)
@@ -591,11 +592,11 @@ final class Host: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRep
         if let mode, let base = compactSizes[mode] {
             if mode == "idle" || mode == "rest" || mode == "controls", let height {
                 // One limit column drops the bottom row.
-                return CGSize(width: base.width, height: min(base.height, max(base.height - compactOneLimitSaving, CGFloat(height))))
+                return scaled(CGSize(width: base.width, height: min(base.height, max(base.height - compactOneLimitSaving, CGFloat(height)))))
             }
-            guard mode == "inspect" else { return base }
+            guard mode == "inspect" else { return scaled(base) }
             let h = min(compactInspectMaxHeight, max(base.height, CGFloat(height ?? Double(base.height))))
-            return CGSize(width: base.width, height: h)
+            return scaled(CGSize(width: base.width, height: h))
         }
         guard expanded else { return CGSize(width: notchWidth, height: notchCollapsedHeight) }
         return CGSize(width: notchWidth, height: max(notchCollapsedHeight, CGFloat(height ?? 560)))

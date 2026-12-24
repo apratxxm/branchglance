@@ -18,7 +18,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Insights is rebuilt as three panels on one screen, replacing the three graphs you switched between. The ranges are 24h, 7d and 30d; All is gone.
 - Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
 - A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
-- The closed widget is 600 px wide, the same as when open, so opening it never moves it sideways. Settings is 600 px wide too.
+- The widget is a quarter smaller, open and closed. At 100% scaling it is 450 px wide, closed or open, so opening it never moves it sideways. Settings is 450 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
+- The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Refresh and Lock left the toolbar. Refresh stays in the tray menu, and Lock is now **Hold position** in Settings.
 - A partly priced cost is marked with `+`. A plan value that can only be a floor says "at least", and names the plan when another has no price.
 - Usage history re-checks a transcript that stays busy after about five minutes, and Insights says what it is still checking.
