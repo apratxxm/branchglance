@@ -847,7 +847,8 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.n
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.notch-closing):not(.page-hidden) #chat-list .tray[hidden] .runway-lamp>b,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.notch-closing):not(.page-hidden) #chat-list .chat.is-folded .tray-full .runway-lamp>b{animation:none}
 }
-body.runway-refined.glow-resting #chat-list .runway-lamp.is-live>b{animation-play-state:paused!important}
+body.runway-refined.glow-resting #chat-list .runway-lamp.is-live>b,
+body.runway-refined.runway-compact.glow-resting .widget *::after{animation-play-state:paused!important}
 /* Stepped to about 30 frames a second: moving it on every display frame cost twice the processor time, for no visible gain on so soft a light. */
 @keyframes runway-orbit{0%{transform:translate3d(0,0,0);animation-timing-function:steps(32)}23%{transform:translate3d(50%,0,0);animation-timing-function:steps(6)}27%{transform:translate3d(50%,-100%,0);animation-timing-function:steps(63)}73%{transform:translate3d(-50%,-100%,0);animation-timing-function:steps(6)}77%{transform:translate3d(-50%,0,0);animation-timing-function:steps(32)}100%{transform:translate3d(0,0,0)}}
 

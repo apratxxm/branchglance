@@ -254,7 +254,7 @@ assert.equal(root.style["--runway-inspect-layout-width"],"536px");
   for(const order of [['metric','range'],['range','metric']]){
     state.range='30d';state.metric='tokens';state.insights=priced;state.resultRange='30d';state.resultValue=null;state.version++;values.clear();
     for(const action of order)action==='metric'?api.setMetric('cost'):api.setRange('7d');
-    assert.equal(pending.size,1,'range and metric requests retain one shared fade timer');finish();
+    assert.equal([...pending.values()].filter(item=>item.delay===90).length,1,'range and metric requests retain one shared fade timer');finish();
     assert.equal(state.range,'7d',`${order.join(' then ')} commits the latest range`);assert.equal(state.metric,'cost',`${order.join(' then ')} commits the latest metric`);
     assert.equal(values.get('branchglanceInsightsMetric'),'cost');assert.equal(values.get('branchglanceInsightsRange'),'7d');
   }

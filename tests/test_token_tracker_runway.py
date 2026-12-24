@@ -1362,18 +1362,18 @@ def test_programmatic_animation_frames_never_replace_manual_anchor(native_notch,
     monkeypatch.setattr(widget, "_notch_animation_enabled", lambda: True)
     frame_waiting = threading.Event()
     release_worker = threading.Event()
-    original_wait = app._notch_wake.wait
+    original_wait = app._wait_notch_frame
     first_wait = True
 
-    def wait_for_retarget(timeout=None):
+    def wait_for_retarget(seconds):
         nonlocal first_wait
         if first_wait:
             first_wait = False
             frame_waiting.set()
             release_worker.wait(timeout=2)
-        return original_wait(timeout)
+        return original_wait(seconds)
 
-    monkeypatch.setattr(app._notch_wake, "wait", wait_for_retarget)
+    monkeypatch.setattr(app, "_wait_notch_frame", wait_for_retarget)
     worker = None
     try:
         app.set_notch(True, 900)
@@ -2014,10 +2014,10 @@ def test_inspect_request_matching_a_stale_rect_ends_behind_queued_controls_frame
     monkeypatch.setattr(app, "_place", place)
     monkeypatch.setattr(widget, "_notch_animation_enabled", lambda: True)
     app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)  # drive the animation inline
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1000.0)
     app.set_notch(False, None, False, "controls")
     assert app._notch_transition is not None
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1001.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1001.0)
     app._animate_notch()
     assert queued and tuple(queued[-1][2:]) == (405, 94), "the controls frame is queued, not applied"
     assert tuple(rect) == inspect_rect, "GetWindowRect still reports the inspect rectangle"
@@ -2028,9 +2028,9 @@ def test_inspect_request_matching_a_stale_rect_ends_behind_queued_controls_frame
 
     # A failed corrective post leaves the request eligible: the next identical request repairs it.
     app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1002.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1002.0)
     app.set_notch(False, None, False, "controls")
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1003.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1003.0)
     app._animate_notch()
     fails.append(False)
     app.set_notch(True, 170, False, "inspect")

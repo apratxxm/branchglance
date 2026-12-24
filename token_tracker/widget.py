@@ -1444,7 +1444,6 @@ class WidgetApp:
         self.notch_expanded = False
         self.notch_height = NOTCH_DEFAULT_HEIGHT
         self._notch_lock = threading.RLock()
-        self._notch_wake = threading.Event()
         self._notch_transition = None
         self._notch_thread = None
         self.maximized = False
@@ -3106,7 +3105,6 @@ class WidgetApp:
     def _cancel_notch_transition(self) -> None:
         with self._notch_lock:
             self._notch_transition = None
-            self._notch_wake.set()
 
     def _notify_notch_settled(self, window, mode, expanded, transition_id) -> None:
         if window and mode and not self.quitting and self.window is window:
@@ -3147,9 +3145,8 @@ class WidgetApp:
                         if not self._place(*native_target, asynchronous=True):
                             self._notch_last_frame = last_frame
                     return notice
-                self._notch_transition = (start, native_target, time.monotonic(), duration)
+                self._notch_transition = (start, native_target, time.perf_counter(), duration)
                 self._notch_transition_notice = notice
-                self._notch_wake.set()
                 if self._notch_thread is None:
                     self._notch_thread = threading.Thread(target=self._animate_notch, daemon=True)
                     self._notch_thread.start()
@@ -3292,6 +3289,13 @@ class WidgetApp:
             with suppress(Exception):
                 self.window.evaluate_js("window.tokenTrackerPageBox?.(%d,%d,%d)" % box)
 
+    @staticmethod
+    def _wait_notch_frame(seconds) -> None:
+        # On Windows Event.wait and time.monotonic only move every 15.6 ms, half the frames asked for. sleep()
+        # and perf_counter are precise, and one frame is short enough that a new request need not interrupt it.
+        if seconds > 0:
+            time.sleep(seconds)
+
     def _animate_notch(self) -> None:
         transition = None
         sampled_transition = None
@@ -3300,7 +3304,6 @@ class WidgetApp:
         try:
             while True:
                 with self._notch_lock:
-                    self._notch_wake.clear()
                     transition = self._notch_transition
                     if not transition or self.quitting or not self.notch_mode or not self.visible or self.minimized:
                         self._notch_transition = None
@@ -3314,7 +3317,7 @@ class WidgetApp:
                         sampled_transition = transition
                         last_frame = start
                         next_sample_deadline = started + NOTCH_FRAME_INTERVAL
-                    progress = min(1.0, max(0.0, (time.monotonic() - started) / duration))
+                    progress = min(1.0, max(0.0, (time.perf_counter() - started) / duration))
                     frame = target if progress >= 1 else _notch_transition_frame(start, target, progress)
                     if frame != last_frame or progress >= 1:
                         self._record_notch_frame(frame)
@@ -3328,12 +3331,12 @@ class WidgetApp:
                             return
                         notice = getattr(self, "_notch_transition_notice", None)
                         break
-                    after_placement = time.monotonic()
+                    after_placement = time.perf_counter()
                     next_sample_deadline = _advance_notch_deadline(
                         next_sample_deadline, after_placement)
                     final_deadline = started + duration
                     wait_seconds = max(0.0, min(next_sample_deadline, final_deadline) - after_placement)
-                self._notch_wake.wait(wait_seconds)
+                self._wait_notch_frame(wait_seconds)
             if notice:
                 self._notify_notch_settled(*notice)
         except Exception:

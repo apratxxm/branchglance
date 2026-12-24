@@ -2,7 +2,7 @@
   const $=selector=>document.querySelector(selector);
   const RANGE_DAYS={"24h":1,"7d":7,"30d":30,all:31};
   const RANGE_NAME={"24h":"24 hours","7d":"7 days","30d":"30 days",all:"31 days"};
-  const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",breakdown:null,history:null,ledgerVersion:0,ledgerKey:"",lastView:null,drawnKey:"",introDue:false,snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,focusPlanPrice:false};
+  const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",breakdown:null,history:null,ledgerVersion:0,ledgerKey:"",lastView:null,drawnKey:"",introDue:false,holdUntil:0,holdTimer:null,snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,focusPlanPrice:false};
   const esc=value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
   const waitForBridge=(promise,timeoutMs=10000,message="Native action timed out.")=>{if(typeof setTimeout!=="function")return Promise.resolve(promise);let timer,registering=true;const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{if(registering)return;reject(new Error(message));},timeoutMs);});registering=false;return Promise.race([Promise.resolve(promise),timeout]).finally(()=>{if(typeof clearTimeout==="function")clearTimeout(timer);});};
   const finite=value=>typeof value==="number"&&Number.isFinite(value)?value:null;
@@ -1455,9 +1455,12 @@ const InsightsPage=(()=>{
     if(rangeChanged){state.range=pending.range;writePref("branchglanceInsightsRange",state.range);}
     if(metricChanged){state.metricExplicit=true;state.metric=metric;writePref("branchglanceInsightsMetric",state.metric);}
     const pills=activePills();syncSegments();slidePills(pills);syncSize();state.renderKey="";
-    if(rangeChanged)void loadInsights();
+    releaseHold();
+    const reveal=()=>requestAnimationFrame(()=>{if(generation===state.fadeVersion&&state.open)$("#dashboard-content")?.classList.remove("is-switching");});
+    // The new range fades in once it is drawn, not over the old one. A slow answer does not keep the page dim.
+    if(rangeChanged&&!reducedMotion())void Promise.race([loadInsights(),new Promise(resolve=>setTimeout(resolve,RANGE_WAIT_MS))]).then(reveal,reveal);
+    else{if(rangeChanged)void loadInsights();reveal();}
     render();
-    requestAnimationFrame(()=>{if(generation===state.fadeVersion&&state.open)$("#dashboard-content")?.classList.remove("is-switching");});
   }
   async function loadSettings(){
     if(state.settingsBusy)return;state.settingsBusy=true;state.settingsError=false;state.settingsStatus="Loading settings…";render();const api=window.pywebview?.api;
@@ -1504,8 +1507,13 @@ const InsightsPage=(()=>{
     if(window.tokenTrackerSetProviderDisplay?.(name,value)!==true)return false;
     state.settingsRenderKey="";render();return true;
   }
+  const OPENING_HOLD_MS=280,RANGE_WAIT_MS=400;
+  function releaseHold(){clearTimeout(state.holdTimer);state.holdTimer=null;state.holdUntil=0;}
   function render(){
     if(!state.open)return;
+    // While the window is still growing, new data waits: drawing it then would stall the movement.
+    const held=state.holdUntil-Date.now();
+    if(held>0&&state.tab==="insights"){if(state.holdTimer==null)state.holdTimer=setTimeout(()=>{releaseHold();render();},held);syncSize();return;}
     const insightsKey=[state.version,state.ledgerVersion,state.history,state.source,state.range,state.metric,state.tab,clockPref(),JSON.stringify(planPrices()),hiddenChats().join(),state.loadError,state.insights?"":state.loading].join("|");
     if(insightsKey!==state.renderKey){state.renderKey=insightsKey;drawInsights();}
     const settings=$("#dashboard-settings");
@@ -1527,7 +1535,8 @@ const InsightsPage=(()=>{
     const root=$("#dashboard-view");if(root){root.hidden=false;root.inert=false;root.setAttribute("aria-hidden","false");}
     // Only an opening (no refresh timer yet) earns an entrance.
     if(state.refreshTimer==null)state.introDue=true;
-    syncTabs();syncSegments();render();const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
+    releaseHold();syncTabs();syncSegments();render();if(!reducedMotion())state.holdUntil=Date.now()+OPENING_HOLD_MS;
+    const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
     if(state.refreshTimer!=null)clearInterval(state.refreshTimer);
     state.refreshTimer=setInterval(()=>{if(state.open&&!state.loading)void loadInsights();},120000);
   }
@@ -1542,8 +1551,8 @@ const InsightsPage=(()=>{
   }
   async function loadInsights(){
     const token=++state.loadToken,requestRange=state.range;
-    void loadBreakdown(requestRange);
-    return await loadInsightsOnce(token,requestRange);
+    const breakdown=Promise.resolve(loadBreakdown(requestRange)).catch(()=>{});
+    const result=await loadInsightsOnce(token,requestRange);await breakdown;return result;
   }
   async function loadInsightsOnce(token,requestRange){
     const wasFailing=state.loadError===true;state.loading=true;state.loadError=false;updateStatusLine();syncRefresh();if(!state.insights||wasFailing){state.renderKey="";render();}
