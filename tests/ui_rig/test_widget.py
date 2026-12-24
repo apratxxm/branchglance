@@ -384,15 +384,37 @@ def test_close_crossfade_hides_controls_even_with_explicit_visibility(page, nati
     open_insights(page)
     tab = page.locator(".dashboard-tab").first
     tab.evaluate("el => el.style.setProperty('visibility', 'visible', 'important')")
-    page.evaluate("() => window.__tokenTrackerTest.closeDashboard()")
-    page.wait_for_function("window.__tokenTrackerTest.dashboardState.finish !== null")
-    page.wait_for_function("document.body.classList.contains('dashboard-closing') && getComputedStyle(document.querySelector('.dashboard-header')).opacity === '0'")
-    expect(tab).to_have_css("visibility", "visible")
+    # Each stage lasts about 90 ms, so the page records its own frames; calls from here could miss one.
+    frames = page.evaluate("""([dashboard, settle]) => new Promise(done => {
+      const state = window.__tokenTrackerTest.dashboardState, frames = [], ends = performance.now() + 15000;
+      const css = selector => getComputedStyle(document.querySelector(selector));
+      let settled = false;
+      const frame = () => {
+        const has = name => document.body.classList.contains(name), tab = document.querySelector('.dashboard-tab');
+        frames.push({closing: has('dashboard-closing'), ready: state.finish !== null, header: css('.dashboard-header').opacity,
+          tab: css('.dashboard-tab').visibility, tabShown: tab.checkVisibility({visibilityProperty: true}), crossfade: has('dashboard-crossfade'),
+          dashboardShown: document.querySelector(dashboard).checkVisibility({visibilityProperty: true}), widget: css('.widget').animationName});
+        const last = frames.at(-1);
+        if (settle && !settled && last.closing && last.ready && last.header === '0') {
+          settled = true; window.tokenTrackerNotchSettled(state.restoreMode, false, state.generation);
+        }
+        if ((!state.closing && !state.swapping) || performance.now() > ends) done(frames); else requestAnimationFrame(frame);
+      };
+      // A page still busy opening draws late and cuts the fade short: close once it draws steadily.
+      let calm = 0, before = performance.now();
+      const steady = now => {
+        calm = now - before < 40 ? calm + 1 : 0; before = now;
+        if (calm < 15) requestAnimationFrame(steady);
+        else { window.__tokenTrackerTest.closeDashboard(); requestAnimationFrame(frame); }
+      };
+      requestAnimationFrame(steady);
+    })""", [ui.DASHBOARD, native_settle])
+    faded = [f for f in frames if f["closing"] and f["ready"] and f["header"] == "0"]
+    assert faded and all(f["tab"] == "visible" for f in faded)
+    crossing = [f for f in frames if f["crossfade"]]
+    assert crossing and not any(f["dashboardShown"] or f["tabShown"] for f in crossing)
+    assert {f["widget"] for f in crossing} == {"dashboard-fade-in"}
     if native_settle:
-        page.evaluate("() => window.tokenTrackerNotchSettled('controls', false, window.__tokenTrackerTest.dashboardState.generation)")
-    page.wait_for_function("document.body.classList.contains('dashboard-crossfade')")
-    expect(page.locator(ui.DASHBOARD)).not_to_be_visible()
-    expect(tab).not_to_be_visible()
-    expect(page.locator(".widget")).to_have_css("animation-name", "dashboard-fade-in")
+        assert len(faded) == 1, "the window settling ends the close at once"
     page.wait_for_function("!window.__tokenTrackerTest.dashboardState.swapping")
     expect(page.locator(ui.DASHBOARD)).not_to_be_visible()
