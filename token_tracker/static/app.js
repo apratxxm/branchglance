@@ -70,7 +70,6 @@ let compactInputModality='pointer';
 function updateRecenterButton() {
   const button=$('#window-recenter');if(!button)return;
   button.disabled=!widgetLock.known||widgetLock.pending||widgetLock.locked;button.setAttribute?.('aria-disabled',String(button.disabled));
-  button.title=widgetLock.locked?'Turn off Hold position to move':'Recenter';
   button.setAttribute?.('aria-label',widgetLock.locked?'Recenter widget. Position is held; turn off Hold position in Settings to move the widget.':'Recenter widget');
 }
 function updateKeepOpenButton() {
@@ -78,7 +77,7 @@ function updateKeepOpenButton() {
   const label=keepOpenState.loading?'Checking keep-open setting':keepOpenState.pending?'Saving keep-open setting':keepOpenState.error||!keepOpenState.known?'Keep-open setting unavailable':keepOpenState.value?'Close automatically':'Keep open';
   button.disabled=keepOpenState.pending||keepOpenState.loading||!keepOpenState.known;
   button.setAttribute?.('aria-pressed',String(keepOpenState.value));button.setAttribute?.('aria-busy',String(keepOpenState.pending||keepOpenState.loading));
-  button.setAttribute?.('aria-label',label);button.title=label;
+  button.setAttribute?.('aria-label',label);
 }
 function applyKeepOpen(value) {
   if(!value||typeof value.keepOpen!=='boolean'||!Number.isSafeInteger(value.keepOpenRevision)||value.keepOpenRevision<0||value.keepOpenRevision<keepOpenState.revision)return false;
@@ -323,6 +322,8 @@ function syncRunwayRootRows({updateTallRoot=true}={}) {
 // Idle ticks re-render the same values; skip identical writes so they don't churn the DOM.
 function put(el,key,value){if(el&&el[key]!==value)el[key]=value;}
 function attr(el,name,value){if(el&&el.getAttribute?.(name)!==value)el.setAttribute?.(name,value);}
+// The compact widget has no tooltips: what a hover would have said is read out instead.
+function describe(el,text){if(text)attr(el,'aria-description',text);else el?.removeAttribute?.('aria-description');}
 function cls(el,name,on){on=Boolean(on);if(el?.classList&&el.classList.contains?.(name)!==on)el.classList.toggle(name,on);}
 function setNotch(expanded, treeSynced=false) {
   if(dashboardState.closing)return;
@@ -1698,7 +1699,7 @@ function paceHTML(view,key) {
   const gone=100*(length-left)/length;if(gone<5)return '';
   const ratio=view.usedPercent/gone,[colour,path,label]=PACE_PATHS[ratio>1.1?'fast':ratio<.85?'slow':'even'];
   const text=label+': '+Math.round(view.usedPercent)+'% used, '+Math.round(gone)+'% of the time gone';
-  return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><title>'+esc(label+' · '+Math.round(gone)+'% of time gone')+'</title><path d="'+path+'"/></svg>';
+  return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><path d="'+path+'"/></svg>';
 }
 // Tooltips say the one thing the strip does not show; screen readers get the full sentence.
 function quotaHint(provider,view) {
@@ -1709,13 +1710,6 @@ function quotaHint(provider,view) {
   if(unverified)return 'Account unverified';
   const sampled=/Quota sample at (.+)$/.exec(view.tip);
   return [claude?provider.identityLabel:'',sampled?'Sampled '+sampled[1]:''].filter(Boolean).join('\n');
-}
-// The popover the dot opens has the whole of a long error.
-function greetHint(w) {
-  if(w.tone==='err')return w.tip.split(' · ').slice(0,w.tip.startsWith('Auto-greet off')?2:1).join(' · ').slice(0,60);
-  const sent=/greeting sent, (reset|delivery) unconfirmed$/.exec(w.tip);
-  if(sent)return 'Sent, '+sent[1]+' unconfirmed';
-  return w.tip.startsWith('Waiting for the weekly reset')?'Waiting for weekly reset':w.tip;
 }
 function renderResets(providers) {
   const oneLimit=providers.length===1&&Boolean(policyForSources(state.snapshot));
@@ -1736,17 +1730,17 @@ function renderResets(providers) {
     node.innerHTML=markup("fiveHour");if(weeklyNode)weeklyNode.innerHTML=markup("weekly");
   }
   providers.forEach((p,i)=>["fiveHour","weekly"].forEach(key=>{
-    const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row"),hint=quotaHint(p,view);put(row,"title",hint);
+    const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row"),hint=quotaHint(p,view);describe(row,hint);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
     const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
     const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
-    put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",!unavailable?hint:view.absent?unavailableLabel:p.name==='Claude'?'Waiting for Claude to report':'No live reading');
-    const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;put(cd,"title",countdownText&&view.lastKnown?'Resets in '+countdownText:'');attr(cd,'aria-hidden',String(!visibleCountdown));}
+    put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));describe(left,!unavailable?hint:view.absent?unavailableLabel:p.name==='Claude'?'Waiting for Claude to report':'No live reading');
+    const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;describe(cd,countdownText&&view.lastKnown?'Resets in '+countdownText:'');attr(cd,'aria-hidden',String(!visibleCountdown));}
     const meter=$(id+"-meter");if(meter){put(meter,"className","meter"+(view.lastKnown?" last-known":""));if(view.blocked){meter.removeAttribute?.('aria-valuenow');attr(meter,'aria-valuetext',view.tip);meter.removeAttribute?.('aria-hidden');}else if(!view.hasValue){meter.removeAttribute?.('aria-valuenow');meter.removeAttribute?.('aria-valuetext');meter.setAttribute?.('aria-hidden','true');}else{attr(meter,"aria-valuenow",String(Math.round(view.usedPercent)));attr(meter,'aria-valuetext',(view.lastKnown?"Last known: ":"")+Math.round(view.usedPercent)+"% used");meter.removeAttribute?.('aria-hidden');}}
     const bar=$(id+"-bar");if(bar){const width=view.blocked?"100%":(view.usedPercent??0)+"%";if(bar.style.width!==width)bar.style.width=width;put(bar,"className",view.blocked?"is-blocked":view.lastKnown?"last-known":view.tone?"t-"+view.tone:"");}
-    if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;dot.title=greetHint(w);attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
-    else{const banked=$(id+"-banked"),view=bankedResetView(p.bankedResets);if(banked){if(banked.textContent!==view.text)banked.textContent=view.text;const expiry=/expires ([^;]+)/.exec(view.tip);put(banked,"title",expiry?'Next expires '+expiry[1]:'');attr(banked,"aria-label",view.tip);banked.hidden=!view.text;}}
+    if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
+    else{const banked=$(id+"-banked"),view=bankedResetView(p.bankedResets);if(banked){if(banked.textContent!==view.text)banked.textContent=view.text;attr(banked,"aria-label",view.tip);banked.hidden=!view.text;}}
   }));
   renderGreeterStatus(providers);
 }
@@ -1767,7 +1761,7 @@ function renderGreeterStatus(providers) {
   else label="";
   node.textContent=label;node.className="greeter-status"+(error?" error":"");
   const why=automationOff?offPollError||offPersistenceError:error;
-  node.title=why?String(why).slice(0,80):automationOff?"Quota tracking continues":attempted?"Last attempt at "+clock(attempted):"";
+  describe(node,why?String(why).slice(0,80):automationOff?"Quota tracking continues":attempted?"Last attempt at "+clock(attempted):"");
 }
 document.addEventListener?.("pointerdown",event=>{const view=$("#dashboard-view");if(dashboardState.open&&view&&!view.contains?.(event.target))closeDashboard();});
 /* ---------- chat rows (layer 1) ---------- */
@@ -2392,14 +2386,14 @@ function analyticsHTML(snapshot) {
     const tokens=safeNumber(model.tokens),requests=safeNumber(model.observedRequests),sub=safeNumber(model.subagentTokens),subRequests=safeNumber(model.subagentRequests);
     const share=tokens>0&&sub!=null?Math.round(sub*100/tokens)+"% subagent tokens":sub===0?"0% subagent tokens":"subagent split unavailable";
     const requestShare=requests>0&&subRequests!=null?" · "+Math.round(subRequests*100/requests)+"% subagent requests":"";
-    return '<div class="an-model"><span class="an-model-name" title="'+esc(model.model)+'">'+esc(shortModel(model.model))+'</span><span class="an-model-tokens">'+fmt(tokens)+' tok</span><span class="an-model-meta">'+(requests==null?"— requests observed":fmt(requests)+" requests observed")+' · '+share+requestShare+'</span></div>';
+    return '<div class="an-model"><span class="an-model-name" aria-description="'+esc(model.model)+'">'+esc(shortModel(model.model))+'</span><span class="an-model-tokens">'+fmt(tokens)+' tok</span><span class="an-model-meta">'+(requests==null?"— requests observed":fmt(requests)+" requests observed")+' · '+share+requestShare+'</span></div>';
   }).join("")+ '</div><div class="an-note">'+esc(provider.modelUsageNote||"Model totals count local token-counter deltas; first-seen baselines may be incomplete.")+'</div>':'<div class="an-empty">Model and subagent totals unavailable. They appear after local token-counter events are recorded.</div>';
   const html='<button class="an-head" data-action="analytics" aria-expanded="'+state.analyticsOpen+'" aria-controls="analytics-panel"><span class="an-title">Analytics</span><span class="an-range">local · 31d</span></button>'+
     '<div id="analytics-panel" class="an-panel"'+(state.analyticsOpen?"":" hidden")+'><div class="an-grid">'+
-    '<div class="an-card" title="Recorded sessions only"><span class="an-label">Tracked tokens</span><span class="an-value">'+fmt(total)+'</span></div>'+
-    '<div class="an-card" title="Highest chat now, not a peak"><span class="an-label">Usage now · '+contexts.length+' sampled</span><span class="an-value">'+esc(contextValue)+'</span></div>'+
-    '<div class="an-card" title="Input read from cache"><span class="an-label">Cache reuse</span><span class="an-value">'+(cache&&safeNumber(cache.percent)!=null?Math.round(cache.percent)+"% · "+fmt(cache.read)+" tokens":"unavailable")+'</span></div>'+
-    '<div class="an-card" title="List-price estimate, not billed"><span class="an-label">Estimated cache savings</span><span class="an-value">'+(cache&&safeNumber(cache.cacheSavings)!=null?money(cache.cacheSavings):"unavailable")+'</span></div></div>'+
+    '<div class="an-card" aria-description="Recorded sessions only"><span class="an-label">Tracked tokens</span><span class="an-value">'+fmt(total)+'</span></div>'+
+    '<div class="an-card" aria-description="Highest chat now, not a peak"><span class="an-label">Usage now · '+contexts.length+' sampled</span><span class="an-value">'+esc(contextValue)+'</span></div>'+
+    '<div class="an-card" aria-description="Input read from cache"><span class="an-label">Cache reuse</span><span class="an-value">'+(cache&&safeNumber(cache.percent)!=null?Math.round(cache.percent)+"% · "+fmt(cache.read)+" tokens":"unavailable")+'</span></div>'+
+    '<div class="an-card" aria-description="List-price estimate, not billed"><span class="an-label">Estimated cache savings</span><span class="an-value">'+(cache&&safeNumber(cache.cacheSavings)!=null?money(cache.cacheSavings):"unavailable")+'</span></div></div>'+
     '<div class="an-note">'+esc(coverage)+(provider?.source?" Source: "+esc(provider.source)+".":"")+'</div>'+advice+modelHTML+'</div>';
   return html;
 }
@@ -2455,7 +2449,7 @@ function renderTitle(providers) {
   renderUpdatedMarker();
   // The clock carries what the Refresh button said: loading, and why data is old or missing.
   const age=$("#toolbar-clock");if(!age)return;
-  age.title=refreshControlTitle();age.setAttribute?.("aria-busy",String(Boolean(state.refreshing||state.loading||state.initialBootstrapPending)));
+  describe(age,refreshControlTitle());age.setAttribute?.("aria-busy",String(Boolean(state.refreshing||state.loading||state.initialBootstrapPending)));
 }
 const PHASES={account_changed:"Account changed, re-arm to keep greeting",waiting_for_exhaustion:"waiting for limit",armed_waiting_for_reset:"armed for reset",reset_observed_sending:"sending",needs_login:"sign-in expired",blocked_weekly:"held · weekly used",greeting_sent:"greeting sent",keepalive_scheduled:"scheduled",greeting_verifying:"verifying"};
 function applyIdentityPayload(payload) {

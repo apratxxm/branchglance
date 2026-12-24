@@ -94,7 +94,7 @@ const snapshotOf=({codex=[],claude=[],policy=policies(),claudeQuota=quota}={})=>
   widget.T.render(snapshot);
   assert.equal(widget.node("#resets").dataset.providerCount,"2");
   assert.match(widget.node("#r1-fiveHour-left").innerHTML,/Claude<\/span><b>—<\/b>/);
-  assert.equal(widget.node("#r1-weekly-left").title,"Waiting for Claude to report");
+  assert.equal(widget.node("#r1-weekly-left").getAttribute('aria-description'),"Waiting for Claude to report");
   assert.match(widget.node("#r1-weekly-left").innerHTML,/sr-only">No live reading for Claude · Refreshes when Claude Code or live usage next reports</);
   widget.T.render({...snapshot,providerPolicies:policies(true,false)});
   assert.equal(widget.node("#resets").dataset.providerCount,"1","a policy-hidden provider gets no placeholder");

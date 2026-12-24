@@ -21,9 +21,9 @@ assert.match(page,/<div class="ch-search">[\s\S]*id="hidden-chats-toggle"[^>]*da
 assert.doesNotMatch(page,/id="sync-age"|id="widget-lock"/,"the bar has no Refresh or Lock button");
 assert.doesNotMatch(page,/id="monitor-toggle"|id="toolbar-more"|id="toolbar-menu"/,"the dock has no monitor item or overflow menu");
 assert.match(page,/id="dashboard-open"[^>]*data-action="dashboard"[^>]*aria-label="Open Insights dashboard"/);
-assert.match(page,/id="window-recenter" class="icon-btn" aria-label="Recenter widget" title="Recenter"><svg class="ic"/,"the dock renders the Recenter icon button");
+assert.match(page,/id="window-recenter" class="icon-btn" aria-label="Recenter widget"><svg class="ic"/,"the dock renders the Recenter icon button");
 assert.match(page,/id="chat-list" class="chat-list" tabindex="0" role="region" aria-label="Job list; scroll for more jobs"/,"the job list exposes keyboard scrolling and a continuation label");
-assert.match(page,/id="dashboard-settings-open" class="icon-btn" data-action="open-settings" aria-label="Open Settings" title="Settings"><svg class="ic"/,"the dock renders the Settings icon button");
+assert.match(page,/id="dashboard-settings-open" class="icon-btn" data-action="open-settings" aria-label="Open Settings"><svg class="ic"/,"the dock renders the Settings icon button");
 assert.ok(page.indexOf('id="dashboard-open"')<page.indexOf('id="dashboard-settings-open"')&&page.indexOf('id="dashboard-settings-open"')<page.indexOf('id="widget-keep-open"')&&page.indexOf('id="widget-keep-open"')<page.indexOf('id="window-recenter"')&&page.indexOf('id="window-recenter"')<page.indexOf('class="tb-fill'),"dock order is Insights, Settings | Refresh | Lock, Keep open, Recenter");
 assert.match(page,/id="dashboard-refresh" type="button" aria-label="Refresh Insights" data-tip="Refresh"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4\.8A4\.5 4\.5 0 1 0 10 7"/);
 assert.match(dashboardCss,/\.dashboard-controls #dashboard-refresh\{[^}]*position:relative[^}]*width:28px[^}]*height:28px/);
@@ -191,7 +191,7 @@ assert.match(node('#notch-counts').innerHTML,/data-count-slot="waiting"[^>]*is-e
   T.render(snapshot);assert.equal(writes,0,'an identical roster does not rewrite count slots');
 }
 assert.equal(node('#totals').innerHTML,'');assert.equal(node('#totals').hidden,true);
-assert.match(node('#toolbar-clock').title,/Read at/);
+assert.match(node('#toolbar-clock').getAttribute('aria-description'),/Read at/);
 let html=node("#chat-list").innerHTML;
 assert.match(html,/Live parent/);
 assert.match(html,/ctx-tokens" role="img" aria-label="Context occupancy: 160000 \/ 258400 tokens"/);
@@ -816,7 +816,7 @@ assert.equal(offTone.tone,"mute");assert.equal(offTone.tip,"Auto-greet off","Off
 T.state.watcher=offWatcher;
 T.renderGreeterStatus([{name:"Codex"}]);
 assert.equal(node("#runway-greeter-status").textContent,"Auto-greet off");
-assert.match(node("#runway-greeter-status").title,/Quota tracking continues/);
+assert.match(node("#runway-greeter-status").getAttribute('aria-description'),/Quota tracking continues/);
 assert.match(T.watcherPopoverHTML("Codex"),/<dt>phase<\/dt><dd>off<\/dd>/);
 assert.doesNotMatch(T.watcherPopoverHTML("Codex"),/<dt>next<\/dt>/,"Off hides greeting schedule but keeps historical outcome data");
 const offWithPollError={enabled:true,running:true,providers:{Codex:{automationMode:"off",phase:"off",nextGreetingAt:fixedNow/1000+600,lastTriggerAt:fixedNow/1000,lastGreetingOutcome:"completed",lastPollError:"Codex quota request timed out",lastError:"old greeting error",needsLogin:true}}};
@@ -825,8 +825,8 @@ assert.equal(pollErrorTone.tone,"err");assert.match(pollErrorTone.tip,/Auto-gree
 assert.doesNotMatch(pollErrorTone.tip,/old greeting error/);
 T.state.watcher=offWithPollError;T.renderGreeterStatus([{name:"Codex"}]);
 assert.match(node("#runway-greeter-status").textContent,/Auto-greet off.*Quota check error/);
-assert.match(node("#runway-greeter-status").title,/Codex quota request timed out/);
-assert.doesNotMatch(node("#runway-greeter-status").title,/old greeting error/);
+assert.match(node("#runway-greeter-status").getAttribute('aria-description'),/Codex quota request timed out/);
+assert.doesNotMatch(node("#runway-greeter-status").getAttribute('aria-description'),/old greeting error/);
 assert.match(T.watcherPopoverHTML("Codex"),/Codex quota request timed out/);
 assert.doesNotMatch(T.watcherPopoverHTML("Codex"),/old greeting error/);
 T.state.watcher={enabled:true,running:true,providers:{Codex:{phase:'<img src=x onerror=alert(1)>',lastTriggerAt:fixedNow/1000,lastVerifiedAt:fixedNow/1000,verificationEvidence:'usage_and_deadline'}}};
@@ -870,11 +870,11 @@ assert.equal(staleQuota.measured,false);assert.equal(staleQuota.lastKnown,true);
 assert.equal(T.resetView({...provider,limitsUpdatedAt:ago(11)},"weekly").countdown,"22h 13m");
 T.renderResets([{...provider,limitsUpdatedAt:ago(11)}]);
 assert.equal(node('#r0-fiveHour-left').innerHTML,'<span class="rr-value"><b>92%</b><i>11m ago</i></span><span class="sr-only">Codex 5-hour: 92% used, resets in 25m. Last reported 11m ago.</span>');
-assert.equal(node('#r0-fiveHour-left').className,'rr-left last-known');assert.equal(node('#r0-fiveHour-left').title,'Resets in 25m','the row shows the age, not the countdown');assert.equal(node('#r0-fiveHour-left').getAttribute('aria-label'),null,"screen-reader wording is nested text rather than a name on the generic span");
-assert.equal(node('#r0-fiveHour-row').title,'Resets in 25m');
+assert.equal(node('#r0-fiveHour-left').className,'rr-left last-known');assert.equal(node('#r0-fiveHour-left').getAttribute('aria-description'),'Resets in 25m','the row shows the age, not the countdown');assert.equal(node('#r0-fiveHour-left').getAttribute('aria-label'),null,"screen-reader wording is nested text rather than a name on the generic span");
+assert.equal(node('#r0-fiveHour-row').getAttribute('aria-description'),'Resets in 25m');
 assert.equal(node('#r0-fiveHour-meter').className,'meter last-known');assert.equal(node('#r0-fiveHour-meter').getAttribute('aria-valuetext'),'Last known: 92% used');assert.equal(node('#r0-fiveHour-bar').className,'last-known');
 assert.notEqual(node('#r0-fiveHour-day').textContent,'');assert.notEqual(node('#r0-fiveHour-time').textContent,'');assert.equal(node('#r0-fiveHour-cd').textContent,'');
-assert.match(node('#r0-fiveHour-left').innerHTML,/sr-only">[^<]*resets in 25m/);assert.equal(node('#r0-fiveHour-cd').title,'Resets in 25m');
+assert.match(node('#r0-fiveHour-left').innerHTML,/sr-only">[^<]*resets in 25m/);assert.equal(node('#r0-fiveHour-cd').getAttribute('aria-description'),'Resets in 25m');
 assert.doesNotMatch(node('#r0-fiveHour-cd').className,/unknown/);
 assert.match(node('#r0-fiveHour-cd').className,/last-known/);
 {
@@ -886,8 +886,8 @@ assert.match(node('#r0-fiveHour-cd').className,/last-known/);
   assert.match(node('#r0-fiveHour-left').innerHTML,/<i>1h 50m ago<\/i>/,"the stale quota cell displays the complete reported age");
   assert.match(node('#r0-fiveHour-cd').className,/last-known/);
   assert.equal(node('#r0-fiveHour-cd').textContent,'',"the stale countdown is not shown in the compact cell");
-  assert.equal(node('#r0-fiveHour-cd').title,'Resets in 1h 00m',"the reset countdown remains in the stale countdown's title");
-  assert.equal(node('#r0-fiveHour-left').title,'Resets in 1h 00m\nUpdates when Claude next reports');
+  assert.equal(node('#r0-fiveHour-cd').getAttribute('aria-description'),'Resets in 1h 00m',"the reset countdown remains in the stale countdown's title");
+  assert.equal(node('#r0-fiveHour-left').getAttribute('aria-description'),'Resets in 1h 00m\nUpdates when Claude next reports');
   assert.equal(T.resetView({...claude,identityVerified:false},"fiveHour").tip,"Account unverified · Last reported by Claude 1h 50m ago · Refreshes when Claude Code or live usage next reports");
   assert.equal(weekly.lastKnown,true);assert.equal(weekly.usedLabel,"27%");
   const nearWeeklyLimit=T.resetView({...claude,limitsUpdatedAt:ago(6*24*60+23*60),weekly:{percent:27,resetAt:fixedNow/1000+3600}},"weekly");
@@ -910,14 +910,14 @@ T.renderResets([provider]);
   for(const window of ["fiveHour","weekly"]){
     const cell=node(`#r0-${window}-left`),label="No live reading";
     assert.equal(cell.innerHTML,'<span class="rr-value"><span class="rr-provider">Fixture</span><b>—</b><i></i></span><span class="sr-only">No live reading for Fixture</span>',`${window} quota names its provider before the unavailable marker and exposes the hidden explanation`);
-    assert.equal(cell.title,label,`${window} quota explains the unavailable marker on hover`);
+    assert.equal(cell.getAttribute('aria-description'),label,`${window} quota explains the unavailable marker on hover`);
     assert.equal(cell.getAttribute("aria-label"),null,`${window} quota keeps the accessible explanation as text rather than naming the generic span`);
     assert.match(cell.className,/\bis-unavailable\b/);
     assert.equal(node(`#r0-${window}-cd`).textContent,"",`${window} countdown slot stays empty rather than duplicating the unavailable dash`);
     assert.equal(node(`#r0-${window}-cd`).getAttribute("aria-hidden"),"true");
   }
   T.renderResets([provider]);
-  assert.match(node('#r0-fiveHour-left').title,/^Sampled \d/,'a current reading says when it was taken');
+  assert.match(node('#r0-fiveHour-left').getAttribute('aria-description'),/^Sampled \d/,'a current reading says when it was taken');
   assert.equal(node('#r0-fiveHour-left').getAttribute('aria-label'),null,'a quota reading uses nested text rather than naming the generic span');
   assert.match(node('#r0-fiveHour-left').innerHTML,/<span class="sr-only">Codex 5-hour: 92% used, resets in 25m\.<\/span>/,'a quota reading exposes the provider and window to assistive technology');
 }
@@ -938,7 +938,7 @@ T.renderResets([provider]);
   assert.equal(T.bankedResetView({available:1,items:[{title:"Old",expiresAt:fixedNow/1000-60}]}).text,"","a lone expired reset hides the badge");
   T.renderResets([{...provider,bankedResets:{available:1,items:[{title:"Full reset (Weekly + 5 hr)",expiresAt:expires}]}}]);
   assert.equal(node('#r0-weekly-banked').textContent,"1");assert.equal(node('#r0-weekly-banked').hidden,false);
-  assert.match(node('#r0-weekly-banked').title,/^Next expires /);assert.match(node('#r0-weekly-banked').getAttribute('aria-label'),/banked reset/);
+  assert.match(node('#r0-weekly-banked').getAttribute('aria-label'),/banked reset/);
   T.renderResets([provider]);
   assert.equal(node('#r0-weekly-banked').hidden,true,'the badge hides when the provider reports no banked resets');
 }
@@ -1229,7 +1229,7 @@ failLockWrite=true;T.handleClick({target:{closest:selector=>selector==='[data-ac
 assert.equal(T.widgetLock.locked,false);
 assert.equal(await T.setWidgetLock(true),true);assert.deepEqual(lockWriteArgs,[true,true,null,nativeLock.revision-1]);
 assert.equal(T.widgetLock.locked,true);
-assert.equal(node('#window-recenter').disabled,true,'the dock Recenter button is disabled while the position is locked');assert.equal(node('#window-recenter').getAttribute('aria-disabled'),'true');assert.equal(node('#window-recenter').title,'Turn off Hold position to move');assert.match(node('#window-recenter').getAttribute('aria-label'),/turn off Hold position in Settings to move the widget/);
+assert.equal(node('#window-recenter').disabled,true,'the dock Recenter button is disabled while the position is locked');assert.equal(node('#window-recenter').getAttribute('aria-disabled'),'true');assert.match(node('#window-recenter').getAttribute('aria-label'),/turn off Hold position in Settings to move the widget/);
 assert.equal(dragBrand.classList.contains('pywebview-drag-region'),true);assert.equal(dragFill.classList.contains('pywebview-drag-region'),true,"compact position lock still allows deliberate dragging");
 widgetEvents.get('pointerleave')();T.syncNotch(0,[]);
 assert.equal(T.notch.expanded,true,'an open lock survives zero active work and pointer exit');assert.equal(T.notch.autoTimer,null);
@@ -1357,7 +1357,7 @@ console.log("Token Tracker Runway telemetry contracts passed");
   node("#resets").dataset.shape="";T.renderResets([{...provider,name:"Codex"},{...provider,name:"Claude"}]);
   assert.match(node("#resets").innerHTML,/id="r1-fiveHour-greet" data-action="watcher" data-provider="Claude"/,"Claude has a greeting dot");
   assert.doesNotMatch(node("#weekly-resets").innerHTML,/-greet"/,"the weekly band has none");
-  assert.equal(node("#r1-fiveHour-greet").className,"greet t-err");assert.match(node("#r1-fiveHour-greet").title,/^Sign-in needed: <b>login<\/b>/);
+  assert.equal(node("#r1-fiveHour-greet").className,"greet t-err");assert.match(node("#r1-fiveHour-greet").getAttribute("aria-label"),/Sign-in needed: <b>login<\/b>/);
   assert.equal(node("#r0-fiveHour-greet").className,"greet t-live","one provider's failure leaves the other alone");
   assert.match(readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url)),/\.rr \.greet\.t-err\{opacity:1;\}/,"a failed greeting shows without hover");
   T.state.watcher=saved;node("#resets").dataset.shape="";T.renderResets([provider]);

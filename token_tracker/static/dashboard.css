@@ -282,6 +282,9 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 /* The axis break: two slanted edges with a gap, across the part drawn shorter. */
 .iw .i-sp2 .brk{position:absolute;left:50%;top:-4px;width:8px;height:14px;margin-left:-4px;border:solid var(--c);border-width:0 2px;background:#000;text-decoration:none;transform:skewX(-24deg);}
 
+/* A narrow page is a phone, which is not scaled down, so panel titles keep the smaller size and fit whole. */
+.iw.nar .i-h{font-size:12px;}
+
 /* Panels. One column line runs through every row, and heights stay put while data arrives. */
 .iw .i-g{display:grid;grid-template-columns:minmax(0,1fr) 256px;gap:8px;}
 .iw .i-p{position:relative;isolation:isolate;min-width:0;border-radius:15px;padding:11px 14px 13px;background:linear-gradient(#090b12,#040509);}

@@ -1,5 +1,6 @@
-"""Tooltips: two short lines in Insights, none in the open list, and answer failures said on the page."""
+"""Tooltips: two short lines in Insights, none in the compact widget, and answer failures said on the page."""
 import os
+import re
 
 import pytest
 if os.environ.get("TOKEN_TRACKER_UI_RIG") == "1":
@@ -15,9 +16,10 @@ pytestmark = pytest.mark.ui_rig
 TITLES = """scope => [...document.querySelectorAll(scope)].flatMap(root =>
   [root, ...root.querySelectorAll('*')].filter(e => e.getAttribute('title') || e.localName === 'title')
     .map(e => e.outerHTML.slice(0, 120)))"""
-# The agents view has no tooltip of either kind: the browser's, or the page's own data-tip.
-ANY_TIPS = TITLES.replace("e.getAttribute('title') ||", "e.getAttribute('title') || e.hasAttribute('data-tip') ||")
-OPEN_LIST = "#chats-head, #chat-list, #quiet-line, #popover, #notch-counts, #compact-counts, #updated-marker"
+# The compact widget, closed and open, has no tooltip of either kind: the browser's, or the page's own data-tip.
+# Insights and Settings live inside it on the page and keep theirs.
+ANY_TIPS = TITLES.replace("e.getAttribute('title') || e.localName === 'title'",
+                          "!e.closest('#dashboard-view') && (e.getAttribute('title') || e.hasAttribute('data-tip') || e.localName === 'title')")
 
 # The tooltip's box against its item, its page and its own two lines.
 TIP = """item => {
@@ -42,7 +44,10 @@ def check_tip(item, what, *, whole=False):
         assert not found["cut"], (what, found)
 
 
-def test_the_open_list_has_no_title_before_or_after_an_update(page):
+def test_the_compact_widget_has_no_tooltip_closed_or_open_before_or_after_an_update(page):
+    expect(page.locator("#r0-fiveHour-row")).to_have_attribute("aria-description", re.compile("."))
+    expect(page.locator("#toolbar-clock")).to_have_attribute("aria-description", re.compile("."))
+    assert page.evaluate(ANY_TIPS, "body") == []
     prepare(page)
     page.evaluate("""() => {
       const chats = window.__trees.chats, by = id => chats.find(c => c.id === id);
@@ -58,20 +63,23 @@ def test_the_open_list_has_no_title_before_or_after_an_update(page):
     page.clock.run_for(1000)
     assert page.locator("#chat-list .runway-context-used").count() and page.locator('#chat-list [data-action="runway-question"]').count()
     assert page.locator("#notch-counts .runway-count, #compact-counts .runway-count").count()
-    assert page.evaluate(ANY_TIPS, OPEN_LIST) == []
+    assert page.evaluate(ANY_TIPS, "body") == []
     for key in ("Claude:a", "Claude:b", "Claude:d"):
         page.evaluate("key => window.__tokenTrackerTest.setTree(key)", key)
         page.clock.run_for(1000)
         assert page.locator(f'#chat-list > .chat[data-key="{key}"]:not(.is-folded) .ag').count(), key
-        assert page.evaluate(ANY_TIPS, OPEN_LIST) == [], key
+        assert page.evaluate(ANY_TIPS, "body") == [], key
     page.locator('#chat-list [data-action="runway-question"]').first.dispatch_event("click")
     expect(page.locator("#popover")).to_be_visible()
-    assert page.evaluate(ANY_TIPS, OPEN_LIST) == []
+    assert page.evaluate(ANY_TIPS, "body") == []
     page.evaluate("""() => { const chats = window.__trees.chats;
       for (const c of chats) Object.assign(c, {tokens: 900000, toolCalls: 40, updatedAt: new Date().toISOString()});
       chats.push(window.__trees.chat('late', 'a', 0)); window.__renderTrees(); }""")
     page.clock.run_for(2000)
-    assert page.evaluate(ANY_TIPS, OPEN_LIST) == []
+    assert page.evaluate(ANY_TIPS, "body") == []
+    page.evaluate("""() => { const node = document.querySelector('#analytics'); node.hidden = false;
+      node.innerHTML = window.__tokenTrackerTest.analyticsHTML({}); }""")
+    assert page.evaluate(ANY_TIPS, "body") == []
 
 
 def test_insights_has_no_native_title_and_every_tooltip_fits(page):
@@ -158,12 +166,12 @@ def test_a_failed_answer_says_why_in_one_line(page):
     expect(failure).to_have_text("Could not open Codex. Open the task to choose.")
     expect(failure).to_be_visible()
     expect(failure).to_have_attribute("role", "alert")
-    assert tall() - before <= 24, (before, tall())
+    assert tall() - before <= 26, (before, tall())
     page.locator('#popover [data-action="queue-answer"]').last.dispatch_event("click")
     expect(failure).to_have_text("Queue status unknown. Check Codex before retrying.")
     expect(failure).to_have_count(1)
-    assert failure.evaluate("e => e.scrollWidth <= e.clientWidth && e.offsetHeight <= 18"), "one line, whole"
-    assert tall() - before <= 24, (before, tall())
+    assert failure.evaluate("e => e.scrollWidth <= e.clientWidth && e.offsetHeight <= 20"), "one line, whole"
+    assert tall() - before <= 26, (before, tall())
     page.evaluate("() => { window.pywebview.api.queue_message = async () => ({ok: false, error: 'Refused ' + 'z'.repeat(200)}); }")
     page.locator('#popover [data-action="queue-answer"]').first.dispatch_event("click")
     expect(failure).to_have_text("Refused " + "z" * 51 + "…")

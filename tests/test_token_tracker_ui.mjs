@@ -257,7 +257,7 @@ assert.equal(T.ageShort(fixedNow-2*86400000),"2d");
   assert.equal(T.resetView({fiveHour:{percent:40},limitsUpdatedAt:ago(0)},"fiveHour").tone,"");
   T.renderResets([{name:"Codex",fiveHour:{percent:94,resetAt:at(0,3,8)},weekly:{percent:12,resetAt:at(5,22,6)},limitsUpdatedAt:new Date(fixedNow).toISOString()}]);
   const labelledQuota=node("#r0-fiveHour-left");
-  assert.match(labelledQuota.title,/^Sampled \d/);
+  assert.match(labelledQuota.getAttribute('aria-description'),/^Sampled \d/);
   assert.match(labelledQuota.innerHTML,/<span class="sr-only">Codex 5-hour: 94% used, resets in [^<]+<\/span>/,"quota wording appears as visually hidden text inside the generic span");
   assert.equal(labelledQuota.getAttribute("aria-label"),null,"quota labels do not name a generic span with aria-label");
   assert.equal(node("#r0-fiveHour-time").textContent,"3:08 am");

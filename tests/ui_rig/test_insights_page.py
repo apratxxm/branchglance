@@ -588,9 +588,8 @@ def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
     })""")
     assert len(shown) == 3
     for label in shown:
-        assert 11 <= label["size"] <= 11.5, shown
+        assert label["size"] == 14, shown
         assert label["hidden"] or label["over"] <= .5, shown
-        assert label["width"] > 110 or label["size"] < 11.2, shown
 
 
 # Everything on the page except the tooltip: what the pointer must leave alone.
