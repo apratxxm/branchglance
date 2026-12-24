@@ -126,13 +126,15 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 ## Insights
 
-Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and what the cost went on: **Writing answers**, **Reading new text** and **Re-reading old text**. A part past half the bar is drawn short, with a break mark.
+Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and the split between **Output** (what the models wrote), **New input** (text sent the first time) and **Cached input** (old text sent again). A part past half the bar is drawn short, with a break mark.
 
 Below it are three panels:
 
 - **Each day** (or **Each hour** for 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit.
 - **Chats** lists your five largest chats and how much each spent past 100,000 prompt tokens. Codex doesn't record that size.
-- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, it shows how they ended (done, to fix or blocked) and how many review findings were high.
+- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended: **Done**, **To fix** or **Blocked**. The line above them counts the serious problems that review agents reported in the range you picked.
+
+Click a day, time of day, provider, chat, model or kind of work to filter the page. **Replay** plays the range hour by hour. With filters on, it plays only the time and work you picked, and keeps your filters when it ends.
 
 Chats, work and results need [usage history](CONFIGURATION.md#usage-ledger-and-by-work). Without it you still see the days and model totals.
 

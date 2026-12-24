@@ -555,9 +555,11 @@ WINDOW_CORNER_RADIUS = 20
 # (a GDI window region does not) and the border colour "none" removes the 1px outline.
 DWMWA_WINDOW_CORNER_PREFERENCE = 33
 DWMWA_BORDER_COLOR = 34
+DWMWA_SYSTEMBACKDROP_TYPE = 38
 DWMWCP_DONOTROUND = 1
 DWMWCP_ROUND = 2
 DWMWA_COLOR_NONE = 0xFFFFFFFE
+DWMSBT_NONE = 1
 DWM_BB_ENABLE = 0x1
 DWM_BB_BLURREGION = 0x2
 
@@ -576,6 +578,11 @@ def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
 class _BlurBehind(ctypes.Structure):
     _fields_ = [("dwFlags", ctypes.c_uint32), ("fEnable", ctypes.c_int32),
                 ("hRgnBlur", ctypes.c_void_p), ("fTransitionOnMaximized", ctypes.c_int32)]
+
+
+def _clear_backdrop(hwnd) -> None:
+    _set_dwm_attribute(getattr(ctypes.windll, "dwmapi", None), ctypes.c_void_p(hwnd),
+                       DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE)
 
 
 def _enable_see_through(window, hwnd) -> bool:
@@ -606,6 +613,10 @@ def _enable_see_through(window, hwnd) -> bool:
         if result != 0:
             return False
         native.BackColor = Color.Black
+        # In dark mode pywebview gives every window the Mica backdrop, a grey box behind the page,
+        # and sets it again whenever a Windows preference changes. This window has no title bar to theme.
+        native.update_title_bar_theme = lambda: None
+        _clear_backdrop(hwnd)
         return True
     except Exception:
         logging.getLogger(__name__).warning("Could not make the window see-through; keeping it solid",
@@ -2157,6 +2168,7 @@ class WidgetApp:
                 user32.SetWindowRgn(hwnd_ptr, None, True)
                 _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)
                 _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)
+                _clear_backdrop(hwnd)
                 return
             # IsZoomed reflects native title-bar/double-click maximization too.
             is_maximized = bool(user32.IsZoomed(hwnd_ptr))

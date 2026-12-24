@@ -65,6 +65,10 @@ jobs:
         run: pip-audit --no-deps --disable-pip --ignore-vuln CVE-2026-137940 -r packaging/requirements-release.txt
 
   ui-rig:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,6 +78,4 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements-token-tracker.txt -r requirements-dev.txt
       - name: Run browser rig
-        env:
-          TOKEN_TRACKER_UI_RIG: "1"
-        run: python -B -m pytest tests/ui_rig -q -p no:cacheprovider
+        run: python scripts/run_checks.py --only rig --shard ${{ matrix.shard }}/3

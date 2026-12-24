@@ -313,6 +313,48 @@ def test_replay_is_offered_only_with_motion_and_can_be_stopped(page):
     expect(replay).to_contain_text("Replay")
 
 
+def test_replay_plays_the_chosen_time_with_the_chosen_filters_and_gives_them_back(page):
+    open_insights(page)
+    page.emulate_media(reduced_motion="no-preference")
+    pick_range(page, "7d")
+    days = page.locator('[data-id=days] g[data-s^="b:"]:has(.gh rect:not([height="0"]))')
+    picked = [days.nth(i).get_attribute("data-s") for i in (1, 3)]
+    for day in picked:
+        page.locator(f'[data-id=days] g[data-s="{day}"]').dispatch_event("click")
+    click(page, '.i-pv [data-s^="p:"]')
+    chips = page.locator(f"{ui.INSIGHTS} .i-chip").all_inner_texts()
+    total = page.locator(f"{ui.INSIGHTS} .i-hl > b")
+    page.wait_for_timeout(600)
+    rest = total.inner_text()
+    assert len(chips) == 3
+    page.evaluate("""() => {
+      window.__lit = new Set(); window.__names = new Set(); window.__providers = new Set();
+      const look = () => {
+        if (!document.querySelector('.iw.play')) { if (window.__names.size) return; return requestAnimationFrame(look); }
+        document.querySelectorAll('[data-id=days] rect[data-b]').forEach(e => { if (parseFloat(e.style.height) > 0) { const [i, p] = e.dataset.b.split('|'); window.__lit.add(+i); window.__providers.add(p); } });
+        window.__names.add(document.querySelector('.iw .nm').textContent);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }""")
+    page.locator("#dashboard-replay").click()
+    expect(page.locator(f"{PAGE}.play")).to_have_count(1)
+    expect(page.locator(f"{PAGE}.play")).to_have_count(0, timeout=9000)
+    seen = page.evaluate("() => [[...window.__lit].sort((a, b) => a - b), [...window.__providers], [...window.__names]]")
+    assert seen[0] == sorted(int(day[2:]) for day in picked), "only the chosen days fill in"
+    assert seen[1] == [chips[2]] or len(seen[1]) == 1
+    assert [name.split("Up to ")[1] for name in seen[2] if "Up to" in name] == chips[:2] and all(name.startswith(chips[0]) for name in seen[2]), seen[2]
+    assert page.locator(f"{ui.INSIGHTS} .i-chip").all_inner_texts() == chips
+    assert total.inner_text() == rest
+    # Escape ends a replay and leaves the selection; the next one clears it.
+    page.locator("#dashboard-replay").click()
+    page.keyboard.press("Escape")
+    expect(page.locator(f"{PAGE}.play")).to_have_count(0)
+    assert page.locator(f"{ui.INSIGHTS} .i-chip").all_inner_texts() == chips
+    page.keyboard.press("Escape")
+    expect(page.locator(f"{ui.INSIGHTS} .i-chip")).to_have_count(0)
+
+
 def test_resting_layout_does_not_move_on_selection(page):
     open_insights(page)
     boxes = lambda: page.locator(f"{ui.INSIGHTS} .i-hero, {ui.INSIGHTS} .i-p").evaluate_all(
@@ -494,22 +536,32 @@ def test_lines_join_plain_names_and_follow_the_spend(page):
     assert len(lines) <= sum(value > 0 for value in spend.values())
 
 
-def test_results_split_the_line_and_the_head_counts_them(page):
+def test_results_are_figures_under_named_columns_and_the_head_says_what_reviews_found(page):
+    jobs = []
+
+    def keep(data):
+        at = {name: i for i, name in enumerate(data["jobColumns"])}
+        jobs.extend({name: row[i] for name, i in at.items()} for row in data["jobs"])
+
+    patch_breakdown(page, keep)
     open_insights(page)
-    row, head = page.locator(f"{WORK} .rs[data-s='k:Review']"), page.locator(f"{WORK} .i-a")
-    counts = [int(part.split()[0]) for part in head.locator(".grn, .yel, .red").all_inner_texts()]
-    assert len(counts) == 3 and all(counts), counts
-    shown = [0, 0, 0]
-    for kind in page.locator(f"{WORK} .rs").all():
-        for i, grow in enumerate(kind.locator("i").evaluate_all("els => els.map(e => +e.style.flexGrow)")):
-            shown[i] += grow
-    assert shown == counts
+    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Done", "To fix", "Blocked"]
+    shown = page.locator(f"{WORK} .rs").evaluate_all("els => els.map(e => [...e.querySelectorAll('b')].map(b => +b.textContent))")
+    want = [sum(job["result"] == result for job in jobs) for result in ("ok", "mid", "bad")]
+    assert [sum(column) for column in zip(*shown)] == want and all(want), shown
+    # Each figure ends under its column's name.
+    edges = page.evaluate("""work => { const right = e => e.getBoundingClientRect().right, all = q => [...document.querySelectorAll(work + ' ' + q)];
+      const names = all('svg > text.x').slice(2).map(right);
+      return all('.rs').flatMap(row => [...row.querySelectorAll('b')].map((b, i) => Math.abs(right(b) - names[i]))); }""", WORK)
+    assert max(edges) < 1.5, edges
+    head = page.locator(f"{WORK} .i-a")
+    serious = sum(job["high"] or 0 for job in jobs)
     rest = head.inner_text()
+    assert rest == f"Reviews found {serious} serious problem{'s' if serious != 1 else ''}"
     lead = page.locator(f"{WORK} .lb[data-s='k:Lead']")
     lead.dispatch_event("pointerover", {"pointerType": "mouse"})
     expect(page.locator(f"{ui.INSIGHTS} .i-tip .tn")).to_have_text("Lead")
     assert head.inner_text() == rest
-    expect(row.locator(".hi")).to_contain_text("high")
 
 
 def test_light_runs_on_opening_pointer_and_click_and_stops_at_rest(page):

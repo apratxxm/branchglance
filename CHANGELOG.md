@@ -8,8 +8,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Added
 
-- Insights shows your chats, the models and kinds of work they went to, how agent jobs ended and how many review findings were high. Click a day, chat, model or kind to filter the rest, and press Replay to watch the period build up. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
-- Insights shows how much of your cost was re-reading old text, and marks days when you hit a limit.
+- Insights shows your chats, the models and kinds of work they went to, how agent jobs ended (done, to fix or blocked) and how many serious problems reviews found. Click a day, chat, model or kind to filter the rest, and press Replay to watch that time build up with your filters on. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
+- Insights splits your tokens or cost into output, new input and cached input, and marks days when you hit a limit.
 - An arrow on each limit shows whether you are using it too fast, on pace or slowly. It is hidden for the first 5% of the window.
 - Use a banked Claude or Codex limit reset from the widget: click the reset icon beside the weekly limit, pick one and confirm. Windows only.
 - **Hold position** in Settings keeps the widget where it is.
@@ -24,6 +24,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Insights text is larger: at 100% scaling, names and figures are at least 11 px on screen and notes at least 10.
 - Settings text is larger too: at 100% scaling, labels are at least 11 px on screen and descriptions at least 10.
 - The Insights window ends right under its last panel.
+- The limit rows show only the time left; the small "resets in" line under **5-hour** and **Weekly** is gone.
 - The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Tooltips are two short lines at most, on a near-black background, and only in Insights and Settings. The compact widget, closed and open, has none; screen readers still get the full names and details.
 - An answer that could not be sent or queued says why in one line under the choices.
