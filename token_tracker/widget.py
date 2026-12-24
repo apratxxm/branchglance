@@ -3622,8 +3622,10 @@ class WidgetApp:
 
     def _show_after_reset(self):
         """Rebuild the snapshot after a used reset, then have the page read it at once."""
-        with suppress(Exception):
-            CACHE.get(force=True)
+        # A build already running may have read the old count, so it doesn't count as the new one.
+        for _ in range(2 if CACHE.building else 1):
+            with suppress(Exception):
+                CACHE.get(force=True)
         if self._shutdown_pending():
             return
         with suppress(Exception):

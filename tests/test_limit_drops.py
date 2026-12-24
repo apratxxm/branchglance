@@ -146,6 +146,15 @@ def test_a_repeated_zero_keeps_what_the_first_one_cleared(monkeypatch):
     assert five([reading(0, NOW - 10, None)], [reading(100, NOW - 5, NOW + 3600)], monkeypatch=monkeypatch) == (0, None)
 
 
+def test_a_second_reset_in_one_week_keeps_the_first_cleared_window(monkeypatch):
+    first, second = NOW + 3600, NOW + 7200
+    assert five([reading(100, NOW - 300, first), reading(0, NOW - 200, None)]) == (0, None)
+    assert five([reading(80, NOW - 100, second)]) == (80, second)
+    assert five([reading(0, NOW - 50, None)]) == (0, None)
+    for window in (first, second):
+        assert five(other=[reading(100, NOW - 5, window)], monkeypatch=monkeypatch) == (0, None)
+
+
 def test_an_older_zero_does_not_clear_a_newer_figure():
     assert five([reading(0, NOW - 300, None), reading(20, NOW - 30, NOW + 3600)]) == (20, NOW + 3600)
 

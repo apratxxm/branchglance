@@ -429,10 +429,11 @@ def select(name, other, bound, now, account=None):
     """
     with _BOUND_LOCK:
         seen = _BOUND_SEEN.get((account, name))
+        cleared = set(seen.get("cleared", ())) if seen else set()
         clear = max((s for s in (*bound, seen) if s and s["resets_at"] is None), key=lambda s: s["receivedAt"], default=None)
         if clear:
             # The windows it cleared stay cleared, even when an idle session reports one again later.
-            cleared = {r for s in (clear, seen) if s and s["resets_at"] is None for r in s.get("cleared", ())}
+            cleared = {r for s in (clear, seen) if s for r in s.get("cleared", ())}
             cleared.update(s["resets_at"] for s in (*other, *bound, seen)
                            if s and s["resets_at"] is not None and s["receivedAt"] < clear["receivedAt"])
             def newer(s):
@@ -452,7 +453,7 @@ def select(name, other, bound, now, account=None):
         trusted = [sample for sample in (*bound, seen) if same(sample)]
         anchor = max(trusted, key=lambda s: (s["receivedAt"], s["used_percentage"]), default=None)
         if anchor and account:
-            _BOUND_SEEN[(account, name)] = dict(anchor)
+            _BOUND_SEEN[(account, name)] = {**anchor, "cleared": tuple(r for r in cleared if r > now)}
     if anchor is None:
         best = None
         for sample in samples:

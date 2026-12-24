@@ -897,17 +897,20 @@ def test_the_panel_shows_only_the_verified_accounts_overlaid_usage(monkeypatch, 
     assert widget._reset_usage("claude") == {}
 
 
+@pytest.mark.parametrize("building", [False, True])
 @pytest.mark.parametrize("quitting", [False, True])
-def test_after_a_use_the_page_reads_the_rebuilt_snapshot(monkeypatch, quitting):
+def test_after_a_use_the_page_reads_the_rebuilt_snapshot(monkeypatch, quitting, building):
     from token_tracker import widget
     seen = []
     app = widget.WidgetApp.__new__(widget.WidgetApp)
     app.quitting = quitting
     app.window = SimpleNamespace(evaluate_js=lambda script: seen.append(script))
     monkeypatch.setattr(widget.CACHE, "get", lambda **kw: seen.append(kw))
+    monkeypatch.setattr(widget.CACHE, "building", building)
     app._show_after_reset()
-    assert seen[0] == {"force": True}  # finished before the page asks for it
-    assert ["tokenTrackerRefresh" in script for script in seen[1:]] == ([] if quitting else [True])
+    builds = 1 + building  # one already running started too early to count
+    assert seen[:builds] == [{"force": True}] * builds  # finished before the page asks for it
+    assert ["tokenTrackerRefresh" in script for script in seen[builds:]] == ([] if quitting else [True])
 
 
 def test_an_unverified_snapshot_drops_the_count():
