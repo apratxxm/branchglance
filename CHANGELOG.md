@@ -4,6 +4,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Added
 
 - Insights shows your chats, the models and kinds of work they went to, how agent jobs ended and how many review findings were high. Click a day, chat, model or kind to filter the rest, and press Replay to watch the period build up. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
@@ -239,7 +241,8 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/apratxxm/branchglance/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apratxxm/branchglance/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apratxxm/branchglance/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/apratxxm/branchglance/compare/v0.3.0...v0.3.1
