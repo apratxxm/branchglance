@@ -34,7 +34,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 ### Collapsed
 
-On Windows, the collapsed widget is 450 px wide at 100% scaling, the same width as when open. It has no panel behind it on Windows, so the desktop shows between its three strips:
+On Windows, the collapsed widget is 405 px wide at 100% scaling, the same width as when open. It has no panel behind it on Windows, so the desktop shows between its three strips:
 
 - the local time (12- or 24-hour, set in Settings)
 - live chat counts
@@ -68,8 +68,8 @@ Each root chat is a card, ordered by recent activity, with its subagents on dark
 
 - the title, tidied: brief-style prefixes like `# ` and `[Project]`, and a leading word that just repeats the model name, are dropped, so `# [Orchestrator] Terra · row layout` reads as `row layout`. Other titles are left as written
 - its status, in colour: green is running, yellow is waiting for you
-- the model, current tool activity and time spent in the current state, when available
-- the git branch, or the drive and folder when there is no branch; point at it to see both. Codex records the branch when a session starts, so it can be out of date there
+- the model, the time spent in the current state and what the chat is doing in a word or two, when available
+- the git branch, or the drive and folder when there is no branch. Codex records the branch when a session starts, so it can be out of date there
 - context and cache figures from the last observed request
 
 **Cost warnings.** On a Claude row, a short warning takes the cache figure's place when a chat is about to cost more:

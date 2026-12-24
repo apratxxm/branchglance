@@ -526,7 +526,7 @@ for(const previouslySeen of [false,true]){
   assert.ok(template,"the inspect row declares shared tracks");
   assert.doesNotMatch(css,/\.ag\.runway-agent \.runway-refined-row:has\(/,'a child row never switches to its own layout; it keeps the parent single-band tracks');
   // A child sits in an inset sheet, so only its third track is 8px narrower: that keeps status and tokens on the parent's axes.
-  assert.deepEqual([...css.matchAll(/\.ag\.runway-agent \.runway-refined-row\{[^}]*?(grid-template-(?:columns|rows):[^;}]+)/g)].map(m=>m[1]),['grid-template-columns:minmax(0,1fr) 60px 92px 126px','grid-template-columns:minmax(0,1fr) 60px 92px'],'children inherit the parent rows, and differ in one inset-compensating track');
+  assert.deepEqual([...css.matchAll(/\.ag\.runway-agent \.runway-refined-row\{[^}]*?(grid-template-(?:columns|rows):[^;}]+)/g)].map(m=>m[1]),['grid-template-columns:minmax(0,1fr) 60px 92px 126px','grid-template-columns:minmax(0,1fr) 60px 84px'],'children inherit the parent rows, and differ in one inset-compensating track');
   assert.doesNotMatch(css,/\.ag\.runway-agent[^{]*\.runway-refined-(?:timing|status|activity|path|tokens)\{[^}]*grid-(?:column|row):/,'child status, activity, path and token cells sit in the same column and row as the parent cells');
   // The only child-specific placement: a child has no timing cell (its timer is in the status column), so its name spans the title and timing tracks.
   const childTitleRules=[...css.matchAll(/\.ag\.runway-agent[^{]*\.runway-refined-title\{([^}]*grid-(?:column|row):[^}]*)\}/g)].map(m=>m[1]);

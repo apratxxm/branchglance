@@ -315,7 +315,7 @@ const InsightsPage=(()=>{
   let others={m:null,k:null},unfolded=false,folded={m:null,k:null},providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
   // The selections a replay runs inside, given back when it ends.
   let kept=[];
-  let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null;
+  let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null,waiting=null,widthFrame=0;
 
   const M=()=>view.M;
   const value=f=>cost?(f.usd||0):f.t;
@@ -1006,7 +1006,7 @@ const InsightsPage=(()=>{
       if(play)stop();else clearPins();
     },true);
     if(typeof ResizeObserver==="function"){
-      observer=new ResizeObserver(()=>{if(view&&el.clientWidth&&el.clientWidth!==lastWidth)draw(0);});
+      observer=new ResizeObserver(()=>{if(view&&el.clientWidth&&(waiting!==null||el.clientWidth!==lastWidth))draw(waiting||0);});
       observer.observe(el);
     }
   }
@@ -1018,7 +1018,9 @@ const InsightsPage=(()=>{
     const blank=(id,title,full)=>panel(id,{title,html:""},full);
     return `<div class="iw loading" aria-busy="true"><div class="i-hero dash-hero dash-hero-loading"><div class="i-hl"><b class="i-blank" aria-hidden="true"></b></div></div><div class="i-g">${blank("days","Each day")}${blank("chats","Chats")}${blank("work","Models, work and results",true)}</div></div>`;
   }
+  function drawWaiting(){if(waiting!==null&&view&&host?.clientWidth)draw(waiting);}
   function draw(how){
+    waiting=null;
     if(!host||!view)return;
     const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i,onHint=active?.dataset?.tip;
     hovered=null;
@@ -1100,7 +1102,9 @@ const InsightsPage=(()=>{
     }
     if(play){cancelAnimationFrame(play);play=0;pins=kept;kept=[];}
     if(metricChanged||how===2)shown=0;
-    draw(how);
+    // Opening asks for the page before it has a width. Drawing it now would only be done again at the real one.
+    if(el.clientWidth===0&&typeof requestAnimationFrame==="function"){waiting=Math.max(waiting||0,how);cancelAnimationFrame(widthFrame);widthFrame=requestAnimationFrame(drawWaiting);return;}
+    draw(Math.max(waiting||0,how));
   }
   // Hidden or closed: everything stops.
   function rest(){
@@ -1109,6 +1113,7 @@ const InsightsPage=(()=>{
   }
   // Closing the page forgets the selection; nothing keeps running behind it.
   function reset(){
+    waiting=null;cancelAnimationFrame(widthFrame);
     quiet();hoverWork=false;fresh=true;intro=null;drawn=null;lights=[];
     if(play){cancelAnimationFrame(play);play=0;}
     kept=[];

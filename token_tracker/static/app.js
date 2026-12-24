@@ -478,7 +478,6 @@ function setupGlowVisibility() {
   widget.addEventListener('pointerenter',()=>{glow.inside=true;wakeGlow();});
   widget.addEventListener('pointerleave',()=>{glow.inside=false;wakeGlow();});
   wakeGlow();
-  wakeGlow();
 }
 // The lights cost processor time while they move, so a list left open with nobody at it holds them where they are.
 const GLOW_REST_MS=10000,glow={inside:false,timer:null};
