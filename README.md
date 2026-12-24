@@ -28,13 +28,6 @@
 
 Each row shows what a chat is doing, how long it has been running and how full its context is. Rest the pointer on a chat to see its agents, and theirs.
 
-<p>
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/chats-phone.webp">
-  <img alt="A Claude chat with its agents nested under it. Each row shows the model, minutes running, what it is doing and context used. A Haiku agent at 88K is marked 5x at 100K" src="docs/images/chats.webp" width="860">
-</picture>
-</p>
-
 Haiku 5.5 costs five times as much per token past 100K. Its row warns you from 80K.
 
 ## Yellow means it needs you

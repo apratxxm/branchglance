@@ -98,27 +98,6 @@ def widget_picture(browser, image, name, phone, small=None):
     save(frame(browser, [(small, MARGIN - 8, MARGIN)], phone + MARGIN - 8, small.height / SHARP + 2 * MARGIN), f"{name}-phone")
 
 
-def chats(browser, address, stats):
-    """A chat with its agents nested under it. One is a Haiku agent close to its price jump."""
-    page, errors = open_widget(browser, address)
-    page.evaluate("window.tokenTrackerInspect()")
-    data = base.snapshot(stats, {**{k: v for k, v in base.SESSION.items() if k != "question"}, "docs": (16, "editing", 65)})
-    claude = next(p for p in data["providers"] if p["name"] == "Claude")
-    lead = claude["chats"][0]
-    claude["chats"].append({**lead, "id": "tests", "key": "Claude:tests", "parentKey": lead["key"], "title": "Run the tests",
-                            "agentName": "Test runner", "model": "claude-haiku-5-5", "contextModel": "claude-haiku-5-5",
-                            "contextTokens": 88000, "contextWindow": 200000, "contextPercent": 44,
-                            "executionActivity": {**lead["executionActivity"], "kind": "testing"}})
-    nested = next(chat for provider in data["providers"] for chat in provider["chats"] if chat["id"] == "review")
-    nested["executionActivity"]["kind"] = "thinking"  # short enough for the phone picture
-    show(page, data)
-    page.locator('#chat-list > .chat[data-key="Claude:lead"] > .row').hover(position={"x": 120, "y": 20})
-    page.wait_for_timeout(900)
-    image = shoot(page, "#chat-list > .chat", "#chat-list > .chat:first-child .ag.runway-agent")
-    finish(page, errors)
-    widget_picture(browser, image, "chats", AFTER_STATUS)
-
-
 def question(browser, address, stats):
     """A Claude chat turns yellow and its question opens under its row."""
     page, errors = open_widget(browser, address)
@@ -336,7 +315,7 @@ def main():
     released, current = base.payloads(), base.payloads(base.month)
     with served(released) as address, served(current) as newer, sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")
-        for picture in (chats, question, limits):
+        for picture in (question, limits):
             picture(browser, address, released["/api/stats"])
         insights_phone(browser, address)
         waste(browser, newer)
