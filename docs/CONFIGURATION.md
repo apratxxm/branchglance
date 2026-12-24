@@ -10,9 +10,17 @@ Every Branchglance component finds Claude Code's config folder through `CLAUDE_C
 
 ## Claude live usage
 
-Live usage is off by default, including for existing installations. Enable it in Settings alongside Claude tracking, or use `TOKEN_TRACKER_CLAUDE_LIVE_USAGE=1` with Claude collection granted. An explicit environment value overrides the saved setting, including `0`. When enabled, Branchglance reads Claude Code's OAuth token from `.credentials.json` in memory and asks `api.anthropic.com` for usage about every 180 seconds, with up to 15 seconds of jitter. A Claude Code usage cache younger than 180 seconds skips the poll. The account profile is fetched when binding. Branchglance never refreshes, logs or stores the token; it persists only a retry-after timestamp. The endpoint is undocumented and could break or be disallowed; Anthropic's terms restrict third-party use of subscription sign-ins. See [Privacy](PRIVACY.md).
+Live usage is off by default, including for existing installations. Enable it in Settings alongside Claude tracking, or use `TOKEN_TRACKER_CLAUDE_LIVE_USAGE=1` with Claude collection granted. An explicit environment value overrides the saved setting, including `0`. When enabled, Branchglance reads Claude Code's OAuth token from `.credentials.json` in memory and asks `api.anthropic.com` for usage about every 180 seconds, with up to 15 seconds of jitter. A Claude Code usage cache younger than 180 seconds skips the poll. The account profile is fetched when binding. Branchglance never refreshes, logs or stores the token; polling persists only a retry-after timestamp. The endpoint is undocumented and could break or be disallowed; Anthropic's terms restrict third-party use of subscription sign-ins. See [Privacy](PRIVACY.md).
 
 Claude limits also use the account-bound Claude Code cache and status-line or CLI samples. Claude Desktop is not a limit source.
+
+## Limit resets
+
+A provider sometimes grants a reset that refills a usage limit early. With Claude live usage enabled, Branchglance reads Claude's resets along with usage: when it starts, about every 30 minutes, when you open the reset panel and after you use one. Codex's come with its limits when Codex tracking is enabled; neither needs Codex sending.
+
+A reset is used only when you confirm it, and it can't be returned. Another app can still spend the same reset at the same moment. Using one is available in the Windows widget; macOS shows the count only.
+
+Before sending, Branchglance saves the request in its state folder (`limit-reset-claude.json` or `limit-reset-codex.json`): a hashed account key, the reset's id, the request id, its kind, expiry and count, and the time. It stays until the result is known. If a reply is lost, you can only repeat that same request, or stop retrying it after a warning.
 
 ## Claude status line helper
 
