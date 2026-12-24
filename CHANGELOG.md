@@ -27,6 +27,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
 - A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
 - The widget is a quarter smaller, open and closed. At 100% scaling it is 450 px wide, closed or open, so opening it never moves it sideways. Settings is 450 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
+- Insights text is larger: at 100% scaling, names and figures are at least 11 px on screen and notes at least 10.
 - The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Tooltips are two short lines at most, on a near-black background, and only in Insights and Settings. The compact widget, closed and open, has none; screen readers still get the full names and details.
 - An answer that could not be sent or queued says why in one line under the choices.

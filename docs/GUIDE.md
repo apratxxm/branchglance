@@ -115,9 +115,9 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 - An arrow shows your pace: the share of the limit used against the share of the window gone. It reads **Too fast**, **On pace** or **Slow, room to spare**, and is hidden for the first 5% of a window.
 - The countdown shows when the provider said the limit resets. Zero on the countdown does not mean the limit has reset. Branchglance waits for a real sample that shows the reset.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.
-- Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, with the next expiry in the tooltip, and drop off when they expire.
+- Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, and drop off when they expire.
 - When the weekly limit is used up, the 5-hour band reads **blocked** and counts down to the weekly reset.
-- A red dot beside a 5-hour value means that provider's last greeting or quota check failed. Hover for a short reason, or click it for details.
+- A red dot beside a 5-hour value means that provider's last greeting or quota check failed. Click it for details.
 
 ## Insights
 
