@@ -12,7 +12,7 @@ let compactSizes: [String: CGSize] = [
     "idle": CGSize(width: 600, height: 100), "rest": CGSize(width: 600, height: 100),
     "controls": CGSize(width: 600, height: 126), "inspect": CGSize(width: 600, height: 114),
     // Not Windows' 806x676: that is this page zoomed 1.12, and only Windows zooms it.
-    "dashboard": CGSize(width: 720, height: 608),
+    "dashboard": CGSize(width: 720, height: 559),
 ]
 let compactInspectMaxHeight: CGFloat = 420
 let compactOneLimitSaving: CGFloat = 42
