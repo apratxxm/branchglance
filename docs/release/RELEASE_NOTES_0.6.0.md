@@ -9,7 +9,7 @@ The widget is a quarter smaller, chats are cards with their agents tucked under 
 - **Yellow means you.** A chat turns yellow only for its own question, not for one its subagent asked.
 - **No tooltips over your chats.** The widget has none. The ones in Insights are two short lines.
 - **Chat cards.** Rest the pointer on a chat to see its agents. A soft light circles cards that are working.
-- **New Insights.** Days, chats, and models with their work and results sit side by side. Click one to filter the rest, or press Replay to watch the period build up. Ranges are 24h, 7d and 30d.
+- **New Insights.** Days, chats, and models with their work and results sit side by side. Click one to filter the rest, or press Replay to watch that time build up with your filters on. Ranges are 24h, 7d and 30d.
 - **Pace arrows.** Each limit shows whether you are using it too fast, on pace or slowly.
 - **Steadier widget.** Closed and open are the same width, so opening it no longer moves it sideways.
 - **Less disk reading.** Branchglance reads its own history and T3 Code's database less often. A new agent link or a renamed chat can take up to 10 seconds to show.

@@ -9,11 +9,16 @@ from token_tracker import widget
 
 class Dwm:
     def __init__(self, result=0, region=77):
-        self.result, self.region, self.calls, self.deleted = result, region, [], []
+        self.result, self.region, self.calls, self.deleted, self.attributes = result, region, [], [], []
         self.windll = types.SimpleNamespace(
             gdi32=types.SimpleNamespace(CreateRectRgn=self.create, DeleteObject=self.delete),
-            dwmapi=types.SimpleNamespace(DwmEnableBlurBehindWindow=self.blur),
+            dwmapi=types.SimpleNamespace(DwmEnableBlurBehindWindow=self.blur,
+                                         DwmSetWindowAttribute=self.attribute),
         )
+
+    def attribute(self, hwnd, attribute, ref, size):
+        self.attributes.append((hwnd.value, attribute, ref._obj.value))
+        return 0
 
     def create(self, *bounds):
         self.bounds = bounds
@@ -52,6 +57,18 @@ def test_success_asks_dwm_for_the_alpha_alone_and_paints_the_host_black(dwm):
     assert dwm.calls == [(5, widget.DWM_BB_ENABLE | widget.DWM_BB_BLURREGION, 1, 77)]
     assert dwm.deleted == [77]
     assert window.native.BackColor == "black"
+
+
+def test_the_grey_mica_backdrop_is_removed_and_a_theme_change_cannot_bring_it_back(dwm):
+    window = fake_window()
+
+    def mica():
+        dwm.attributes.append("mica")
+
+    window.native.update_title_bar_theme = mica
+    assert widget._enable_see_through(window, 5) is True
+    window.native.update_title_bar_theme()
+    assert dwm.attributes == [(5, 38, 1)]  # DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE
 
 
 def test_a_refused_call_keeps_the_window_solid(dwm):
@@ -125,4 +142,5 @@ def test_a_see_through_window_is_neither_rounded_nor_clipped(monkeypatch):
     instance.apply_native_window_region()
     assert regions == [None]
     assert attributes == [(widget.DWMWA_WINDOW_CORNER_PREFERENCE, widget.DWMWCP_DONOTROUND),
-                          (widget.DWMWA_BORDER_COLOR, widget.DWMWA_COLOR_NONE)]
+                          (widget.DWMWA_BORDER_COLOR, widget.DWMWA_COLOR_NONE),
+                          (widget.DWMWA_SYSTEMBACKDROP_TYPE, widget.DWMSBT_NONE)]

@@ -227,7 +227,7 @@ assert.equal(root.style["--runway-inspect-layout-width"],"536px");
   const api=win.__tokenTrackerDashboardTest,state=api.state;state.open=true;state.range='24h';
   state.history='off';state.tab='settings';state.range='30d';state.resultRange='30d';state.insights={range:'30d',providers:[{name:'Codex',totals:{tokens:0},series:[],models:[]}]};
   assert.equal(win.TokenTrackerDashboard.windowHeight(),478,"a cached empty selected range opens compact even when Settings is selected");
-  state.version++;state.insights={range:'30d',providers:[{name:'Codex',totals:{tokens:500},series:[{date:'2026-11-14',tokens:500}],models:[]}]};assert.equal(win.TokenTrackerDashboard.windowHeight(),559,"a populated selected-range cache keeps the normal open height (DASHBOARD_HEIGHT 559)");
+  state.version++;state.insights={range:'30d',providers:[{name:'Codex',totals:{tokens:500},series:[{date:'2026-11-14',tokens:500}],models:[]}]};assert.equal(win.TokenTrackerDashboard.windowHeight(),579,"a populated selected-range cache keeps the normal open height (DASHBOARD_HEIGHT 579)");
   state.insights=null;state.resultRange=null;state.tab='insights';state.range='24h';
   win.TokenTrackerDashboard.selectTab('settings');assert.equal(view.dataset.tab,'settings');assert.equal(state.tab,'insights');
   api.setRange('24h');assert.equal(view.dataset.tab,'insights');assert.equal(state.tab,'insights');assert.equal(pending.size,0,'an already-selected range cancels the pending tab transition and restores Insights controls');
@@ -299,6 +299,6 @@ assert.equal(root.style["--runway-inspect-layout-width"],"536px");
   assert.equal(nativeResizes,openingResizes,'populated and empty range changes do not call set_notch to resize the OS window');
   T.closeDashboard();advanceFakeTime(90);context.window.tokenTrackerNotchSettled('controls',false,T.dashboardState.generation);advanceFakeTime(90);
   rangePref='30d';state.resultRange='7d';state.insights.range='7d';state.insights.providers[0].totals.tokens=500;state.version++;
-  assert.equal(T.openDashboard(),true);assert.equal(T.dashboardState.height,559,"a populated cached response for another range keeps the normal open-height rule (DASHBOARD_HEIGHT 559)");
+  assert.equal(T.openDashboard(),true);assert.equal(T.dashboardState.height,579,"a populated cached response for another range keeps the normal open-height rule (DASHBOARD_HEIGHT 559)");
   T.closeDashboard();advanceFakeTime(90);context.window.tokenTrackerNotchSettled('controls',false,T.dashboardState.generation);advanceFakeTime(90);
 }
