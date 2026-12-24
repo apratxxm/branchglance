@@ -757,7 +757,7 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat[data-provider="Codex"]{--sp:rgb(124 116 255/.16) 0%,rgb(124 116 255/.157) 8%,rgb(124 116 255/.148) 17%,rgb(124 116 255/.135) 25%,rgb(124 116 255/.119) 33%,rgb(124 116 255/.1) 42%,rgb(124 116 255/.08) 50%,rgb(124 116 255/.06) 58%,rgb(124 116 255/.041) 67%,rgb(124 116 255/.025) 75%,rgb(124 116 255/.012) 83%,rgb(124 116 255/.003) 92%,rgb(124 116 255/0) 100%}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag .runway-agent-glance{display:block;min-height:0;margin:0;padding:0;border-radius:0 0 14px 14px;background:none}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent .runway-refined-row{grid-template-columns:minmax(0,1fr) 112px 124px 72px;min-height:50px;height:auto;padding:0 10px 0 16px}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag:not([style*="--agent-depth:0"]) .runway-refined-row::before{content:"";position:absolute;left:-18px;top:0;bottom:0;width:1px;background:rgb(206 212 232/.14);pointer-events:none}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.has-rail .runway-refined-row::before{content:"";position:absolute;left:-18px;top:0;bottom:0;width:1px;background:rgb(206 212 232/.14);pointer-events:none}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.match{outline:1px solid var(--source-accent);outline-offset:-1px}
 /* closed: the edge of the pile shows under the chat */
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::after{content:"";position:absolute;height:30px;border-radius:0 0 14px 14px;pointer-events:none;opacity:0;transform:translateY(-8px);transition:transform 220ms cubic-bezier(.2,.8,.2,1),opacity 160ms}
@@ -825,7 +825,7 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.chat>.row,.ag) .runway-refined-row{grid-template-columns:minmax(0,1fr) 82px 64px;column-gap:6px}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray{margin-left:0;margin-right:0}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent{margin-left:calc(var(--agent-depth,0)*10px)}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag:not([style*="--agent-depth:0"]) .runway-refined-row::before{left:-10px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.has-rail .runway-refined-row::before{left:-10px}
 }
 
 /* one soft light per live card, circling its edge; it never follows the pointer */

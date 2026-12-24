@@ -2147,7 +2147,8 @@ function trayEntries(chat, query) {
   for(const agent of agents){let parent=treeParentKey(agent),seen=new Set([agent.key]);while(parent!==chat.key&&!visible.has(parent)&&all.has(parent)&&!seen.has(parent)){seen.add(parent);parent=treeParentKey(all.get(parent));}if(!visible.has(parent))parent=chat.key;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(agent);}
   const entries=[];
   const below=agent=>(children.get(agent.key)||[]).flatMap(child=>[child,...below(child)]);
-  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(true,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));visit(agent,depth+1);}}
+  // rail: the parent has a later sibling, so its level's line runs beside this card.
+  function visit(parent,depth=1,rail=false){(children.get(parent.key)||[]).forEach((agent,index,siblings)=>{const fold=children.has(agent.key)?foldFacts(true,below(agent)):null,entry=agentRowEntry(agent,query,parent.key,depth,fold);if(rail)entry.cls+=' has-rail';entries.push(entry);visit(agent,depth+1,index<siblings.length-1);});}
   visit(chat);
   // Later cards sit under earlier ones, so each needs its place in the stack.
   entries.forEach((entry,index)=>{entry.attrs.style+=';--i:'+Math.min(index,28);});
