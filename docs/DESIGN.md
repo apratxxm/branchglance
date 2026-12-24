@@ -61,6 +61,7 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 - One chat's agents are open at a time, after the pointer rests on it for 200 ms. Keyboard focus opens them at once.
 - Finished and stopped chats fold away. They don't hold rows.
 - A button's state is its colour and background, not an extra icon.
+- Spending something that can't be taken back is asked in the widget, under the weekly limits: a title, one row per choice, one quiet line. Cancel has focus, the confirming button ignores activation for half a second, and every button locks on the first press. Provider colour is only on the provider's name and that button.
 
 ## Before you add something
 

@@ -11,6 +11,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Insights shows your chats, the models and kinds of work they went to, how agent jobs ended and how many review findings were high. Click a day, chat, model or kind to filter the rest, and press Replay to watch the period build up. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
 - Insights shows how much of your cost was re-reading old text, and marks days when you hit a limit.
 - An arrow on each limit shows whether you are using it too fast, on pace or slowly. It is hidden for the first 5% of the window.
+- Use a banked Claude or Codex limit reset from the widget: click the reset icon beside the weekly limit, pick one and confirm. Windows only.
 - **Hold position** in Settings keeps the widget where it is.
 
 ### Changed

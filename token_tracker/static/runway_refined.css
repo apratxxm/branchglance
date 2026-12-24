@@ -904,3 +904,34 @@ body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.p
 body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) :is(#chat-list>:not(.chat),.chats-head.searching,.quiet-line){background:#000;border-radius:14px}
 body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) #chat-list>:not(.chat){margin:0 8px 8px}
 body.runway-refined.runway-compact.see-through[data-notch-mode="dashboard"]:not(.phone) .widget{border-radius:8px}
+
+/* The count of banked resets as a button: same box, a 32px target (24 on screen) that takes no room. */
+body.runway-refined.runway-compact:not(.phone) .widget .rr button.rr-banked{position:relative;z-index:5;inset:auto;margin:0;letter-spacing:inherit;padding:0;border:0;border-radius:4px;background:none;font-family:inherit;cursor:pointer}
+body.runway-refined.runway-compact:not(.phone) .widget .rr button.rr-banked::after{content:"";position:absolute;left:50%;top:50%;width:100%;min-width:34px;height:34px;transform:translate(-50%,-50%)}
+body.runway-refined.runway-compact:not(.phone) .widget .rr button.rr-banked:hover{filter:brightness(1.25)}
+body.runway-refined.runway-compact:not(.phone) .widget .rr button.rr-banked:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+
+/* The reset panel: the inline question sheet's look, at the foot of the widget, always on a solid backing. */
+.reset-panel[hidden]{display:none}
+body.runway-refined.runway-compact:not(.phone) .widget>.reset-panel{order:4;flex:none;width:100%;box-sizing:border-box;margin:0;padding:10px 12px;border-radius:5px 5px 8px 8px;background:#0b0d14;box-shadow:inset 0 -1px #ffffff0f;color:var(--ink);font-size:13.5px;line-height:19px;outline:0;overflow-wrap:anywhere}
+.reset-panel.provider-claude{--rp-accent:#f0a06e}
+.reset-panel.provider-codex{--rp-accent:#aaa1ff}
+.reset-panel :is(h2,p,ul){margin:0;padding:0;list-style:none}
+.reset-panel .rp-title{font-size:15px;font-weight:600;line-height:20px}
+.reset-panel .rp-provider{color:var(--rp-accent)}
+.reset-panel .rp-note{margin-top:6px}
+.reset-panel .rp-row{display:flex;align-items:center;gap:12px;margin-top:8px}
+.reset-panel .rp-row+.rp-row{padding-top:8px;border-top:1px solid #ffffff14}
+.reset-panel .rp-what{flex:1;min-width:0}
+.reset-panel .rp-kind{font-size:15px;font-weight:600}
+.reset-panel .rp-text{color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.reset-panel .rp-text:empty{display:none}
+.reset-panel .rp-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px}
+.reset-panel .rp-quiet{flex:1 1 auto;min-width:0;color:var(--muted)}
+body.runway-refined .reset-panel button{flex:none;min-height:32px;padding:4px 12px;border:1px solid #ffffff1f;border-radius:8px;background:transparent;color:var(--ink);font:500 13.5px/19px var(--sans);cursor:pointer}
+body.runway-refined .reset-panel button:hover{background:#ffffff0f}
+body.runway-refined .reset-panel button.rp-use{border-color:transparent;background:color-mix(in srgb,var(--rp-accent) 24%,transparent);font-weight:600}
+body.runway-refined .reset-panel button.rp-use:hover{background:color-mix(in srgb,var(--rp-accent) 36%,transparent)}
+body.runway-refined .reset-panel button:focus-visible{outline:2px solid var(--rp-accent);outline-offset:1px}
+body.runway-refined .reset-panel button:disabled{opacity:.55;cursor:default;background:transparent;border-color:#ffffff1f}
+
