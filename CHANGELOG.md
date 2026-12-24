@@ -4,11 +4,14 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Added
 
 - Insights shows your chats, the models and kinds of work they went to, how agent jobs ended and how many review findings were high. Click a day, chat, model or kind to filter the rest, and press Replay to watch the period build up. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
 - Insights shows how much of your cost was re-reading old text, and marks days when you hit a limit.
 - An arrow on each limit shows whether you are using it too fast, on pace or slowly. It is hidden for the first 5% of the window.
+- Use a banked Claude or Codex limit reset from the widget: click the reset icon beside the weekly limit, pick one and confirm. Windows only.
 - **Hold position** in Settings keeps the widget where it is.
 
 ### Changed
@@ -16,20 +19,31 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Insights is rebuilt as three panels on one screen, replacing the three graphs you switched between. The ranges are 24h, 7d and 30d; All is gone.
 - Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
 - A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
-- The closed widget is 600 px wide, the same as when open, so opening it never moves it sideways. Settings is 600 px wide too.
+- The widget is a quarter smaller, open and closed. At 100% scaling it is 450 px wide, closed or open, so opening it never moves it sideways. Settings is 450 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
+- On Windows the widget has no background panel: the desktop shows between the limit rows, the toolbar and the chat cards. Clicks in those gaps stay on the widget. If Windows refuses, it looks as before.
+- Insights text is larger: at 100% scaling, names and figures are at least 11 px on screen and notes at least 10.
+- Settings text is larger too: at 100% scaling, labels are at least 11 px on screen and descriptions at least 10.
+- The Insights window ends right under its last panel.
+- The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
+- Tooltips are two short lines at most, on a near-black background, and only in Insights and Settings. The compact widget, closed and open, has none; screen readers still get the full names and details.
+- An answer that could not be sent or queued says why in one line under the choices.
 - Refresh and Lock left the toolbar. Refresh stays in the tray menu, and Lock is now **Hold position** in Settings.
 - A partly priced cost is marked with `+`. A plan value that can only be a floor says "at least", and names the plan when another has no price.
 - Usage history re-checks a transcript that stays busy after about five minutes, and Insights says what it is still checking.
+- A chat turns yellow only for its own question. A waiting subagent stays yellow on its own row, and its parent shows **Agents running**; it no longer adds to the `!` count or opens the widget.
 - Less disk work: a changing T3 Code database is read again at most every 10 seconds, so a new agent link or a renamed chat can take up to 10 seconds to show. An idle usage-history check reads its source table once instead of twice.
 
 ### Fixed
 
+- Closing a long list of agents under a resting pointer no longer leaves an empty panel between the last chat and the weekly limits.
 - Agents are nested under the agent that started them, and a chat over its context limit says so.
 - A running T3 Code agent is linked to its parent sooner.
 - A chat and its agents stay running through one long tool call. An interrupted chat no longer keeps its agents running.
 - The list no longer sits off to the side when the widget is opened just as the app starts.
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.
+- A Claude limit that drops before its reset time, such as after a used limit reset, shows as soon as Claude Code or live usage reports it, instead of keeping the old figure.
+- The line beside a nested subagent is drawn only when another card at that level follows.
 - Usage history: a finished Codex file no longer holds back its chat's next file, and setting the clock back no longer stalls checks.
 
 ## [0.5.0] - 2026-12-22
@@ -239,7 +253,8 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/apratxxm/branchglance/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apratxxm/branchglance/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apratxxm/branchglance/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/apratxxm/branchglance/compare/v0.3.0...v0.3.1

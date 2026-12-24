@@ -484,7 +484,12 @@ def _codex_band(window: Any, complete: bool) -> dict[str, Any]:
 def _banked_resets(result: Any, now: float | None = None) -> dict[str, Any] | None:
     """Unused limit resets the provider granted, or None when it reports none."""
     block = result.get("rateLimitResetCredits") if isinstance(result, dict) else None
-    if not isinstance(block, dict) or not isinstance(block.get("credits"), list):
+    if not isinstance(block, dict):
+        return None
+    if not isinstance(block.get("credits"), list):
+        total = block.get("availableCount")
+        if block.get("credits") is None and type(total) is int and total > 0:
+            return {"available": total, "items": []}  # A count without details can't be used here.
         return None
     now = time.time() if now is None else now
     items = []
@@ -3947,6 +3952,7 @@ class ClaudeDesktopProvider:
             "limitsUpdatedAt": limits["limitsUpdatedAt"],
             "identityGeneration": limits["identityGeneration"],
             "identityVerified": limits["identityVerified"],
+            **({"bankedResets": limits["bankedResets"]} if limits.get("bankedResets") else {}),
             "source": "Claude Desktop + Claude Code transcript telemetry",
         }
 
@@ -4065,7 +4071,10 @@ class ClaudeLimitsProvider(ClaudeDesktopProvider):
         five, weekly = info["fiveHourPercent"], info["weeklyPercent"]
         reset_at = info["fiveHour"]
         updated_at = datetime.fromtimestamp(info["observedAt"], timezone.utc).isoformat() if live else None
+        from . import reset_use
+        banked = reset_use.claude_public(identity) if verified else None
         return {
+            **({"bankedResets": banked} if banked else {}),
             "connected": True,
             "name": "Claude",
             "accent": "#e8813f",
@@ -5427,6 +5436,13 @@ class CodexProvider:
                 "dataError": f"This chat's local record could not be read ({type(exc).__name__}: {str(exc)[:160]})",
             }
 
+    def _reset_account(self) -> str | None:
+        from . import reset_use
+        try:
+            return reset_use.codex_account_key(self.client.request("account/read", {"refreshToken": False}))
+        except Exception:
+            return None
+
     @_in_build_scope
     def snapshot(self) -> dict[str, Any]:
         session_paths = _codex_session_inventory()
@@ -5446,7 +5462,9 @@ class CodexProvider:
             filed = codex_windows(rate)
             five_hour = _codex_band(filed["fiveHour"], filed["complete"])
             weekly = _codex_band(filed["weekly"], filed["complete"])
-            banked = _banked_resets(snap.rate_limits)
+            from . import reset_use
+            banked = reset_use.codex_public(_banked_resets(snap.rate_limits), snap.rate_limits,
+                                            self._reset_account)
             limits_updated_at = datetime.now(timezone.utc).isoformat()
             source = "Codex app server + local session telemetry"
         except CodexUnavailable as exc:

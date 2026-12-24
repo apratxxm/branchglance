@@ -38,7 +38,7 @@
       <div class="actions"><button id="claude-rearm" class="quiet" type="button" hidden>Re-arm Claude greeting</button><button id="claude-toggle" class="quiet" type="button" disabled>Checking…</button></div></div>
       <div id="feature-settings" role="group" aria-label="Claude options">
       <label class="row"><span>Greet after resets<span class="note" data-feature-status="claude_send"></span></span><input type="checkbox" data-feature="claude_send" disabled></label>
-      <label class="row"><span>Live usage<span class="note">Reads usage from Anthropic with your Claude sign-in. Anthropic's terms restrict third-party use of subscription sign-ins; this undocumented endpoint could break or be disallowed.</span><span class="note" data-feature-status="live_usage"></span></span><input type="checkbox" data-feature="live_usage" disabled></label>
+      <label class="row"><span>Live usage<span class="note">Reads usage and limit resets from Anthropic with your Claude sign-in; a reset is used only when you confirm it. Anthropic's terms restrict third-party use of subscription sign-ins; this undocumented endpoint could break or be disallowed.</span><span class="note" data-feature-status="live_usage"></span></span><input type="checkbox" data-feature="live_usage" disabled></label>
       <div class="row"><div>Status line<p id="statusline-state" class="note" role="status">Checking status line…</p></div><button id="statusline-toggle" class="quiet" type="button" disabled>Connect Claude status line</button></div>
       <p id="feature-message" class="message" role="status" aria-live="polite"></p>
       </div>

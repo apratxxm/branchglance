@@ -6,7 +6,7 @@
   let settingsToken="",docked=false;
   try {
     const opened=new URLSearchParams((window.location?.hash||"").replace(/^#/g,""));
-    settingsToken=opened.get("t")||"";docked=opened.get("docked")==="1";
+    settingsToken=opened.get("t")||"";docked=opened.get("docked")==="1";if(docked)document.documentElement?.classList?.add?.("docked");
     window.history?.replaceState?.(null,"",`${window.location.pathname}${window.location.search}`);
   } catch {}
   const state = { action: null, serverActionFingerprint: null, threads: [], selected: new Set(), busy: false, loaded: false, actionReady: false, threadsReady: false, dirty: false, actionChanged: false, policy: null, policyReady: false, canGreet: false, canContinue: false, claude: null, claudeBusy: false, page: 0, ledger: null, purge: {}, purgeSequence: 0, exportBusy: false, exportStatus: "", exportError: false };
@@ -79,7 +79,7 @@
     const value=state.claude,status=$("#claude-status"),button=$("#claude-toggle"),explanation=$("#claude-explanation"),readOnly=$("#claude-readonly-note");
     if(!value){status.textContent="Unavailable";button.textContent="Turn on Claude Code";button.disabled=true;explanation.hidden=true;readOnly.hidden=canChangeClaude();return;}
     const labels={off:"Off",on:"On",partial:"Partially enabled",blocked:"Blocked",unavailable:"Unavailable",vetoed:"Turned off by an environment setting",checking:"Checking?"};
-    status.textContent=value.state==="checking"?"Checking…":[labels[value.state]||"Unavailable",value.reason,value.restartRequired?"Restart Branchglance to apply changes.":""].filter(Boolean).join(". ");status.title=status.textContent;
+    status.textContent=value.state==="checking"?"Checking…":[labels[value.state]||"Unavailable",value.reason,value.restartRequired?"Restart Branchglance to apply changes.":""].filter(Boolean).join(". ");
     const cleanup=(value.state==="blocked"||value.state==="vetoed")&&Boolean(value.consent||(value.hooks?.installed||0)>0);
     const turningOff=["on","partial"].includes(value.state)||cleanup;
     button.textContent=turningOff?"Turn off":"Turn on";
@@ -173,7 +173,7 @@
     const pages=embedded?Math.max(1,Math.ceil(available.length/PAGE_SIZE)):1;
     state.page=Math.min(Math.max(0,state.page),pages-1);
     const visible=embedded?available.slice(state.page*PAGE_SIZE,(state.page+1)*PAGE_SIZE):available;
-    $("#threads").innerHTML=!state.threadsReady?"":visible.length?visible.map(t=>`<label class="thread"><input type="checkbox" data-id="${esc(t.id)}" ${state.selected.has(t.id)?"checked":""}><span class="thread-title" title="${esc(t.title)}">${esc(t.title||"Untitled chat")}</span><span class="status">${esc(t.status||"unknown")}</span></label>`).join(""):'<div class="empty">No matching chats.</div>';
+    $("#threads").innerHTML=!state.threadsReady?"":visible.length?visible.map(t=>`<label class="thread"><input type="checkbox" data-id="${esc(t.id)}" ${state.selected.has(t.id)?"checked":""}><span class="thread-title" title="${esc(t.title||"Untitled chat")}">${esc(t.title||"Untitled chat")}</span><span class="status">${esc(t.status||"unknown")}</span></label>`).join(""):'<div class="empty">No matching chats.</div>';
     const pager=$("#pager");
     if(pager){pager.hidden=!embedded||available.length<=PAGE_SIZE;$("#page-info").textContent=available.length?`${state.page*PAGE_SIZE+1}–${state.page*PAGE_SIZE+visible.length} of ${available.length}`:"";$("#page-prev").disabled=state.page<=0;$("#page-next").disabled=state.page>=pages-1;}
     renderSelection();

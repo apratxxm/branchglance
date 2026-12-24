@@ -12,10 +12,13 @@ let compactSizes: [String: CGSize] = [
     "idle": CGSize(width: 600, height: 100), "rest": CGSize(width: 600, height: 100),
     "controls": CGSize(width: 600, height: 126), "inspect": CGSize(width: 600, height: 114),
     // Not Windows' 806x676: that is this page zoomed 1.12, and only Windows zooms it.
-    "dashboard": CGSize(width: 720, height: 608),
+    "dashboard": CGSize(width: 720, height: 559),
 ]
 let compactInspectMaxHeight: CGFloat = 420
 let compactOneLimitSaving: CGFloat = 42
+/// Mirrors UI_SCALE: the web view zooms by this and compact panel sizes match. The sizes above stay in page pixels.
+let uiScale: CGFloat = 0.75
+func scaled(_ size: CGSize) -> CGSize { CGSize(width: size.width * uiScale, height: size.height * uiScale) }
 let notchWidth: CGFloat = 680, notchCollapsedHeight: CGFloat = 148
 
 final class NotchPanel: NSPanel {

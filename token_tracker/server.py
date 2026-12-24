@@ -890,6 +890,8 @@ class SnapshotCache:
                                     and provider.get("identityGeneration") == identity.generation)
                     provider["identityVerified"] = verified
                     provider["identityLabel"] = identity.label if verified else "Account unverified"
+                    if not verified:
+                        provider.pop("bankedResets", None)
                     if verified:
                         metadata["identityGeneration"] = identity.generation
                 times = provider.get("_quotaWindowObservedAt")
@@ -1213,7 +1215,11 @@ class FastClaudeLimits:
         for field in ("fiveHour", "weekly"):
             value = limits.get(field)
             previous = self.retained.get(field)
-            if (SnapshotCache._valid_last_known(value, observed, now)
+            # A window that has not started (0%, no reset time) ends the one remembered before it.
+            if (previous and isinstance(value, dict) and value.get("percent") == 0 and value.get("resetAt") is None
+                    and parsed.timestamp() >= previous["at"]):
+                del self.retained[field]
+            elif (SnapshotCache._valid_last_known(value, observed, now)
                     and (previous is None or parsed.timestamp() >= previous["at"])):
                 self.retained[field] = {"value": copy.deepcopy(value), "observed": observed,
                                         "at": parsed.timestamp()}
@@ -1321,8 +1327,14 @@ class FastClaudeLimits:
                     provider["identityGeneration"] = epoch
                     provider["identityVerified"] = True
                     provider["identityLabel"] = identity.label
+                    provider.pop("bankedResets", None)
+                    if limits.get("bankedResets"):
+                        provider["bankedResets"] = copy.deepcopy(limits["bankedResets"])
                     break
                 previous_at = provider.get("limitsUpdatedAt")
+                provider.pop("bankedResets", None)
+                if limits.get("bankedResets"):
+                    provider["bankedResets"] = copy.deepcopy(limits["bankedResets"])
                 with self.condition:
                     self._prune_retained_locked()
                     available = set(self.retained)

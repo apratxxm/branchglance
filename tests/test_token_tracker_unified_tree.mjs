@@ -45,7 +45,7 @@ const claudeParent={id:"op",key:"Claude:op",parentKey:null,title:"Branchglance l
   assert.equal(T.runInfo(child).seconds,120);
   const markup=T.runwayTelemetryHTML(child,true);
   assert.match(markup,/runway-status-dot[^>]*aria-label="Stopped"/);
-  assert.match(markup,/runway-refined-status t-mute"[^>]*><span class="runway-status-timer" title="Stopped"><span data-runway-slot="elapsed" class="runway-refined-elapsed">2m/,'a retained child shows its stopped duration where the status word was');
+  assert.match(markup,/runway-refined-status t-mute"[^>]*><span class="runway-status-timer">(?=(?:(?!runway-status-timer).)*?<span class="sr-only"> Stopped<\/span>)<span data-runway-slot="elapsed" class="runway-refined-elapsed">2m/,'a retained child shows its stopped duration where the status word was');
   for(const slot of ['status','elapsed','path-column','tokens'])assert.ok(markup.includes('data-runway-slot="'+slot+'"'),slot);
   assert.ok(!markup.includes('data-runway-slot="timing"'),'the child name takes the timing column');
 }
@@ -151,7 +151,8 @@ const graph={revision:7,edges:{"Claude:op":null,"Codex:luna":"Claude:op","Codex:
     {name:'Claude',chats:[{id:'root',status:'idle'},{id:'worker',parentId:'root',status:'needs-input',pendingQuestion:'Question'}]}],
     hostOverlay:{instance:'h',generation:1,seq:2,edges:{'Claude:root':'Codex:host'},titles:{}}};
   const tree=T.buildForest(canonical);T.state.forest=tree;
-  assert.match(T.runwayTelemetryHTML(tree.rows.find(row=>row.key==='Claude:root'),true),/data-action="runway-question"/);
+  assert.doesNotMatch(T.runwayTelemetryHTML(tree.rows.find(row=>row.key==='Claude:root'),true),/data-action="runway-question"/);
+  assert.match(T.runwayTelemetryHTML(tree.rows.find(row=>row.key==='Claude:worker'),true),/data-action="runway-question"/);
 }
 
 // A restored tab and a previously active tab both reject an unseen delayed old instance.
@@ -314,7 +315,7 @@ for(const previouslySeen of [false,true]){
     {
       assert.doesNotMatch(markup,/runway-state-word/,`row ${index} shows its state by its dot only`);
       assert.match(markup,/runway-status-dot[^>]*aria-label="Running"/,`row ${index} keeps an accessible running dot`);
-      assert.match(markup,/runway-refined-status t-live"[^>]*><span class="runway-status-timer" title="Running">/,`row ${index} timer takes the running tone`);
+      assert.match(markup,/runway-refined-status t-live"[^>]*><span class="runway-status-timer">(?=(?:(?!runway-status-timer).)*?<span class="sr-only"> Running<\/span>)/,`row ${index} timer takes the running tone`);
       assert.match(markup,/runway-status-timer"[^>]*>.*?<span class="sr-only"> Running<\/span><\/span>/,`row ${index} tells assistive technology it is running`);
     }
     assert.equal((markup.match(/data-runway-slot="cache"/g)||[]).length,1);
@@ -322,7 +323,7 @@ for(const previouslySeen of [false,true]){
 
   const longName='Review a particularly long subagent name to check the single line truncation and full tooltip';
   const longMarkup=T.runwayTelemetryHTML({...T.state.forest.roots[0].descendants[0],agentName:longName},true);
-  assert.ok(longMarkup.includes('title="'+longName+'"'),'full agent name is available in the tooltip');
+  assert.ok(longMarkup.includes('aria-label="'+longName+'"'),'the full agent name stays readable');
   // Parent and child names stay on one line and ellipsize while retaining the full tooltip.
   assert.match(css,/\.runway-refined-title \.runway-agent-label\{[^}]*text-overflow:ellipsis/);
   assert.match(longMarkup,/data-runway-slot="model"/);
@@ -611,8 +612,8 @@ console.log("unified agent tree contract checks passed");
   T.state.snapshot={generatedAt:ago(0),providerPolicies:policy,providers,graph:{revision:1,edges:{'Claude:op':null,'Claude:w':'Claude:op'}}};
   T.renderChats(providers);
   const markup=()=>node('#chat-list').innerHTML;
-  assert.match(markup(),/<button type="button"[^>]*class="runway-fold" data-action="fold" data-key="Claude:op" aria-expanded="false" aria-label="1 agent, 1 waiting"/,'closed at rest, and it still counts who waits');
-  assert.match(markup(),/class="runway-fold-waiting">, 1 waiting<\/span><svg/,'the arrow follows the whole label');
+  assert.match(markup(),/<button type="button"[^>]*class="runway-fold" data-action="fold" data-key="Claude:op" aria-expanded="false" aria-label="1 agent"/,'closed at rest, and a waiting agent is not called out');
+  assert.match(markup(),/class="runway-fold-count">1 agent<\/span><svg/,'the arrow follows the whole label');
   assert.match(markup(),/class="chat has-agents is-folded" data-key="Claude:op"/);
   assert.match(markup(),/data-sub="Claude:w"/,'closed agents stay rendered, so they can slide');
   assert.match(css,/#chat-list \.chat\.is-folded \.tray-full\{grid-template-rows:0fr;visibility:hidden;/,'closed agents take no height and leave the tab order');

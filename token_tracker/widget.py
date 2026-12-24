@@ -43,8 +43,8 @@ import webview
 from PIL import Image
 
 from .limit_reset import LimitResetService, _runtime_dir
-from .server import CACHE, Handler, ThreadingHTTPServer, _claim_address
-from . import agent_links, debug_report, product, reset_delivery, server as server_module
+from .server import CACHE, FAST_CLAUDE_LIMITS, Handler, ThreadingHTTPServer, _claim_address
+from . import agent_links, debug_report, product, reset_delivery, reset_use, server as server_module
 from . import ledger_service
 
 
@@ -54,6 +54,9 @@ _WAIT_TIMEOUT = 0x102
 SETTINGS_DIALOG_WAIT_SECONDS = 300.0
 BRIDGE_REFUSAL_DEADLINES = {
     "queue_message": 20.0,
+    "reset_offer": 20.0,
+    "reset_use": 20.0,
+    "reset_manage": 10.0,
     "open_thread": 10.0,
     "open_reset_actions": 10.0,
     "save_ledger_csv": SETTINGS_DIALOG_WAIT_SECONDS + 10.0,
@@ -331,12 +334,14 @@ def _explicit_external_url(value):
 _MAIN_BRIDGE_OPERATIONS = frozenset({
     "begin_drag", "close", "end_drag", "fit", "get_inspection_hotkey", "get_keep_open",
     "get_monitors", "get_widget_lock", "minimize", "open_reset_actions", "open_thread",
-    "queue_message", "recenter", "resize", "resize_start", "select_monitor",
+    "queue_message", "recenter", "reset_manage", "reset_offer", "reset_use",
+    "resize", "resize_start", "select_monitor",
     "set_inspection_hotkey", "set_keep_open", "set_monitor_name", "set_notch",
     "set_widget_lock", "toggle_maximize",
 })
 _SETTINGS_BRIDGE_OPERATIONS = frozenset({"close_settings", "save_ledger_csv"})
-_RECEIPTED_OPERATIONS = frozenset({"open_reset_actions", "open_thread", "queue_message", "save_ledger_csv"})
+_RECEIPTED_OPERATIONS = frozenset({"open_reset_actions", "open_thread", "queue_message", "reset_manage",
+                                   "reset_offer", "reset_use", "save_ledger_csv"})
 
 
 def claim_install_mutex(timeout: float = 20.0) -> tuple[object | None, str]:
@@ -435,6 +440,18 @@ def control_command(command: str, nonce: str | None = None, timeout: float = 0.6
 
 def read_control_nonce() -> str | None:
     return product.read_nonce_file(product.control_nonce_path())
+
+
+def _reset_usage(provider):
+    """The percentages already on screen, for the confirm step."""
+    snapshot = CACHE.get_background()
+    snapshot = FAST_CLAUDE_LIMITS.overlay(snapshot) if snapshot else {}
+    for row in snapshot.get("providers") or ():
+        if isinstance(row, dict) and str(row.get("name", "")).lower() == provider:
+            if provider == "claude" and row.get("identityVerified") is not True:
+                return {}  # Possibly another account's figures.
+            return {name: (row.get(name) or {}).get("percent") for name in ("fiveHour", "weekly")}
+    return {}
 
 
 def _warm_snapshot() -> None:
@@ -541,6 +558,8 @@ DWMWA_BORDER_COLOR = 34
 DWMWCP_DONOTROUND = 1
 DWMWCP_ROUND = 2
 DWMWA_COLOR_NONE = 0xFFFFFFFE
+DWM_BB_ENABLE = 0x1
+DWM_BB_BLURREGION = 0x2
 
 
 def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
@@ -551,6 +570,46 @@ def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
     try:
         return dwmapi.DwmSetWindowAttribute(hwnd_ptr, attribute, ctypes.byref(data), ctypes.sizeof(data)) == 0
     except (AttributeError, OSError, ctypes.ArgumentError):
+        return False
+
+
+class _BlurBehind(ctypes.Structure):
+    _fields_ = [("dwFlags", ctypes.c_uint32), ("fEnable", ctypes.c_int32),
+                ("hRgnBlur", ctypes.c_void_p), ("fTransitionOnMaximized", ctypes.c_int32)]
+
+
+def _enable_see_through(window, hwnd) -> bool:
+    """Let the desktop show wherever the page paints nothing. False leaves the window solid.
+
+    DWM then honors the window's alpha: the web view's background is already transparent, and
+    black painted by the host has none. An empty blur region asks for the alpha alone. The window
+    is not layered (unlike TransparencyKey), so the gaps still take the pointer and clicks, and
+    crossing one does not leave the widget.
+    """
+    if hwnd is None:
+        return False
+    try:
+        native = window.native
+        if native.browser.webview.DefaultBackgroundColor.A != 0:
+            return False
+        from System.Drawing import Color
+
+        gdi32 = ctypes.windll.gdi32
+        region = gdi32.CreateRectRgn(0, 0, -1, -1)
+        if not region:
+            return False
+        try:
+            blur = _BlurBehind(DWM_BB_ENABLE | DWM_BB_BLURREGION, 1, region, 0)
+            result = ctypes.windll.dwmapi.DwmEnableBlurBehindWindow(ctypes.c_void_p(hwnd), ctypes.byref(blur))
+        finally:
+            gdi32.DeleteObject(ctypes.c_void_p(region))
+        if result != 0:
+            return False
+        native.BackColor = Color.Black
+        return True
+    except Exception:
+        logging.getLogger(__name__).warning("Could not make the window see-through; keeping it solid",
+                                            exc_info=True)
         return False
 
 
@@ -644,6 +703,9 @@ COMPACT_SETTINGS_HEIGHTS = (240, 676)
 # The page lives in a browser control this wide, whatever the window's size, so
 # opening and closing only uncover it: nothing inside reflows or slides about.
 PAGE_WIDTH = 840
+# The compact widget is drawn at three quarters of its page size: the web view zooms and every window is sized to match.
+# The sizes above stay in page pixels; ui_scale is applied only where they become window pixels.
+UI_SCALE = 0.75
 COMPACT_ONE_LIMIT_SAVING = 42  # one row of limits
 COMPACT_DRAG_LEASE_SECONDS = 60
 COMPACT_DRAG_WATCHDOG_SECONDS = 0.10
@@ -1152,7 +1214,8 @@ class WindowApi:
                  on_lock=None, on_get_lock=None, on_reset_actions=None,
                  on_keep_open=None, on_get_keep_open=None, on_compact_profile=None,
                  on_set_monitor_name=None, on_get_inspection_hotkey=None, on_set_inspection_hotkey=None,
-                 on_queue_message=None, on_open_thread=None) -> None:
+                 on_queue_message=None, on_open_thread=None, on_reset_offer=None, on_reset_use=None,
+                 on_reset_manage=None) -> None:
         self._minimize = on_minimize
         self._toggle_maximize = on_toggle_maximize
         self._close = on_close
@@ -1176,6 +1239,18 @@ class WindowApi:
         self._set_inspection_hotkey = on_set_inspection_hotkey
         self._queue_message = on_queue_message
         self._open_thread = on_open_thread
+        self._reset_offer = on_reset_offer
+        self._reset_use = on_reset_use
+        self._reset_manage = on_reset_manage
+
+    def reset_offer(self, provider):
+        return {"ok": False, "error": "Reset call has no native receipt."}
+
+    def reset_use(self, token):
+        return {"ok": False, "error": "Reset call has no native receipt."}
+
+    def reset_manage(self, request):
+        return {"ok": False, "error": "Reset call has no native receipt."}
 
     def queue_message(self, thread, message):
         return {"ok": False, "error": "Queue call has no native receipt."}
@@ -1329,12 +1404,15 @@ RESET_ACTIONS_URL = f"http://{HTTP_HOST}:{HTTP_PORT}/reset_actions.html"
 
 
 class WidgetApp:
+    ui_scale = 1.0  # UI_SCALE for the compact widget, until the web view refuses to zoom
+
     def __init__(self, *, start_hidden: bool = False, compact_profile: bool = True,
                  recenter_on_start: bool = False, appdata_redirected: bool = False) -> None:
         self.window = None
         self.reset_actions_window = None
         self._reset_actions_token = None
         self._reset_actions_lock = threading.Lock()
+        self.ui_scale = UI_SCALE if compact_profile else 1.0
         self._bridge_authority = BridgeAuthority({"/runway.html"})
         self._settings_bridge_authority = None
         self._settings_child_reservation: SettingsChildReservation | None = None
@@ -1448,6 +1526,10 @@ class WidgetApp:
             queue_continue=reset_delivery.queue_continue,
         )
         Handler.reset_service = self.limit_reset
+        self.resets = reset_use.ResetService(
+            usage=_reset_usage, continues=self._reset_continues,
+            log=self.limit_reset.record_reset_use,
+            refreshed=self._show_after_reset)
         self.ledger = ledger_service.LedgerService()
 
     def _native_window_handle(self) -> int | None:
@@ -2041,6 +2123,18 @@ class WidgetApp:
                 exc_info=True,
             )
 
+    def _see_through_main_window(self, *_args) -> None:
+        # Windows compact widget only; anywhere else the page keeps its solid look.
+        if self.notch_mode and self.compact_profile and os.name == "nt":
+            self._see_through = _enable_see_through(self.window, self._native_window_handle())
+
+    def _mark_see_through(self, *_args) -> None:
+        if getattr(self, "_see_through", False):
+            try:
+                self.window.evaluate_js("document.body.classList.add('see-through')")
+            except Exception:
+                logging.getLogger(__name__).warning("Could not show the see-through look", exc_info=True)
+
     def apply_native_window_region(self, *_args) -> None:
         """Round the native window itself with no outline around it.
 
@@ -2058,6 +2152,12 @@ class WidgetApp:
             gdi32 = ctypes.windll.gdi32
             dwmapi = getattr(ctypes.windll, "dwmapi", None)
             hwnd_ptr = ctypes.c_void_p(hwnd)
+            if getattr(self, "_see_through", False):
+                # Rounding brings a shadow and clipping around a rectangle that is not drawn.
+                user32.SetWindowRgn(hwnd_ptr, None, True)
+                _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)
+                _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)
+                return
             # IsZoomed reflects native title-bar/double-click maximization too.
             is_maximized = bool(user32.IsZoomed(hwnd_ptr))
             if is_maximized:
@@ -2714,7 +2814,8 @@ class WidgetApp:
                                "label": saved_names.get(_monitor_key(stable_id), monitor["label"]) if stable_id else monitor["label"],
                                "index": monitor["index"],
                                "primary": monitor["primary"], "selected": monitor["id"] == selected["id"],
-                               "scale": monitor["scale"],
+                               # Window pixels per page pixel, which the page uses to size itself.
+                               "scale": monitor["scale"] * self.ui_scale, "uiScale": self.ui_scale,
                                "workArea": {"x": left, "y": top, "width": right-left, "height": bottom-top}})
             return result
 
@@ -2794,14 +2895,20 @@ class WidgetApp:
             mode = self._compact_notch_mode or "idle"
             width_logical, height_logical = _compact_notch_dimensions(
                 mode, self.notch_height)
-            width = min(round(width_logical * scale), right-left)
-            height = min(round(height_logical * scale), bottom-top)
+            width = min(round(width_logical * scale * self.ui_scale), right-left)
+            height = min(round(height_logical * scale * self.ui_scale), bottom-top)
             x, y = left + (right-left-width) // 2, top
             if self._notch_manual_position and self._notch_position and not monitor.get("_temporary_physical_fallback"):
                 anchor_x, anchor_y = self._notch_position
                 anchor_left = anchor_x
-                if type(self._notch_reference_width) is int and self._notch_reference_width > 0:
-                    anchor_left = round(anchor_x + (self._notch_reference_width-width)/2)
+                reference = self._notch_reference_width
+                if type(reference) is int and reference > 0:
+                    anchor_left = round(anchor_x + (reference-width)/2)
+                    # A widget left against a side of the screen stays against it at another width.
+                    if reference != width and abs(anchor_x - left) <= 1:
+                        anchor_left = left
+                    elif reference != width and abs(anchor_x + reference - right) <= 1:
+                        anchor_left = right - width
                 if monitor.get("stableId"):
                     x = min(max(anchor_left, left), right-width)
                     y = min(max(anchor_y, top), max(top, bottom-height))
@@ -3031,6 +3138,42 @@ class WidgetApp:
                     self._notch_placing = False
             return notice
 
+    def _apply_ui_scale(self, window) -> bool:
+        """Zoom one window's web view to ui_scale, before it paints. False leaves it at full size.
+
+        Runs on the GUI thread. The control keeps the factor across navigation and applies it
+        when the browser finishes starting. Ctrl+wheel and pinch are turned off with it.
+        """
+        if self.ui_scale == 1.0:
+            return False
+        try:
+            control = window.native.browser.webview
+
+            def lock(*_event):
+                with suppress(Exception):
+                    settings = control.CoreWebView2.Settings
+                    settings.IsZoomControlEnabled = False
+                    settings.IsPinchZoomEnabled = False
+
+            control.ZoomFactor = self.ui_scale
+            if abs(control.ZoomFactor - self.ui_scale) > 0.001:
+                raise ValueError("the web view did not keep the zoom factor")
+            # pywebview turns zoom control on in its own handler, which was added first.
+            control.CoreWebView2InitializationCompleted += lock
+            if control.CoreWebView2 is not None:
+                lock()
+            return True
+        except Exception:
+            logging.getLogger(__name__).warning("Could not scale the page; showing it at full size", exc_info=True)
+            with suppress(Exception):
+                window.native.browser.webview.ZoomFactor = 1.0
+            return False
+
+    def _scale_main_window(self, *_args) -> None:
+        # The window and the page scale together or not at all. The loaded event sizes the window again.
+        if self.ui_scale != 1.0 and not self._apply_ui_scale(self.window):
+            self.ui_scale = 1.0
+
     def _hold_page_size(self, *_args) -> None:
         """Give the browser control one fixed size, centred; the window then only uncovers it.
 
@@ -3072,7 +3215,7 @@ class WidgetApp:
         monitor = self._selected_monitor()
         left, top, right, bottom = monitor["area"]
         unit = self._window_unit(monitor)
-        return (round(min(round(PAGE_WIDTH * monitor["scale"]), right - left) * unit),
+        return (round(min(round(PAGE_WIDTH * monitor["scale"] * self.ui_scale), right - left) * unit),
                 round((bottom - top) * unit))
 
     def _window_unit(self, monitor) -> float:
@@ -3217,7 +3360,8 @@ class WidgetApp:
         # Each step is independent: one failure must not leave the process
         # alive with a destroyed tray or an undestroyed window.
         with suppress(Exception):
-            _stop_services_together([lambda: self.limit_reset.stop(), _stop_claude_usage_refresher,
+            _stop_services_together([lambda: self.resets.stop(), lambda: self.limit_reset.stop(),
+                                     _stop_claude_usage_refresher,
                                      lambda: self.ledger.stop(),
                                      lambda: ledger_service.current().stop() if isinstance(self.ledger, ledger_service.LedgerService) and ledger_service.current() is not None and ledger_service.current() is not self.ledger else None])
         if self.tray:
@@ -3476,6 +3620,47 @@ class WidgetApp:
                 return False
         return result["ok"]
 
+    def _show_after_reset(self):
+        """Rebuild the snapshot after a used reset, then have the page read it at once."""
+        # A build already running may have read the old count, so it doesn't count as the new one.
+        for _ in range(2 if CACHE.building else 1):
+            with suppress(Exception):
+                CACHE.get(force=True)
+        if self._shutdown_pending():
+            return
+        with suppress(Exception):
+            self.window.evaluate_js("window.tokenTrackerRefresh && window.tokenTrackerRefresh()")
+
+    def _reset_continues(self, provider):
+        """How many chats an armed "continue" will resume after a Codex reset."""
+        action = self.limit_reset.get_reset_action()
+        if provider != "codex" or action.get("mode") != "continue" or not action.get("armed"):
+            return 0
+        return len(action.get("threadIds") or ())
+
+    def _reset_call(self, operation, value, receipt, window, act):
+        authority = getattr(self, "_bridge_authority", None)
+        service = getattr(self, "resets", None)
+        refused = {"ok": False, "error": "Widget document is no longer trusted."}
+        if (authority is None or service is None or window is not getattr(self, "window", None)
+                or self._shutdown_pending()
+                or not authority.receipt_is_current(receipt, window, operation)
+                or not authority.commit(receipt, window, operation)):
+            return refused
+        return act(service, value)
+
+    def reset_offer(self, provider, receipt, window):
+        return self._reset_call("reset_offer", provider, receipt, window,
+                                lambda service, value: service.offer(value))
+
+    def reset_use(self, token, receipt, window):
+        return self._reset_call("reset_use", token, receipt, window,
+                                lambda service, value: service.use(value))
+
+    def reset_manage(self, request, receipt, window):
+        return self._reset_call("reset_manage", request, receipt, window,
+                                lambda service, value: service.manage(value))
+
     def queue_message(self, thread, message, receipt, window):
         authority = getattr(self, "_bridge_authority", None)
         if (authority is None or window is not getattr(self, "window", None)
@@ -3681,7 +3866,7 @@ class WidgetApp:
             left, top, width, height = rect
             user32 = ctypes.windll.user32
             room = _work_area(self._native_window_handle())[3] - top
-            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * self._selected_monitor()["scale"]), room))
+            height = max(height, min(round(SETTINGS_DOCK_HEIGHT * self._selected_monitor()["scale"] * self.ui_scale), room))
             user32.SetWindowPos(ctypes.c_void_p(native.Handle.ToInt64()), None, left, top, width, height,
                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)
 
@@ -3767,6 +3952,8 @@ class WidgetApp:
             # Known before it exists, so hiding the widget while it loads closes it too.
             self._docked_settings_child = child
             child.events.before_show += lambda *_: self._dock_settings_child(child)
+            # It covers the scaled widget, so it is scaled with it.
+            child.events.before_show += lambda *_: self._apply_ui_scale(child)
         child.events.closing += revoke_on_closing
         child.events.closed += lambda *_: clear_on_closed(child)
         if not register_child(child):
@@ -3991,6 +4178,9 @@ class WidgetApp:
                     elif operation == "open_thread":
                         callback = getattr(api, "_open_thread", None)
                         result = callback(*params, receipt, window) if callback else {"ok": False, "error": "Open in Codex is unavailable."}
+                    elif operation in ("reset_offer", "reset_use", "reset_manage"):
+                        callback = getattr(api, "_" + operation, None)
+                        result = callback(*params, receipt, window) if callback else {"ok": False, "error": "Resets are unavailable."}
                     elif operation == "open_reset_actions":
                         callback = getattr(api, "_open_reset_actions", None)
                         result = callback(receipt, window) if callback else False
@@ -4160,8 +4350,8 @@ class WidgetApp:
             easy_drag=False,
             on_top=True,
             resizable=True,
-            min_size=(min(300, window_width),
-                      min(66 if self.compact_profile else NOTCH_COLLAPSED_HEIGHT, window_height)
+            min_size=(min(round(300 * self.ui_scale), window_width),
+                      min(round(66 * self.ui_scale) if self.compact_profile else NOTCH_COLLAPSED_HEIGHT, window_height)
                       if self.notch_mode else 100),
             js_api=WindowApi(self.minimize, self.toggle_maximize, self.hide, self.size, self.resize,
                              self.fit_opening_size, self.set_notch, self.get_monitors, self.select_monitor, self.recenter,
@@ -4172,12 +4362,18 @@ class WidgetApp:
                              on_set_monitor_name=self.set_monitor_name,
                              on_get_inspection_hotkey=self.get_inspection_hotkey,
                              on_set_inspection_hotkey=self.set_inspection_hotkey,
-                             on_queue_message=self.queue_message, on_open_thread=self.open_thread),
+                             on_queue_message=self.queue_message, on_open_thread=self.open_thread,
+                             on_reset_offer=self.reset_offer, on_reset_use=self.reset_use,
+                             on_reset_manage=self.reset_manage),
         )
         self.window.events.before_show += self._set_native_background_fallback
         self.window.events.before_show += lambda *_: self._install_native_authority(
             self.window, self._bridge_authority, settings=False)
+        if self.notch_mode:
+            self.window.events.before_show += self._scale_main_window
         self.window.events.before_show += self._hold_page_size
+        self.window.events.before_show += self._see_through_main_window
+        self.window.events.loaded += self._mark_see_through
         self.window.events.closing += self.on_closing
         # The native Handle does not exist until the GUI backend has loaded.
         self.window.events.loaded += self.apply_native_window_region

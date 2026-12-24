@@ -67,17 +67,20 @@ const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:f
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
 const dashboardState={open:false,returnMode:null,restoreMode:null,closing:false,swapping:false,generation:0,timer:null,returnHeight:110,height:608};
 let compactInputModality='pointer';
+// The limit reset panel: which provider it asks about, the icon that opened it, and whether the widget was open then.
+const resetPanel={open:false,provider:null,anchor:null,mode:'controls',timer:null};
+const resetFlows={};
 function updateRecenterButton() {
   const button=$('#window-recenter');if(!button)return;
   button.disabled=!widgetLock.known||widgetLock.pending||widgetLock.locked;button.setAttribute?.('aria-disabled',String(button.disabled));
-  button.title=widgetLock.locked?'Position is held. Turn off Hold position in Settings to move the widget.':'Recenter widget';
+  button.setAttribute?.('aria-label',widgetLock.locked?'Recenter widget. Position is held; turn off Hold position in Settings to move the widget.':'Recenter widget');
 }
 function updateKeepOpenButton() {
   const button=$('#widget-keep-open');if(!button)return;
   const label=keepOpenState.loading?'Checking keep-open setting':keepOpenState.pending?'Saving keep-open setting':keepOpenState.error||!keepOpenState.known?'Keep-open setting unavailable':keepOpenState.value?'Close automatically':'Keep open';
   button.disabled=keepOpenState.pending||keepOpenState.loading||!keepOpenState.known;
   button.setAttribute?.('aria-pressed',String(keepOpenState.value));button.setAttribute?.('aria-busy',String(keepOpenState.pending||keepOpenState.loading));
-  button.setAttribute?.('aria-label',label);button.title=label;
+  button.setAttribute?.('aria-label',label);
 }
 function applyKeepOpen(value) {
   if(!value||typeof value.keepOpen!=='boolean'||!Number.isSafeInteger(value.keepOpenRevision)||value.keepOpenRevision<0||value.keepOpenRevision<keepOpenState.revision)return false;
@@ -109,6 +112,8 @@ function compactHasFocus(){
 function compactModeForState(){
   if(dashboardState.open)return 'dashboard';
   if(dashboardState.restoreMode)return dashboardState.restoreMode;
+  // While the reset panel is up the widget stays as it was: nothing above it opens or folds.
+  if(resetPanel.open)return resetPanel.mode;
   const focus=compactHasFocus(),explicit=notch.manual||notch.keyboardInspecting||state.searchOpen||Boolean(state.popover);
   // Keep-open ignores a list holding only stopped runs.
   // With no active chats there is nothing to show: keep-open, hover and focus stay on the toolbar. A chat about to go cold keeps an open list open but never opens it.
@@ -149,7 +154,7 @@ async function syncWidgetLock() {
   const initial=!widgetLock.known;
   try{
     const result=await waitForBridge(window.pywebview?.api?.get_widget_lock?.(),10000,"Widget lock status timed out.");if(!applyWidgetLock(result))return null;
-    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(chat=>runwayVisibleActive(chat)&&!runwayStoppedRun(chat)).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
+    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(chat=>runwayVisibleActive(chat)&&!runwayStoppedRun(chat)).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:state.forest.roots.includes(chat)&&runwayWaiting(chat),questionToken:state.forest.roots.includes(chat)&&runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
     return result;
   }catch{return null;}
 }
@@ -177,6 +182,7 @@ async function recenterWidget(){
 }
 function openDashboard(tab){
   if(dashboardState.open)return false;
+  closeResetPanel();
   const reopening=dashboardState.closing||dashboardState.swapping,gen=++dashboardState.generation;
   clearTimeout(dashboardState.timer);dashboardState.timer=null;dashboardState.closing=false;dashboardState.swapping=false;
   document.body?.classList?.remove?.('dashboard-crossfade');document.body?.classList?.remove?.('dashboard-closing');
@@ -242,7 +248,7 @@ const COMPACT_FALLBACK_MAX_HEIGHT=420;
 function notchChromeHeight() {
   const visibleHeight=selector=>{const node=$(selector);if(!node||node.hidden||node.getAttribute?.('aria-hidden')==='true')return 0;const rects=node.getClientRects?.();if(rects&&rects.length===0)return 0;return node.offsetHeight||0;};
   const fixed=['.titlebar','.resets',...(notch.oneLimit?[]:['#weekly-resets']),'.totals'].reduce((sum,selector)=>sum+visibleHeight(selector),0)+
-    (state.searchOpen?visibleHeight('#chats-head'):0);
+    (state.searchOpen?visibleHeight('#chats-head'):0)+(resetPanelHeight()?resetPanelHeight()+4:0);
   // Plus what the column adds around the rows: 2px padding top and bottom and the 4px gaps (the toolbar takes one back).
   return fixed+(notch.oneLimit?8:12);
 }
@@ -254,11 +260,12 @@ function runwayMaxNotchHeight() {
 // One limit column puts both limits in the top row, so the widget is a row shorter.
 const ONE_LIMIT_SAVING=42;
 const limitRowSaving=()=>notch.oneLimit?ONE_LIMIT_SAVING:0;
+function resetPanelHeight(){const node=resetPanel.open?$('#reset-panel'):null;return node&&!node.hidden&&node.offsetHeight||0;}
 function notchHeight(mode=notch.mode) {
   if(mode==='dashboard')return dashboardHostHeight();
   if(mode==='inspect'&&state.sourceHeightHold)return state.sourceHeightHold;
   if(mode==='idle'||mode==='rest')return 100-limitRowSaving();
-  if(mode==='controls')return 126-limitRowSaving();
+  if(mode==='controls')return 126-limitRowSaving()+(resetPanelHeight()?resetPanelHeight()+4:0);
   const list=$('#chat-list');
   if(!notch.expanded||!list?.querySelectorAll)return 148;
   const chrome=notchChromeHeight();
@@ -322,6 +329,8 @@ function syncRunwayRootRows({updateTallRoot=true}={}) {
 // Idle ticks re-render the same values; skip identical writes so they don't churn the DOM.
 function put(el,key,value){if(el&&el[key]!==value)el[key]=value;}
 function attr(el,name,value){if(el&&el.getAttribute?.(name)!==value)el.setAttribute?.(name,value);}
+// The compact widget has no tooltips: what a hover would have said is read out instead.
+function describe(el,text){if(text)attr(el,'aria-description',text);else el?.removeAttribute?.('aria-description');}
 function cls(el,name,on){on=Boolean(on);if(el?.classList&&el.classList.contains?.(name)!==on)el.classList.toggle(name,on);}
 function setNotch(expanded, treeSynced=false) {
   if(dashboardState.closing)return;
@@ -355,7 +364,7 @@ function setNotch(expanded, treeSynced=false) {
   cls(document.body,'notch-inspecting',mode==='inspect');
   if(notch.expanded&&!treeSynced){if(typeof requestAnimationFrame==='function'){scheduleNotchSize();return;}syncRunwayRootRows();}
   renderRunwayCounts(notch.counts);
-  const api=window.pywebview?.api?.set_notch,height=restingHeight(mode,notchHeight()),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
+  const api=window.pywebview?.api?.set_notch,height=restingHeight(mode,notchHeight()),reduced=reducedMotion(),hostMode=mode==='dashboard'&&settingsWindow()?'settings':mode==='controls'&&resetPanel.open?'inspect':mode,transitionId=mode==='dashboard'?dashboardState.generation:null,signature=hostMode+':'+notch.expanded+':'+height+':'+reduced+(transitionId==null?'':':'+transitionId);
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
@@ -570,7 +579,7 @@ function setupNotch() {
   };
   const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
-    const held=keepOpenState.value||state.searchOpen||Boolean(state.popover);
+    const held=keepOpenState.value||state.searchOpen||Boolean(state.popover)||resetPanel.open;
     if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
@@ -585,12 +594,12 @@ function setupNotch() {
   widget.addEventListener('pointerleave',()=>{notch.hover=false;notch.restY=null;notch.hoverSuppressed=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);notch.inspectTimer=null;leave();});
   widget.addEventListener('focusin',()=>{clearTimeout(notch.exitTimer);notch.exitTimer=null;setNotch(false);});
   widget.addEventListener('focusout',event=>{if(event.relatedTarget&&widget.contains?.(event.relatedTarget))return;leave();});
-  const closeInspection=()=>{state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
+  const closeInspection=()=>{closeResetPanel({updateNotch:false});state.parkedQuestion=null;notch.keyboardInspecting=false;notch.inspecting=false;notch.manual=false;notch.contentHover=false;clearTimeout(notch.inspectTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.timer);notch.inspectTimer=notch.autoTimer=notch.exitTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;notch.hoverSuppressed=notch.hover;if(compactHasFocus())document.activeElement?.blur?.();if(!state.popover)setNotch(false);};
   document.addEventListener('pointerdown',()=>{compactInputModality='pointer';},true);document.addEventListener('keydown',()=>{compactInputModality='keyboard';},true);
   document.addEventListener('pointermove',event=>{const point=pointerPoint(event);notch.globalPointerX=point.x;notch.globalPointerY=point.y;},true);
   window.tokenTrackerInspect=()=>{if(!state.runwaySnapshotPainted)return false;notch.keyboardInspecting=true;notch.manual=true;notch.inspecting=true;clearTimeout(notch.exitTimer);setNotch(true);if(widget&&!widget.hasAttribute?.('tabindex'))widget.setAttribute?.('tabindex','-1');widget?.focus?.({preventScroll:true});return true;};
   window.tokenTrackerCloseInspection=closeInspection;
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!state.popover&&!state.searchOpen){closeInspection();}});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!state.popover&&!state.searchOpen&&!resetPanel.open){closeInspection();}});
   window.addEventListener('pywebviewready',()=>{notch.sent=null;compactBridge.appliedSignature=null;compactBridge.pending=null;void syncKeepOpen();void syncWidgetLock().then(()=>syncMonitors());});
   if(window.pywebview?.api?.get_widget_lock)void syncWidgetLock().then(()=>syncMonitors());
   $('#window-recenter')?.addEventListener('click',()=>{void recenterWidget();});
@@ -752,7 +761,7 @@ function setupWindowDrag() {
     queue=operation.catch(()=>false);
   };
   // The host moves the window at 3 physical pixels, so the page calls it a drag from the same distance.
-  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)>=3;
+  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)/(monitorState.current?.uiScale||1)>=3;
   const end=commit=>{
     const current=gesture;if(!current)return;
     gesture=null;notch.pressed=false;current.commit=commit;current.ended=true;current.release();
@@ -916,8 +925,8 @@ function plainOptionsHTML(options) {
 function optionsHTML(options, thread) {
   const opts=Array.isArray(options)?options:[];
   const t=thread?' data-thread="'+esc(thread)+'"':'';
-  return '<div class="q-opts">'+(opts.length?'<span class="q-action-note">Open Codex to answer · queue is a later message</span>':'')+opts.map((text,i)=>'<div class="q-choice"><button class="q-opt" data-action="answer" data-answer="'+esc(text)+'"'+t+' aria-label="Open Codex to answer: '+esc(text)+'" title="Open this task in Codex and select the choice in its question prompt. The choice is also copied for reference."><b>'+(i+1)+'</b><span>Open in Codex</span> · '+esc(text)+ICON.check+'</button><button class="q-open q-queue" data-action="queue-answer" data-answer="'+esc(text)+'"'+t+' title="Queue this as a message for the next turn. It will not answer the pending question."><span>Queue to chat</span></button></div>').join("")+
-    (thread?'<button class="q-open" data-action="open"'+t+' title="Open this chat in Codex">'+ICON.open+'<span>'+(opts.length?"Open":"Answer in Codex")+'</span>'+ICON.check+'</button>':'')+'</div>';
+  return '<div class="q-opts">'+(opts.length?'<span class="q-action-note">Open Codex to answer · queue is a later message</span>':'')+opts.map((text,i)=>'<div class="q-choice"><button class="q-opt" data-action="answer" data-answer="'+esc(text)+'"'+t+' aria-label="Open Codex to answer: '+esc(text)+'" aria-description="Then select the choice in its question prompt; it is also copied"><b>'+(i+1)+'</b><span>Open in Codex</span> · '+esc(text)+ICON.check+'</button><button class="q-open q-queue" data-action="queue-answer" data-answer="'+esc(text)+'"'+t+' aria-description="Queue this as a message for the next turn. It will not answer the pending question."><span>Queue to chat</span></button></div>').join("")+
+    (thread?'<button class="q-open" data-action="open"'+t+'>'+ICON.open+'<span>'+(opts.length?"Open":"Answer in Codex")+'</span>'+ICON.check+'</button>':'')+'</div>';
 }
 const QUESTION_STALE_MS=24*60*60*1000;
 const isAsking = chat => (!chat.pendingQuestionExpired&&!(stamp(chat.pendingQuestionAt)&&Date.now()-stamp(chat.pendingQuestionAt)>=QUESTION_STALE_MS))&&(Boolean(chat.pendingQuestion)||normalizeStatus(chat.status)==="needs-input");
@@ -941,6 +950,9 @@ const runwayEffectiveStatus = chat => {
   if(chat.executionStatus!==undefined)return runwayWaiting(chat)?'needs-input':['idle','failed'].includes(normalizeStatus(chat.executionStatus))?normalizeStatus(chat.executionStatus):'unknown';
   return normalizeStatus(chat.status);
 };
+// Only a chat's own question needs the user: a listed parent answers its subagent's, and asks its own
+// if it can't. So counts, pop-ups and order look at the forest's roots; a subagent whose parent isn't
+// listed is a root there.
 const runwayRunning = chat => !runwayTerminated(chat)&&!runwayWaiting(chat)&&(chat.executionStatus!==undefined?Boolean(runwayExecutionView(chat)):['running','compacting'].includes(chat.status));
 const runwayActive = chat => runwayRunning(chat)||runwayWaiting(chat);
 function runwayActivityEvidence(chat) {
@@ -978,22 +990,20 @@ function runwayCounts(forest) {
   const rootKeys=new Set(roots.map(chat=>chat.key));
   const active=chat=>runwayCurrentEvidenceFresh()&&(runwayRunning(chat)||runwayWaiting(chat));
   // The active badge counts subagents only: roots are already counted by the chat-group badge.
-  return {roots:roots.filter(chat=>[chat,...chat.descendants].some(active)).length,total:[...unique.values()].filter(chat=>!rootKeys.has(chat.key)&&active(chat)).length,waiting:runwayCurrentEvidenceFresh()?[...unique.values()].filter(runwayWaiting).length:0};
+  return {roots:roots.filter(chat=>[chat,...chat.descendants].some(active)).length,total:[...unique.values()].filter(chat=>!rootKeys.has(chat.key)&&active(chat)).length,waiting:runwayCurrentEvidenceFresh()?roots.filter(runwayWaiting).length:0};
 }
 // Each click on the yellow waiting count goes to the next waiting chat and wraps around.
 // The place is kept among all rows, so a chat that stopped waiting since the last click only gets skipped.
 // Like the count, it leaves out hidden chats, unless only hidden ones are waiting.
 function nextWaitingChat() {
-  const entries=(state.forest?.roots||[]).flatMap(root=>[root,...(root.descendants||[])].map(chat=>({chat,hidden:state.hiddenChats.has(root.key)})));
+  const entries=(state.forest?.roots||[]).map(chat=>({chat,hidden:state.hiddenChats.has(chat.key)}));
   const after=entries.slice(entries.findIndex(entry=>entry.chat.key===state.waitingJumpKey)+1),waiting=entry=>runwayWaiting(entry.chat),visible=entry=>!entry.hidden&&waiting(entry);
   return (after.find(visible)||entries.find(visible)||after.find(waiting)||entries.find(waiting))?.chat||null;
 }
 function jumpToWaiting() {
   const target=nextWaitingChat();if(!target)return;
   state.waitingJumpKey=target.key;
-  const roots=state.forest.roots;
-  const root=roots.find(item=>item===target||(item.descendants||[]).includes(target));
-  if(root)state.hiddenChats.delete(root.key);state.hiddenChats.delete(target.key);
+  state.hiddenChats.delete(target.key);
   notch.manual=true;setNotch(true);
   const reveal=()=>{
     if(state.query){state.query='';const search=$('#chat-search');if(search)search.value='';}
@@ -1005,15 +1015,14 @@ function jumpToWaiting() {
 }
 function renderRunwayCounts(counts) {
   const nodes=[$('#notch-counts'),...[$('#compact-counts')]].filter(Boolean);if(!nodes.length)return;
-  if(!counts){for(const node of nodes){if(node._runwayCountHTML!==''){node.innerHTML='';node._runwayCountHTML='';}if(node.title)node.title='';if(node.getAttribute?.('aria-label'))node.removeAttribute?.('aria-label');}return;}
+  if(!counts){for(const node of nodes){if(node._runwayCountHTML!==''){node.innerHTML='';node._runwayCountHTML='';}if(node.getAttribute?.('aria-label'))node.removeAttribute?.('aria-label');}return;}
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
   const chatsWord=counts.roots===1?'chat':'chats';
   const label=stale?'Live job status unavailable':counts.roots+' active chat'+(counts.roots===1?'':'s')+', '+counts.total+' active subagent'+(counts.total===1?'':'s')+', '+counts.waiting+' waiting';
-  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
+  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
   const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2.5 3.2h11v7.3H8L5 13v-2.5H2.5z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3.5 2.5v9h5.3M3.5 5h5.3M9.1 5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0M9.1 11.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M2.3 8a5.7 5.7 0 1 0 11.4 0a5.7 5.7 0 1 0-11.4 0M8 5v3.4M8 10.9v.01','waiting',Boolean(counts.waiting));
   for(const node of nodes){
     if(node._runwayCountHTML!==html){node.innerHTML=html;node._runwayCountHTML=html;}
-    if(node.title!==label)node.title=label;
     if(node.getAttribute?.('aria-label')!==label)node.setAttribute('aria-label',label);
   }
 }
@@ -1035,12 +1044,14 @@ function ownState(chat) {
   if(chat.stateDetail==="inactive")return {key:"inactive",glyph:"ring",tone:"mute",word:"Inactive",title:"Recorded as working with no completion and no writes for 30+ minutes"};
   return {key:"idle",glyph:"dot",tone:"mute",word:""};
 }
-// The parent shows the most urgent state in its tree: needs-you > failed(<30m) > running > own.
+// The parent shows the most urgent state in its tree: needs-you (its own question only) > failed(<30m)
+// > running > own. A subagent's question counts as running.
 function rollup(chat) {
   const tree=[chat,...(chat.descendants||[])];
-  for(const test of [isAsking,recentFail,c=>c.status==="compacting"||c.status==="running"]) {
+  const asking=c=>c!==chat&&isAsking(c);
+  for(const test of [c=>c===chat&&isAsking(c),recentFail,c=>c.status==="compacting"||c.status==="running"||asking(c)]) {
     const hit=tree.find(test);
-    if(hit)return {...ownState(hit),via:hit!==chat};
+    if(hit)return {...ownState(asking(hit)?{...hit,pendingQuestion:null,status:"running"}:hit),via:hit!==chat};
   }
   return {...ownState(chat),via:false};
 }
@@ -1343,7 +1354,8 @@ function buildForest(providers, graph=undefined, hostOverlay=undefined, hiddenNa
     for(const child of chat.children){aggregate(child,root,depth+1);chat.descendants.push(child,...child.descendants);chat.latest=Math.max(chat.latest,child.latest);}
     chat.parentTitle=map.get(chat.treeParentKey)?.title;
     chat.highestContext=Math.max(-1,...[chat,...chat.descendants].map(c=>safeNumber(c.contextPercent)??-1));
-    chat.priority=Math.min(...[chat,...chat.descendants].map(runwayRank));
+    // A subagent's question ranks as work: it doesn't need the user.
+    chat.priority=Math.min(runwayRank(chat),...chat.descendants.map(c=>runwayRank(c)||statusRank("running")));
     const list=$('#chat-list'),interacting=state.pointerInList||list?.contains?.(document.activeElement)||state.popover?.dataset?.action==='runway-question';
     if(!interacting)chat.children.sort((a,b)=>b.latest-a.latest);
   }
@@ -1682,12 +1694,29 @@ function runwayExit(el) {
 }
 // Resets the provider granted but the user has not spent yet; the soonest expiry leads the tooltip.
 function bankedResetView(banked) {
-  const reported=safeNumber(banked?.available);if(!reported||reported<1)return {text:"",tip:""};
+  const reported=safeNumber(banked?.available)||0;if(reported<1)return {text:"",tip:""};
   // A cached or restored snapshot can outlive a reset's expiry, so expired entries are dropped here too.
   const listed=Array.isArray(banked.items)?banked.items:[],items=listed.filter(item=>{const at=safeNumber(item?.expiresAt);return at==null||at*1000>Date.now();});
-  const count=Math.round(reported)-(listed.length-items.length);if(count<1)return {text:"",tip:""};
-  const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
+  const held=item=>safeNumber(item?.count)||1,sum=list=>list.reduce((total,item)=>total+held(item),0);
+  const count=Math.round(reported)-(sum(listed)-sum(items));if(count<1)return {text:"",tip:""};
+  const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return (held(item)>1?held(item)+" × ":"")+String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
   return {text:String(count),tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
+}
+// The count is a button only where a reset can be used from here, or one still has something to say.
+function renderBankedReset(node,provider) {
+  if(!node)return;
+  const banked=provider.bankedResets,view=bankedResetView(banked),pending=banked?.pending===true,name=String(provider.name||'');
+  const usable=(banked?.canUse===true||pending)&&(Boolean(view.text)||pending)&&typeof window.pywebview?.api?.reset_offer==='function';
+  const tag=usable?'BUTTON':'SPAN';
+  if(node.tagName&&node.tagName!==tag&&node.replaceWith){
+    const next=document.createElement(tag.toLowerCase()),focused=document.activeElement===node;
+    next.id=node.id;next.className='rr-banked';
+    if(usable){next.type='button';next.dataset.action='use-reset';next.dataset.provider=name.toLowerCase();}
+    node.replaceWith(next);node=next;if(focused&&usable)node.focus?.({preventScroll:true});
+  }
+  if(node.textContent!==view.text)node.textContent=view.text;
+  attr(node,'aria-label',usable?(view.text?'Use a '+name+' reset. '+view.tip:'Check your '+name+' reset'):view.tip);
+  node.hidden=!view.text&&!usable;
 }
 const PACE_PATHS={fast:['var(--red)','M1.5 12 6 7.5l3 3L14.5 5M10.7 4.5h3.8v3.8','Too fast'],even:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','On pace'],slow:['#8fb4ff','M1.5 4 6 8.5l3-3 5.5 5.5M10.7 11.5h3.8V7.7','Slow, room to spare']};
 // Share used against share of the window gone. Under 5% of the window gone it would be a guess.
@@ -1698,7 +1727,17 @@ function paceHTML(view,key) {
   const gone=100*(length-left)/length;if(gone<5)return '';
   const ratio=view.usedPercent/gone,[colour,path,label]=PACE_PATHS[ratio>1.1?'fast':ratio<.85?'slow':'even'];
   const text=label+': '+Math.round(view.usedPercent)+'% used, '+Math.round(gone)+'% of the time gone';
-  return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><title>'+esc(text)+'</title><path d="'+path+'"/></svg>';
+  return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><path d="'+path+'"/></svg>';
+}
+// Tooltips say the one thing the strip does not show; screen readers get the full sentence.
+function quotaHint(provider,view) {
+  if(view.blocked)return 'Weekly limit used up';
+  const claude=provider.name==='Claude',unverified=claude&&provider.identityVerified!==true;
+  // A last-known cell shows no countdown, so the tooltip keeps it.
+  if(view.lastKnown)return [view.countdown?(view.countdown==='due'?'Reset due':'Resets in '+view.countdown):'',unverified?'Account unverified':claude?'Updates when Claude next reports':''].filter(Boolean).join('\n');
+  if(unverified)return 'Account unverified';
+  const sampled=/Quota sample at (.+)$/.exec(view.tip);
+  return [claude?provider.identityLabel:'',sampled?'Sampled '+sampled[1]:''].filter(Boolean).join('\n');
 }
 function renderResets(providers) {
   const oneLimit=providers.length===1&&Boolean(policyForSources(state.snapshot));
@@ -1719,17 +1758,17 @@ function renderResets(providers) {
     node.innerHTML=markup("fiveHour");if(weeklyNode)weeklyNode.innerHTML=markup("weekly");
   }
   providers.forEach((p,i)=>["fiveHour","weekly"].forEach(key=>{
-    const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row");put(row,"title",view.tip);
+    const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row"),hint=quotaHint(p,view);describe(row,hint);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
     const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
-    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);}
+    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
-    put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));put(left,"title",view.blocked?view.tip:view.hasValue?readingLabel:unavailable?unavailableLabel:view.tip);
-    const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;put(cd,"title",countdownText?(view.lastKnown?'Resets in '+countdownText:'Resets '+view.day+' '+view.time):'');attr(cd,'aria-hidden',String(!visibleCountdown));}
+    put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));describe(left,!unavailable?hint:view.absent?unavailableLabel:p.name==='Claude'?'Waiting for Claude to report':'No live reading');
+    const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;describe(cd,countdownText&&view.lastKnown?'Resets in '+countdownText:'');attr(cd,'aria-hidden',String(!visibleCountdown));}
     const meter=$(id+"-meter");if(meter){put(meter,"className","meter"+(view.lastKnown?" last-known":""));if(view.blocked){meter.removeAttribute?.('aria-valuenow');attr(meter,'aria-valuetext',view.tip);meter.removeAttribute?.('aria-hidden');}else if(!view.hasValue){meter.removeAttribute?.('aria-valuenow');meter.removeAttribute?.('aria-valuetext');meter.setAttribute?.('aria-hidden','true');}else{attr(meter,"aria-valuenow",String(Math.round(view.usedPercent)));attr(meter,'aria-valuetext',(view.lastKnown?"Last known: ":"")+Math.round(view.usedPercent)+"% used");meter.removeAttribute?.('aria-hidden');}}
     const bar=$(id+"-bar");if(bar){const width=view.blocked?"100%":(view.usedPercent??0)+"%";if(bar.style.width!==width)bar.style.width=width;put(bar,"className",view.blocked?"is-blocked":view.lastKnown?"last-known":view.tone?"t-"+view.tone:"");}
-    if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;dot.title=w.tip;attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
-    else{const banked=$(id+"-banked"),view=bankedResetView(p.bankedResets);if(banked){if(banked.textContent!==view.text)banked.textContent=view.text;put(banked,"title",view.tip);attr(banked,"aria-label",view.tip);banked.hidden=!view.text;}}
+    if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
+    else renderBankedReset($(id+"-banked"),p);
   }));
   renderGreeterStatus(providers);
 }
@@ -1749,7 +1788,8 @@ function renderGreeterStatus(providers) {
   else if(attempted)label="Last attempt "+runwayActivityAge({latest:attempted});
   else label="";
   node.textContent=label;node.className="greeter-status"+(error?" error":"");
-  node.title=automationOff?(offPollError?"Auto-greet off; quota check failed: "+String(offPollError):offPersistenceError?"Auto-greet off; status could not be saved: "+String(offPersistenceError):"Auto-greet off; quota tracking continues."):(error?String(error)+" · ":"")+(attempted?"Last greeting attempt at "+clock(attempted):"Codex quota recovery status");
+  const why=automationOff?offPollError||offPersistenceError:error;
+  describe(node,why?String(why).slice(0,80):automationOff?"Quota tracking continues":attempted?"Last attempt at "+clock(attempted):"");
 }
 document.addEventListener?.("pointerdown",event=>{const view=$("#dashboard-view");if(dashboardState.open&&view&&!view.contains?.(event.target))closeDashboard();});
 /* ---------- chat rows (layer 1) ---------- */
@@ -1793,7 +1833,7 @@ function contextHTML(chat,warning=null) {
   const windowTone=pct==null?'':pct>75?'err':pct>50?'attn':'',tone=[windowTone,warning?.tone].includes('err')?'err':windowTone||warning?.tone||'';
   const delta=runwayContextDelta(chat,pair),deltaText=delta==null?'':'; change since previous sample '+(delta>0?'+':'')+fmt(delta)+' tokens';
   const title='Context occupancy: '+String(tokens)+' / '+(windowSize==null?'window size unknown':String(windowSize))+' tokens'+deltaText;
-  return '<span class="ctx-tokens" title="'+esc(title)+'"><span class="runway-context-fraction"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+(windowSize==null?'—':fmt(windowSize))+'</span></span></span>';
+  return '<span class="ctx-tokens" role="img" aria-label="'+esc(title)+'"><span class="runway-context-fraction"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+(windowSize==null?'—':fmt(windowSize))+'</span></span></span>';
 }
 function runwayStatus(chat, rolled=rollup(chat)) {
   if(rolled.word&&rolled.word!=="—")return rolled.word;
@@ -1860,12 +1900,12 @@ function rowHTML(chat) {
 }
 const RUNWAY_BRANCH_ICON='<svg class="runway-branch-icon" viewBox="0 0 12 12" aria-hidden="true"><circle cx="3" cy="2.5" r="1.4"/><circle cx="3" cy="9.5" r="1.4"/><circle cx="9" cy="3.5" r="1.4"/><path d="M3 3.9v4.2M9 4.9c0 1.9-2.6 1.6-5.2 3.2"/></svg>';
 // A search shows everything it can match, open tree or not (see treeOpen). Nested levels open with their chat.
-const foldFacts=(open,agents)=>({open,count:agents.length,waiting:agents.filter(runwayWaiting).length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
+const foldFacts=(open,agents)=>({open,count:agents.length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
 function runwayFoldHTML(chat,fold) {
   if(!fold)return '';
-  const count=fold.count+' agent'+(fold.count===1?'':'s'),waiting=fold.waiting?', '+fold.waiting+' waiting':'',failed=fold.failed?', '+fold.failed+' failed':'';
+  const count=fold.count+' agent'+(fold.count===1?'':'s'),failed=fold.failed?', '+fold.failed+' failed':'';
   // The arrow is a sign, after the whole label. On a chat it is also the keyboard's way in.
-  const label=esc(count+waiting+failed),inside='<span class="runway-fold-count">'+count+'</span>'+(waiting?'<span class="runway-fold-waiting">'+waiting+'</span>':'')+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
+  const label=esc(count+failed),inside='<span class="runway-fold-count">'+count+'</span>'+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
   return hasTreeParent(chat)?'<span data-runway-slot="fold" class="runway-fold is-open" aria-label="'+label+'">'+inside+'</span>':'<button type="button" data-runway-slot="fold" class="runway-fold" data-action="fold" data-key="'+esc(chat.key)+'" aria-expanded="'+fold.open+'" aria-label="'+label+'">'+inside+'</button>';
 }
 
@@ -1899,11 +1939,11 @@ function runwayWorkspaceLeaf(workspace) {
 const runwayScratch = (chat,path) => {const kind=chat.workspace?chat.workspaceKind:chat.root?.workspaceKind;return kind!=='project'&&(['codex-chat','per-chat'].includes(kind)||/(?:^|[\\/])\.t3[\\/]scratch(?:[\\/]|$)/i.test(path||'')||chat.provider==='Claude'&&/^(?:[A-Z]:\\|\/)?scratch$/i.test(path||''));};
 function runwayActivityMarkup(label,fullText=label) {
   if(!label)return '';
-  return '<span data-runway-slot="activity" class="runway-workspace runway-activity" title="'+esc(fullText)+'" aria-label="'+esc(label)+'">'+esc(label)+'</span>';
+  return '<span data-runway-slot="activity" class="runway-workspace runway-activity" aria-label="'+esc(fullText)+'">'+esc(label)+'</span>';
 }
 function runwayActivityHTML(chat) {
   const evidence=runwayActivityEvidence(chat),labels={searching:'Searching files',reading:'Reading file',editing:'Editing file',testing:'Running checks',running_command:'Running command',running_code:'Running code',inspecting:'Inspecting page',coordinating:'Messaging agent',checking_data:'Checking data',using_tool:'Using tool',waiting:'Waiting for result',reading_output:'Checking output',searching_web:'Searching web',thinking:'Reasoning'};
-  const activeChild=(chat.descendants||[]).some(child=>['running','compacting'].includes(runwayActivityEvidence(child).status));
+  const activeChild=(chat.descendants||[]).some(child=>['running','compacting','waiting'].includes(runwayActivityEvidence(child).status));
   if(evidence.status==='running'&&evidence.activity){
     const {kind}=evidence.activity;let label=labels[kind];
     if(!label)return '';
@@ -1924,7 +1964,7 @@ function runwayStatusGlyph(status) {
   return '<svg class="runway-state-glyph is-'+type+'" viewBox="0 0 12 12" aria-hidden="true">'+glyph+'</svg>';
 }
 function runwayStatusDot(status,tone) {
-  return '<svg class="runway-status-dot" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="'+esc(status)+'" title="'+esc(status)+'"><circle cx="4" cy="4" r="3.2"/></svg>';
+  return '<svg class="runway-status-dot" width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="'+esc(status)+'"><circle cx="4" cy="4" r="3.2"/></svg>';
 }
 // Orchestration job titles ("# [Project] Luna · task — long goal (continue #2)") become "Luna · task".
 // Codex titles a thread with its whole first prompt; keep only the first line/heading.
@@ -1958,64 +1998,59 @@ function runwayTitle(chat,agent=false) {
 function runwayTelemetryHTML(chat,agent=false,fold=null) {
   const currentEvidence=runwayCurrentEvidenceFresh()||chat.retainedRun===true;
   const st=ownState(chat);
-  const childWaiting=(chat.descendants||[]).some(runwayWaiting),childRunning=(chat.descendants||[]).some(runwayRunning);
+  // A waiting subagent counts as a working one here.
+  const childActive=(chat.descendants||[]).some(runwayActive);
   const ownCurrent=runwayWaiting(chat)||runwayRunning(chat)||(!runwayTerminated(chat)&&recentFail(chat));
   const effectiveStatus=runwayEffectiveStatus(chat);
-  const tone=runwayWaiting(chat)?'attn':effectiveStatus==='compacting'&&runwayRunning(chat)?'info':runwayRunning(chat)?'live':effectiveStatus==='failed'?'mute':ownCurrent?'err':childWaiting?'attn':childRunning?'live':'mute';
+  const tone=runwayWaiting(chat)?'attn':effectiveStatus==='compacting'&&runwayRunning(chat)?'info':runwayRunning(chat)?'live':effectiveStatus==='failed'?'mute':ownCurrent?'err':childActive?'live':'mute';
   const statusMissing=(chat.status===undefined||chat.status===null||String(chat.status).trim()==='')&&chat.executionStatus===undefined;
-  const statusUnavailable=!currentEvidence||((chat.status==='unknown'||statusMissing||chat.statusSource==='unavailable')&&!childWaiting&&!childRunning&&!runwayRunning(chat));
-  const status=chat.retainedRun===true&&chat.stateDetail==='stopped'?'Stopped':statusUnavailable?(currentEvidence?'Status unknown':''):runwayWaiting(chat)?'Waiting':!ownCurrent&&childWaiting?'Waiting':!ownCurrent&&childRunning?'Agents running':runwayRunning(chat)?effectiveStatus==='compacting'?'Compacting':'Running':chat.executionStatus!==undefined?effectiveStatus==='needs-input'?'Waiting':effectiveStatus==='idle'?'Idle':effectiveStatus==='failed'?runwayStatus({...chat,status:'failed'},ownState({...chat,status:'failed'})):'':runwayStatus(chat,st);
+  const statusUnavailable=!currentEvidence||((chat.status==='unknown'||statusMissing||chat.statusSource==='unavailable')&&!childActive&&!runwayRunning(chat));
+  const status=chat.retainedRun===true&&chat.stateDetail==='stopped'?'Stopped':statusUnavailable?(currentEvidence?'Status unknown':''):runwayWaiting(chat)?'Waiting':!ownCurrent&&childActive?'Agents running':runwayRunning(chat)?effectiveStatus==='compacting'?'Compacting':'Running':chat.executionStatus!==undefined?effectiveStatus==='needs-input'?'Waiting':effectiveStatus==='idle'?'Idle':effectiveStatus==='failed'?runwayStatus({...chat,status:'failed'},ownState({...chat,status:'failed'})):'':runwayStatus(chat,st);
   const modelText=runwayModelLabel(chat);
   const modelChanged=runwayModelRecentlyChanged(chat);
   const modelEvent=state.modelVersions.get(chat.key||[chat.provider,chat.id].join(':'))?.highlightEventAt;
    const modelColor=chat.provider==='Claude'?'is-claude-model':'is-codex-model';
    const modelName=currentEvidence&&modelText&&chat.model&&!chat.telemetryUnavailable?'<span data-runway-slot="model-name" class="runway-model-name '+modelColor+(modelChanged?' model-changed':'')+'"'+(modelChanged&&modelEvent?' data-model-change-at="'+modelEvent+'"':'')+'>'+esc(modelText)+'</span>':'';
-   const modelHTML=modelName||fold?'<span data-runway-slot="model" class="runway-telemetry-model" title="'+esc(modelName?modelText:'')+'">'+modelName+runwayFoldHTML(chat,fold)+'</span>':'';
+   const modelHTML=modelName||fold?'<span data-runway-slot="model" class="runway-telemetry-model">'+modelName+runwayFoldHTML(chat,fold)+'</span>':'';
   const directionText=runwayMessageDirection(chat);
   const statusCode=runwayWaiting(chat)?'needs-input':effectiveStatus;
   const messageCapable=Boolean(agent&&hasTreeParent(chat)),hasRecentMessage=currentEvidence&&messageCapable&&runwayAgentHasNewMessage(chat);
   const messageAge=hasRecentMessage?runwayMessageAge(chat):null,messageAt=hasRecentMessage?stamp(chat.latestMessageAt):0;
-  const messageContents=hasRecentMessage?'<span data-runway-slot="message" class="runway-message-indicator" data-message-at="'+messageAt+'" style="--message-age:-'+Math.max(0,messageAge||0)+'ms" title="Recent message'+(directionText?' · '+directionText:'')+' · visible for 10 seconds" aria-label="Recent message'+(directionText?' · '+directionText:'')+'">'+ICON.message+'<span class="runway-message-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>':'';
+  const messageContents=hasRecentMessage?'<span data-runway-slot="message" class="runway-message-indicator" data-message-at="'+messageAt+'" style="--message-age:-'+Math.max(0,messageAge||0)+'ms" aria-label="Recent message'+(directionText?' · '+directionText:'')+'">'+ICON.message+'<span class="runway-message-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>':'';
   const messageLane='<span data-runway-slot="message-lane" class="runway-message-slot">'+messageContents+'</span>';
   const activityHTML=runwayActivityHTML(chat);
   const displayTitle=runwayTitle(chat,agent);
-  const resumeBadge=Number.isSafeInteger(chat.resumeCount)&&chat.resumeCount>=2?'<span class="runway-resume-badge" title="Resumed '+chat.resumeCount+' times" aria-label="Resumed '+chat.resumeCount+' times">\u21bb'+chat.resumeCount+'</span>':'';
+  const resumeBadge=Number.isSafeInteger(chat.resumeCount)&&chat.resumeCount>=2?'<span class="runway-resume-badge" aria-label="Resumed '+chat.resumeCount+' times">\u21bb'+chat.resumeCount+'</span>':'';
   const fullTitle=agent?agentLabel(chat):runwayFirstLine(chat.title||'Untitled');
-  let titleHTML='<span data-runway-slot="title" class="'+(agent?'runway-agent-name':'r-title')+'" title="'+esc(fullTitle)+'" aria-label="'+esc(fullTitle)+'">'+'<span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</span>';
-  const warning=costWarning(chat),context=contextHTML(chat,warning),cold=!childRunning&&!childWaiting&&coldLeft(chat)>0;
-  const canonicalDescendant=child=>{const rows=state.forest?.rows||[],seen=new Set();let node=child;while(node?.canonicalParentKey&&!seen.has(node.key)){seen.add(node.key);if(node.canonicalParentKey===chat.key)return true;node=rows.find(row=>row.key===node.canonicalParentKey);}return false;};
-  const waitingTarget=runwayWaiting(chat)?chat:(!ownCurrent&&childWaiting&&!chat.canonicalParentKey?(chat.descendants||[]).find(child=>runwayWaiting(child)&&canonicalDescendant(child)):null);
+  const titleHTML='<span data-runway-slot="title" class="'+(agent?'runway-agent-name':'r-title')+'" aria-label="'+esc(fullTitle)+'">'+'<span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</span>';
+  const warning=costWarning(chat),context=contextHTML(chat,warning),cold=!childActive&&coldLeft(chat)>0;
+  const waitingTarget=runwayWaiting(chat)?chat:null;
   const waitingLabel=waitingTarget?(isCodexChat(waitingTarget)?'Open waiting chat to answer ':'Show question for ')+(waitingTarget.title||runwayTitle(waitingTarget,hasTreeParent(waitingTarget))):'';
-  // A root whose child is waiting shows a yellow title; that title opens the waiting child's question, like the status link does.
-  const titleWaitingTarget=!agent&&childWaiting&&!runwayWaiting(chat)&&!chat.canonicalParentKey?(chat.descendants||[]).find(child=>runwayWaiting(child)&&canonicalDescendant(child)):null;
-  if(titleWaitingTarget){const label=(isCodexChat(titleWaitingTarget)?'Open waiting chat to answer ':'Show question for ')+(titleWaitingTarget.title||runwayTitle(titleWaitingTarget,hasTreeParent(titleWaitingTarget)));titleHTML='<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="'+esc(titleWaitingTarget.key)+'" aria-label="'+esc(fullTitle+': '+label)+'" title="'+esc(fullTitle+' · '+(isCodexChat(titleWaitingTarget)?'Open the waiting subagent':'Show the pending question'))+'"><span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</button>';}
   {
     const stateIcon=status==='Agents running'||cold?'':runwayStatusGlyph(status==='Waiting'?'needs-input':status==='Compacting'?'compacting':status==='Running'||status==='Agents running'?'running':statusCode);
     // An idle row is only here to warn, so it says how long the chat has been idle.
     const visibleStatus=cold&&status==='Idle'&&stamp(chat.executionTerminalAt)?'Idle '+Math.floor((Date.now()-stamp(chat.executionTerminalAt))/60000)+'m':status;
-     const stateContent=status?((status==='Waiting'&&waitingTarget?stateIcon+'<button class="runway-state-word runway-waiting-link" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'" title="'+(isCodexChat(waitingTarget)?'Open this waiting chat':'Show the pending question')+'">Waiting</button>':stateIcon+'<span class="runway-state-word">'+esc(visibleStatus)+'</span>')):'';
+     const stateContent=status?((status==='Waiting'&&waitingTarget?stateIcon+'<button class="runway-state-word runway-waiting-link" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'">Waiting</button>':stateIcon+'<span class="runway-state-word">'+esc(visibleStatus)+'</span>')):'';
     const treeAnchor='<span data-runway-slot="tree-anchor" class="runway-name-status runway-refined-tree-anchor t-'+tone+'" aria-hidden="true">'+(status?runwayStatusDot(status,tone):'')+'</span>';
-    const elapsedTarget=ownCurrent||chat.retainedRun===true?chat:waitingTarget;
+    const elapsedTarget=ownCurrent||chat.retainedRun===true?chat:null;
     const elapsed=currentEvidence&&elapsedTarget&&!statusUnavailable?runwayStateElapsed(elapsedTarget):'';
     // Subagents: the name dot carries the status, so the status column shows the timer in the dot's tone instead of a word.
     // A waiting subagent's timer stays the control that opens its question.
     const agentElapsedHTML=elapsed?'<span data-runway-slot="elapsed" class="runway-refined-elapsed">'+esc(elapsed)+'</span>':'';
-    const agentStateContent=status==='Waiting'&&waitingTarget?'<button class="runway-waiting-link runway-status-timer" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'" title="'+(isCodexChat(waitingTarget)?'Open this waiting chat':'Show the pending question')+'">'+(agentElapsedHTML||'Waiting')+'</button>':agentElapsedHTML?'<span class="runway-status-timer" title="'+esc(status)+'">'+agentElapsedHTML+'<span class="sr-only"> '+esc(status)+'</span></span>':'';
+    const agentStateContent=status==='Waiting'&&waitingTarget?'<button class="runway-waiting-link runway-status-timer" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'">'+(agentElapsedHTML||'Waiting')+'</button>':agentElapsedHTML?'<span class="runway-status-timer">'+agentElapsedHTML+'<span class="sr-only"> '+esc(status)+'</span></span>':'';
     // Parents and subagents share one status cell: a tone-coloured timer when there is one, the word otherwise.
     const timerMode=agent||(Boolean(agentElapsedHTML)&&elapsed!=='—'&&['Running','Waiting','Compacting'].includes(status));
     const request=chat.lastRequest||chat.latestRequest||{},input=safeNumber(request.input),cached=safeNumber(request.cached);
     const cachePercent=currentEvidence&&!chat.telemetryUnavailable&&!chat.metricsUnavailable&&input>0&&cached!=null?Math.round(cached*100/input):null;
     const workspace=chat.workspace||chat.root?.workspace,workspacePath=runwayWorkspacePath(workspace),workspaceLeaf=runwayWorkspaceLeaf(workspace);
     const inherited=!chat.workspace&&Boolean(chat.root?.workspace);
-    const workspaceTitle=(chat.workspaceKind==='codex-chat'?'Per-chat working folder; not a project checkout · ':inherited?'Inherited workspace · ':'Workspace · ')+workspacePath;
-    const workspaceLabel=(inherited?'Inherited workspace: ':'Workspace: ')+workspacePath;
+    const workspaceLabel=(chat.workspaceKind==='codex-chat'?'Per-chat working folder, not a project checkout: ':inherited?'Inherited workspace: ':'Workspace: ')+workspacePath;
     // Drive first, one line: the leaf keeps the drive as its start and truncates at the end.
     const drive=/^[A-Za-z]:[\\/]/.test(workspacePath)?workspacePath.slice(0,2):'';
     const leaf=runwayScratch(chat,workspacePath)?'scratch':workspaceLeaf;
-    // The branch says which work this is; the folder is the fallback and stays in the tooltip.
+    // The branch says which work this is; the folder is the fallback, and a screen reader hears both.
     const branch=typeof chat.branch==='string'?chat.branch.trim():'';
-    const branchTitle=(isCodexChat(chat)?'Branch when this session started · ':'Branch · ')+branch+(workspacePath?'\n'+workspaceTitle:'');
-    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(branchTitle)+'" aria-label="'+esc('Branch: '+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" title="'+esc(workspaceTitle)+'" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
+    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc((isCodexChat(chat)?'Branch when this session started: ':'Branch: ')+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
     const contextValue=context?'<span data-runway-slot="context" class="runway-refined-context">'+context+'</span>':'';
     // Without a token count the cache share has nothing to be a share of.
     // A coloured token count says why in the same colour: the cost warning, else how full the window is.
@@ -2024,32 +2059,32 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const reasonTone=warning?.tone==='err'||windowTone==='err'?'err':warning?.tone||windowTone;
     // Past the model's window both facts share the second line, each in its own colour.
     const over=pair.tokens!=null&&pair.windowSize>0&&pair.tokens>pair.windowSize;
-    const overValue=!over||!context?'':'<span data-runway-slot="cache" class="runway-refined-cache t-err'+(warning?' is-over-cost':'')+'" title="'+esc('Over this model\u2019s context limit.'+(warning?' '+warning.title:''))+'">'+(warning?'Over \u00b7 <span class="runway-context-cost t-'+warning.tone+'">'+esc(warning.text)+'</span>':'Over limit')+'</span>';
-    const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" title="'+esc(warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'" title="'+esc(cachePercent==null?'':'Cache '+cachePercent+'%')+'">'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
+    const overValue=!over||!context?'':'<span data-runway-slot="cache" class="runway-refined-cache t-err'+(warning?' is-over-cost':'')+'" role="img" aria-label="'+esc('Over this model\u2019s context limit.'+(warning?' '+warning.title:''))+'">'+(warning?'Over \u00b7 <span class="runway-context-cost t-'+warning.tone+'">'+esc(warning.text)+'</span>':'Over limit')+'</span>';
+    const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" role="img" aria-label="'+esc(warning.text+'. '+warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'"'+(cachePercent==null?'':' role="img" aria-label="'+full+'% full. Cache '+cachePercent+'%"')+'>'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
     const visibleActivityHTML=!timerMode&&status&&['Compacting','Waiting for input','Agents running'].some(label=>activityHTML===runwayActivityMarkup(label))?'':activityHTML;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
     const awaitingSample=!contextValue&&!cacheValue&&ownCurrent&&currentEvidence&&!chat.telemetryUnavailable;
-    const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" title="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';
+    const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" role="img" aria-label="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';
     const failed=effectiveStatus==='failed'&&!runwayWaiting(chat)&&!runwayRunning(chat);
     const provider=chat.provider==='Claude'?'cl':'cx';
     const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
     const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" style="'+glowStyle(chat.key)+'" aria-hidden="true"><b></b></i>').join('');
-     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
+     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
 
 function runwayQuestionPopover(chat) {
   if(!runwayCurrentEvidenceFresh()||chat?.telemetryUnavailable)return '';
   if(!chat||!runwayWaiting(chat))return '';
-  if(!isCodexChat(chat)&&!chat.pendingQuestion)return '<div class="runway-question-panel"><button class="runway-question-close" data-action="close-popover" aria-label="Close" title="Close">×</button><div class="runway-question-full">Waiting for your approval in Claude.</div></div>';
+  if(!isCodexChat(chat)&&!chat.pendingQuestion)return '<div class="runway-question-panel"><button class="runway-question-close" data-action="close-popover" aria-label="Close">×</button><div class="runway-question-full">Waiting for your approval in Claude.</div></div>';
   if(!chat.pendingQuestion)return '';
   if(!isCodexChat(chat)){
     const command=resumeCommand(chat);
-    return '<div class="runway-question-panel"><button class="runway-question-close" data-action="close-popover" aria-label="Close question" title="Close question">×</button><div class="runway-question-full">'+richText(chat.pendingQuestion)+'</div>'+plainOptionsHTML(chat.pendingOptions)+(command?'<button class="q-open" data-action="copy" data-copy="'+esc(command)+'" title="'+esc(command)+'">'+ICON.copy+'<span>Copy resume command</span>'+ICON.check+'</button>':'')+'</div>';
+    return '<div class="runway-question-panel"><button class="runway-question-close" data-action="close-popover" aria-label="Close question">×</button><div class="runway-question-full">'+richText(chat.pendingQuestion)+'</div>'+plainOptionsHTML(chat.pendingOptions)+(command?'<button class="q-open" data-action="copy" data-copy="'+esc(command)+'" aria-label="'+esc('Copy resume command: '+command)+'">'+ICON.copy+'<span>Copy resume command</span>'+ICON.check+'</button>':'')+'</div>';
   }
-  const choices=(chat.pendingOptions||[]).length?optionsHTML(chat.pendingOptions,chat.id):'<button class="q-open" data-action="open" data-thread="'+esc(chat.id)+'" title="Open this chat in Codex">'+ICON.open+'<span>Open in Codex to answer</span>'+ICON.check+'</button>';
-  return '<div class="runway-question-panel"><button class="runway-question-close" data-action="close-popover" aria-label="Close question" title="Close question">×</button><div class="runway-question-full">'+richText(chat.pendingQuestion)+'</div>'+choices+'</div>';
+  const choices=(chat.pendingOptions||[]).length?optionsHTML(chat.pendingOptions,chat.id):'<button class="q-open" data-action="open" data-thread="'+esc(chat.id)+'">'+ICON.open+'<span>Open in Codex to answer</span>'+ICON.check+'</button>';
+  return '<div class="runway-question-panel"><button class="runway-question-close" data-action="close-popover" aria-label="Close question">×</button><div class="runway-question-full">'+richText(chat.pendingQuestion)+'</div>'+choices+'</div>';
 }
 function statStripHTML(stats, {live, fin=false, lead=""}={}) {
   const num=(value,label,cls)=>'<span class="s '+cls+'"><b>'+(value==null?"—":esc(value))+'</b> <i>'+label+'</i></span>';
@@ -2061,7 +2096,7 @@ function statStripHTML(stats, {live, fin=false, lead=""}={}) {
 function filesHTML(stats) {
   const c=stats.changes;
   if(!c)return '<span class="s s-file"><b>'+(stats.files==null?"—":esc(stats.files))+'</b> <i>files</i></span>';
-  const part=(n,sign,cls,word)=>'<b class="fc '+cls+(n?"":" zero")+'" title="'+n+" "+word+'">'+sign+n+'</b>';
+  const part=(n,sign,cls,word)=>'<b class="fc '+cls+(n?"":" zero")+'" aria-label="'+n+" "+word+'">'+sign+n+'</b>';
   return '<span class="s s-file">'+part(c.created,"+","fc-add","created")+part(c.modified,"~","fc-mod","modified")+part(c.deleted,"−","fc-del","deleted")+' <i>files</i></span>';
 }
 function agentStats(chat) {
@@ -2120,8 +2155,8 @@ function renderQuietLine(groups) {
   line.hidden=!groups.length;
   const quiet=groups.filter(rows=>rows.some(runwayQuiet)).length,stopped=groups.length-quiet;
   const label=[quiet?quiet+' quiet':'',stopped?stopped+' stopped':''].filter(Boolean).join(' · ');
-  const open=state.quietOpen,html=!groups.length?'':'<div class="quiet-head"><button class="quiet-toggle" data-action="quiet-toggle" aria-expanded="'+open+'" title="Quiet chats may still be working">'+label+'</button>'+
-    '<button class="quiet-dismiss" data-action="quiet-dismiss" aria-label="Hide these chats" title="Hide until they do something new"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button></div>'+
+  const open=state.quietOpen,html=!groups.length?'':'<div class="quiet-head"><button class="quiet-toggle" data-action="quiet-toggle" aria-expanded="'+open+'" aria-label="'+label+'. Quiet chats may still be working">'+label+'</button>'+
+    '<button class="quiet-dismiss" data-action="quiet-dismiss" aria-label="Hide these chats until they do something new"><svg class="ic" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button></div>'+
     (open?'<div class="quiet-rows">'+groups.flatMap(rows=>rows.map(chat=>'<div class="quiet-row'+(hasTreeParent(chat)?' quiet-child':'')+'"><span>'+esc(chat.title||chat.agentName||'Chat')+'</span><span>'+(runwayQuiet(chat)?'Quiet ':'Stopped ')+Math.floor((Date.now()-stamp(quietToken(chat)))/60000)+'m</span></div>')).join('')+'</div>':'');
   if(line._html!==html){
     const focused=line.contains?.(document.activeElement)&&document.activeElement.dataset?.action;
@@ -2146,7 +2181,8 @@ function trayEntries(chat, query) {
   for(const agent of agents){let parent=treeParentKey(agent),seen=new Set([agent.key]);while(parent!==chat.key&&!visible.has(parent)&&all.has(parent)&&!seen.has(parent)){seen.add(parent);parent=treeParentKey(all.get(parent));}if(!visible.has(parent))parent=chat.key;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(agent);}
   const entries=[];
   const below=agent=>(children.get(agent.key)||[]).flatMap(child=>[child,...below(child)]);
-  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(true,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));visit(agent,depth+1);}}
+  // rail: the parent has a later sibling, so its level's line runs beside this card.
+  function visit(parent,depth=1,rail=false){(children.get(parent.key)||[]).forEach((agent,index,siblings)=>{const fold=children.has(agent.key)?foldFacts(true,below(agent)):null,entry=agentRowEntry(agent,query,parent.key,depth,fold);if(rail)entry.cls+=' has-rail';entries.push(entry);visit(agent,depth+1,index<siblings.length-1);});}
   visit(chat);
   // Later cards sit under earlier ones, so each needs its place in the stack.
   entries.forEach((entry,index)=>{entry.attrs.style+=';--i:'+Math.min(index,28);});
@@ -2182,7 +2218,6 @@ function updateChatEl(el, chat, query) {
   if(state.runwaySnapshotPainted&&previousQuestionToken!==undefined&&questionToken&&previousQuestionToken!==questionToken)
     runwayMotionOnce(el,'question-arrived','runway-question-arrival','.runway-refined-title>.r-title,.runway-refined-title>.runway-agent-name,.runway-refined-status .runway-state-glyph');
   el.dataset.questionToken=questionToken;
-  row.title=chat.title||"";
   const has=chat.descendants.some(isVisibleAgent);
   tray.hidden=!has;
   cls(el,'has-agents',has);cls(el,'is-folded',has&&!treeOpen(chat.key));
@@ -2276,7 +2311,7 @@ function renderChats(providers) {
         root:root.key,agents:root.descendants.some(isVisibleAgent),
         key:chat.key,provider:chat.provider,active:evidenceFresh&&runwayActive(chat)&&!chat.telemetryUnavailable&&chat.statusSource!=='unavailable',subagent:hasTreeParent(chat),
         ended:runwayTerminated(chat)||Boolean(stamp(chat.executionTerminalAt))||!chat.telemetryUnavailable&&chat.statusSource!=='unavailable'&&['idle','failed'].includes(chat.provider==='Claude'&&chat.statusSource==='transcript'?normalizeStatus(chat.status):runwayEffectiveStatus(chat)),
-        waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,questionId:runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
+        waiting:chat===root&&runwayWaiting(chat),questionToken:chat===root&&runwayWaiting(chat)?questionDismissToken(chat):null,questionId:chat===root&&runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
       runStartedAt:stamp(chat.activeRunStartedAt)||(chat.provider==='Claude'?stamp(chat.executionSince):0)||(chat.telemetryUnavailable?notch.workStates.get(chat.key)?.runStartedAt:0),latestMessageAt:stamp(chat.latestMessageAt),latestMessageDirection:chat.latestMessageDirection,
       activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt)),
     }));
@@ -2301,11 +2336,11 @@ function renderChats(providers) {
   }
   const hidden=forest.roots.length-roots.length;
   const count=$("#chat-count");
-  if(count){count.textContent=String(roots.length);count.title=hidden>0&&!query.active?hidden+" older hidden":"";}
+  if(count){count.textContent=String(roots.length);if(hidden>0&&!query.active)count.setAttribute?.('aria-label',roots.length+", "+hidden+" older hidden");else count.removeAttribute?.('aria-label');}
   const result=$("#result-count");if(result)result.textContent=roots.length+" / "+forest.roots.length;
   const hiddenToggle=$('#hidden-chats-toggle');if(hiddenToggle){const hiddenCount=state.hiddenChats.size;hiddenToggle.hidden=!hiddenCount;hiddenToggle.textContent=(state.showHidden?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(state.showHidden));}
   const warm=providers.find(p=>p.cacheWarmth)?.cacheWarmth,rule=$("#warm-rule");
-  if(rule){rule.textContent=warm?"warm ≤"+Math.round(warm.warmSeconds/60)+"m":"";rule.title=warm?"Reply within "+Math.round(warm.warmSeconds/60)+"m to keep the cache · cold after "+runSpan(warm.coldSeconds).replace(" 00m","h").replace(/^(\d+)h (\d+)m$/,"$1h $2m")+(warm.learned?" · learned from "+warm.samples+" resumes":""):"";}
+  if(rule){rule.textContent=warm?"warm ≤"+Math.round(warm.warmSeconds/60)+"m":"";if(warm)rule.setAttribute?.('aria-label',"Reply within "+Math.round(warm.warmSeconds/60)+"m to keep the cache · cold after "+runSpan(warm.coldSeconds).replace(" 00m","h").replace(/^(\d+)h (\d+)m$/,"$1h $2m")+(warm.learned?" · learned from "+warm.samples+" resumes":""));else rule.removeAttribute?.('aria-label');}
   const seg=$("#window-seg");if(seg?.style)seg.style.setProperty("--i",String(WINDOWS.indexOf(state.windowDays)));
   document.querySelectorAll?.("[data-days]").forEach(b=>b.setAttribute?.("aria-pressed",String(Number(b.dataset.days)===state.windowDays)));
   const list=$("#chat-list");if(!list)return;
@@ -2377,14 +2412,14 @@ function analyticsHTML(snapshot) {
     const tokens=safeNumber(model.tokens),requests=safeNumber(model.observedRequests),sub=safeNumber(model.subagentTokens),subRequests=safeNumber(model.subagentRequests);
     const share=tokens>0&&sub!=null?Math.round(sub*100/tokens)+"% subagent tokens":sub===0?"0% subagent tokens":"subagent split unavailable";
     const requestShare=requests>0&&subRequests!=null?" · "+Math.round(subRequests*100/requests)+"% subagent requests":"";
-    return '<div class="an-model"><span class="an-model-name" title="'+esc(model.model)+'">'+esc(shortModel(model.model))+'</span><span class="an-model-tokens">'+fmt(tokens)+' tok</span><span class="an-model-meta">'+(requests==null?"— requests observed":fmt(requests)+" requests observed")+' · '+share+requestShare+'</span></div>';
+    return '<div class="an-model"><span class="an-model-name" aria-description="'+esc(model.model)+'">'+esc(shortModel(model.model))+'</span><span class="an-model-tokens">'+fmt(tokens)+' tok</span><span class="an-model-meta">'+(requests==null?"— requests observed":fmt(requests)+" requests observed")+' · '+share+requestShare+'</span></div>';
   }).join("")+ '</div><div class="an-note">'+esc(provider.modelUsageNote||"Model totals count local token-counter deltas; first-seen baselines may be incomplete.")+'</div>':'<div class="an-empty">Model and subagent totals unavailable. They appear after local token-counter events are recorded.</div>';
   const html='<button class="an-head" data-action="analytics" aria-expanded="'+state.analyticsOpen+'" aria-controls="analytics-panel"><span class="an-title">Analytics</span><span class="an-range">local · 31d</span></button>'+
     '<div id="analytics-panel" class="an-panel"'+(state.analyticsOpen?"":" hidden")+'><div class="an-grid">'+
-    '<div class="an-card" title="Recorded local session token counters; may omit usage before a session first appeared"><span class="an-label">Tracked tokens</span><span class="an-value">'+fmt(total)+'</span></div>'+
-    '<div class="an-card" title="Highest current window usage among returned Codex chats; not a historical peak"><span class="an-label">Usage now · '+contexts.length+' sampled</span><span class="an-value">'+esc(contextValue)+'</span></div>'+
-    '<div class="an-card" title="Share of recorded input represented by cache reads"><span class="an-label">Cache reuse</span><span class="an-value">'+(cache&&safeNumber(cache.percent)!=null?Math.round(cache.percent)+"% · "+fmt(cache.read)+" tokens":"unavailable")+'</span></div>'+
-    '<div class="an-card" title="List-price estimate from observed cache counters; not billed cost"><span class="an-label">Estimated cache savings</span><span class="an-value">'+(cache&&safeNumber(cache.cacheSavings)!=null?money(cache.cacheSavings):"unavailable")+'</span></div></div>'+
+    '<div class="an-card" aria-description="Recorded sessions only"><span class="an-label">Tracked tokens</span><span class="an-value">'+fmt(total)+'</span></div>'+
+    '<div class="an-card" aria-description="Highest chat now, not a peak"><span class="an-label">Usage now · '+contexts.length+' sampled</span><span class="an-value">'+esc(contextValue)+'</span></div>'+
+    '<div class="an-card" aria-description="Input read from cache"><span class="an-label">Cache reuse</span><span class="an-value">'+(cache&&safeNumber(cache.percent)!=null?Math.round(cache.percent)+"% · "+fmt(cache.read)+" tokens":"unavailable")+'</span></div>'+
+    '<div class="an-card" aria-description="List-price estimate, not billed"><span class="an-label">Estimated cache savings</span><span class="an-value">'+(cache&&safeNumber(cache.cacheSavings)!=null?money(cache.cacheSavings):"unavailable")+'</span></div></div>'+
     '<div class="an-note">'+esc(coverage)+(provider?.source?" Source: "+esc(provider.source)+".":"")+'</div>'+advice+modelHTML+'</div>';
   return html;
 }
@@ -2417,7 +2452,7 @@ function acceptSnapshotCache(snapshot,now=Date.now()){
 }
 function refreshControlTitle(){
   const parts=[];if(state.refreshing||state.loading||state.initialBootstrapPending)parts.push('Loading usage');
-  parts.push(state.refreshedAt?'Last successful refresh at '+clock(state.refreshedAt):'No usage read yet');
+  parts.push(state.refreshedAt?'Read at '+clock(state.refreshedAt):'No usage read yet');
   const cache=state.snapshotCache;
   if(state.snapshotCacheInvalid)parts.push('Snapshot metadata unavailable');
   else if(cache){if(cache.stale)parts.push('Snapshot stale · '+runSpan(cache.ageSeconds));if(cache.building)parts.push('Snapshot building');if(cache.lastFailureCategory)parts.push('Snapshot build failed: '+cache.lastFailureCategory);}
@@ -2432,7 +2467,6 @@ function renderUpdatedMarker() {
   const stale=dataIsStale(),text=stale?"Updated "+ageShort(state.lastOkAt)+" ago":"";
   if(marker.textContent!==text)marker.textContent=text;
   marker.hidden=!stale;
-  if(marker.title!==(stale?"Elapsed times are frozen at the last update":""))marker.title=stale?"Elapsed times are frozen at the last update":"";
   document.body?.classList?.toggle("data-stale",stale);
 }
 function renderTitle(providers) {
@@ -2441,7 +2475,7 @@ function renderTitle(providers) {
   renderUpdatedMarker();
   // The clock carries what the Refresh button said: loading, and why data is old or missing.
   const age=$("#toolbar-clock");if(!age)return;
-  age.title=refreshControlTitle();age.setAttribute?.("aria-busy",String(Boolean(state.refreshing||state.loading||state.initialBootstrapPending)));
+  describe(age,refreshControlTitle());age.setAttribute?.("aria-busy",String(Boolean(state.refreshing||state.loading||state.initialBootstrapPending)));
 }
 const PHASES={account_changed:"Account changed, re-arm to keep greeting",waiting_for_exhaustion:"waiting for limit",armed_waiting_for_reset:"armed for reset",reset_observed_sending:"sending",needs_login:"sign-in expired",blocked_weekly:"held · weekly used",greeting_sent:"greeting sent",keepalive_scheduled:"scheduled",greeting_verifying:"verifying"};
 function applyIdentityPayload(payload) {
@@ -2469,10 +2503,11 @@ function watcherPopoverHTML(name) {
   const phase=automationOff?"off":!watcher.enabled?"off":!watcher.running?"stopped":esc(PHASES[w.phase]||w.phase);
   const err=automationOff?(watcher.persistenceError||w.lastPollError):(watcher.persistenceError||w.lastPollError||w.lastError);
   const rows=[];if(phase)rows.push(['phase',phase]);if(next)rows.push(['next',dayWord(next*1000)+' '+clock(next*1000)]);if(last)rows.push(['last',clock(last)+(verified?' <span class="t-live">✓</span>':'')]);const fails=safeNumber(w.failedAttempts);if(fails!=null)rows.push(['fails',String(fails)]);
-  return (rows.length?'<dl class="pop-facts">'+rows.map(([label,value])=>'<dt>'+label+'</dt><dd>'+value+'</dd>').join('')+(err?'<dt>error</dt><dd class="t-err" title="'+esc(err)+'">'+esc(err)+'</dd>':'')+'</dl>':'')+policyWarningHTML()+'<button class="ghost" data-action="reset-settings">Reset action settings</button>';
+  return (rows.length?'<dl class="pop-facts">'+rows.map(([label,value])=>'<dt>'+label+'</dt><dd>'+value+'</dd>').join('')+(err?'<dt>error</dt><dd class="t-err">'+esc(err)+'</dd>':'')+'</dl>':'')+policyWarningHTML()+'<button class="ghost" data-action="reset-settings">Reset action settings</button>';
 }
 function openPopover(html, anchor, {focus=true}={}) {
   const pop=$("#popover");if(!pop)return;
+  closeResetPanel({updateNotch:false});
   cleanupPopoverPlacement(pop);state.parkedQuestion=null;
   pop.innerHTML=html;pop.hidden=false;
   state.popover=anchor;
@@ -2516,7 +2551,7 @@ function parkQuestion() {
   closePopover({updateNotch:false});notch.manual=notch.keyboardInspecting;state.parkedQuestion=parked;
 }
 function restoreParkedQuestion() {
-  const parked=state.parkedQuestion;if(!parked||state.popover||dashboardState.open||dashboardState.closing||dashboardState.swapping)return;
+  const parked=state.parkedQuestion;if(!parked||state.popover||resetPanel.open||dashboardState.open||dashboardState.closing||dashboardState.swapping)return;
   const chat=state.forest?.rows.find(item=>item.key===parked.key);
   if(!chat||!runwayWaiting(chat)||!chat.pendingQuestion||isCodexChat(chat)||!runwayCurrentEvidenceFresh()){state.parkedQuestion=null;return;}
   const f=questionFacts(chat);if(f.id!==parked.id||f.at!==parked.at||f.text!==parked.text||f.options!==parked.options){state.parkedQuestion=null;return;}
@@ -2526,7 +2561,7 @@ function restoreParkedQuestion() {
   openQuestion(chat,button,{focus:false,expand:false});
 }
 // A question opens inside the widget, under its own row; the rows below move down to make room.
-// The asking chat's own row, wherever the click came from (a parent's yellow title opens its subagent's question).
+// The asking chat's own row, wherever the click came from.
 function questionRowFor(anchor) {
   const key=anchor?.dataset?.key;if(!key)return null;
   const list=$('#chat-list');
@@ -2592,6 +2627,211 @@ function closePopover({restoreFocus=false,updateNotch=true}={}) {
   if(restoreFocus&&wasQuestion&&hadFocus)restoreQuestionFocus(anchor);
 }
 
+/* ---------- using a banked limit reset ---------- */
+// "Use reset" ignores the click or key that opened the panel: nothing counts this soon after the buttons appear.
+const RESET_ARM_MS=500,RESET_SEEN_MS=700,RESET_POLL_MS=2000;
+const resetName=provider=>provider==='claude'?'Claude':'Codex';
+const resetFlow=provider=>resetFlows[provider]||(resetFlows[provider]={view:{type:'loading'},flying:false,unseen:false,loading:null,seen:null,ack:null});
+const resetPause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function resetCall(name,value,ms) {
+  const api=window.pywebview?.api;
+  if(typeof api?.[name]!=='function')return Promise.reject(new Error('Resets are unavailable.'));
+  return waitForBridge(api[name](value),ms,'Resets timed out.');
+}
+const resetManage=request=>resetCall('reset_manage',request,15000);
+function openResetPanel(provider,anchor) {
+  const flow=resetFlow(provider);
+  if(resetPanel.open&&resetPanel.provider===provider){if(flow.flying)closeResetPanel({restoreFocus:true});else focusResetPanel();return;}
+  const held=resetPanel.open?resetPanel.mode:notch.mode==='inspect'?'inspect':'controls';
+  closeResetPanel({updateNotch:false});closePopover({updateNotch:false});
+  Object.assign(resetPanel,{open:true,provider,anchor,mode:held});
+  // A use still running, or one that ended while the panel was closed, is shown as it is.
+  if(!flow.flying&&!flow.unseen)flow.view={type:'loading'};
+  flow.unseen=false;renderResetPanel();focusResetPanel();
+  if(!flow.flying&&flow.view.type==='loading')void loadResetOffer(provider);
+}
+function closeResetPanel({restoreFocus=false,updateNotch=true}={}) {
+  if(!resetPanel.open)return;
+  const node=$('#reset-panel'),{provider,anchor}=resetPanel,active=document.activeElement;
+  const hadFocus=!active||active===document.body||node?.contains?.(active);
+  clearTimeout(resetPanel.timer);resetPanel.timer=null;
+  Object.assign(resetPanel,{open:false,provider:null,anchor:null});
+  if(node){node.hidden=true;node.textContent='';}
+  acknowledgeReset(provider);
+  if(updateNotch)setNotch(notch.expanded);
+  if(restoreFocus&&hadFocus){
+    const icon=anchor?.isConnected&&!anchor.hidden?anchor:document.querySelector?.('.rr-banked[data-provider="'+provider+'"]:not([hidden])');
+    (icon||$('#dashboard-open'))?.focus?.({preventScroll:true});
+  }
+}
+// A notice is forgotten only after it was on screen, and only once the panel is gone: forgetting it
+// earlier would make the buttons beside it stale.
+function acknowledgeReset(provider) {
+  const flow=resetFlow(provider),id=flow.seen;
+  if(!id||flow.flying)return;
+  flow.seen=null;
+  flow.ack=resetManage({action:'acknowledge',provider,notice:id}).catch(()=>{});
+}
+function showReset(provider,view) {
+  const flow=resetFlow(provider);
+  flow.view=view;
+  if(resetPanel.open&&resetPanel.provider===provider)renderResetPanel();else if(view.type!=='loading')flow.unseen=Boolean(view.result);
+}
+const resetMessage=(text,extra={})=>({type:'message',text:String(text||''),...extra});
+// Every reply that is not a list of resets to use.
+function resetReplyView(reply,result) {
+  if(!reply||typeof reply.status!=='string'||reply.status==='retryable')return resetMessage(reply?.error||"Couldn't read resets right now.",{again:true,result});
+  const notice=reply.notice&&typeof reply.notice==='object'?reply.notice:null;
+  const view=resetMessage(reply.message,{result,notice,noticeId:notice?.id||(typeof reply.notice==='string'?reply.notice:null)});
+  if(reply.status==='unreadable'){view.warning=reply.clearWarning||'';view.clear=Boolean(view.warning);view.again=!view.clear;return view;}
+  if(reply.status==='none'&&reply.count>0)view.detail=reply.count+(reply.count===1?' reset':' resets')+' on your account.';
+  view.again=Boolean(reply.resumable)||['account_changed','expired_offer','stale','unavailable','busy','cleared','sign_in','codex_sign_in'].includes(reply.status);
+  return view;
+}
+function resetOfferView(reply,lead='') {
+  if(reply?.status==='ready'&&Array.isArray(reply.resets)&&reply.resets.length)
+    return {type:'offer',offer:reply,lead,notice:reply.notice||null,noticeId:reply.notice?.id||null};
+  return resetReplyView(reply,false);
+}
+async function loadResetOffer(provider) {
+  const flow=resetFlow(provider);
+  if(flow.loading)return;
+  showReset(provider,{type:'loading'});
+  flow.loading=(async()=>{
+    await flow.ack;
+    for(let tries=0;;tries++){
+      let reply;
+      try{reply=await resetCall('reset_offer',provider,60000);}catch(error){return resetMessage("Couldn't read resets right now.",{again:true});}
+      if(reply?.status!=='working')return resetOfferView(reply);
+      showReset(provider,{type:'working'});
+      // After a reload a use may still be running: ask for its result, never send another.
+      const first=await resetManage({action:'status',provider}).catch(()=>null);
+      if(first?.status==='working'){flow.flying=true;try{return await awaitResetResult(provider);}finally{flow.flying=false;}}
+      if(tries>=2)return resetMessage(reply.message,{again:true});
+      await resetPause(RESET_POLL_MS);
+    }
+  })();
+  const view=await flow.loading;
+  flow.loading=null;showReset(provider,view);
+}
+async function awaitResetResult(provider) {
+  for(let failures=0;;){
+    await resetPause(RESET_POLL_MS);
+    let reply=null;
+    try{reply=await resetManage({action:'status',provider});}catch{}
+    if(!reply||typeof reply.status!=='string'||reply.status==='retryable'){
+      if(++failures>=10)return resetMessage("Couldn't confirm it. The reset may have been used.",{again:true,result:true});
+      continue;
+    }
+    failures=0;
+    if(reply.status==='working')continue;
+    // Nothing on record: the request never became a use here, so only a new look can say more.
+    if(reply.status==='idle')return resetMessage('That took too long. Check the resets again.',{again:true,result:true});
+    return resetReplyView(reply,true);
+  }
+}
+async function useReset(provider,token) {
+  const flow=resetFlow(provider);
+  if(flow.flying)return;
+  flow.flying=true;flow.view={type:'working',offer:flow.view.offer};lockResetPanel('Using the reset\u2026');
+  let view;
+  try{
+    const reply=await resetCall('reset_use',token,60000);
+    if(reply?.status==='working')view=await awaitResetResult(provider);
+    else if(reply?.status==='stale'&&reply.offer){
+      view=resetOfferView(reply.offer,reply.message);view.result=true;
+      if(view.type==='message')view.detail=reply.message;
+    }else view=resetReplyView(reply,true);
+  }catch{view=await awaitResetResult(provider);}
+  flow.flying=false;showReset(provider,view);
+}
+async function manageReset(provider,request) {
+  const flow=resetFlow(provider);
+  if(flow.flying)return;
+  flow.flying=true;lockResetPanel();
+  let view;
+  try{view=resetReplyView(await resetManage(request),true);}
+  catch{view=resetMessage("Couldn't read resets right now.",{again:true,result:true});}
+  flow.flying=false;showReset(provider,view);
+}
+// Text only ever goes in as text: titles and messages come from outside.
+function resetNode(tag,className,...children) {
+  const node=document.createElement(tag);
+  if(className)node.className=className;
+  for(const child of children)if(child!==null&&child!==undefined&&child!=='')node.append(child);
+  return node;
+}
+function resetButton(label,className,act,{armed=false,disabled=false}={}) {
+  const node=resetNode('button',className,label),shown=Date.now();
+  node.type='button';node.disabled=disabled;
+  node.addEventListener('click',()=>{if(node.disabled||armed&&Date.now()-shown<RESET_ARM_MS)return;act();});
+  return node;
+}
+function resetUsageLine(offer) {
+  const usage=offer.usage||{},parts=[['5-hour',usage.fiveHour],['weekly',usage.weekly]].filter(([,value])=>safeNumber(value)!=null).map(([label,value])=>label+' '+Math.round(value)+'%');
+  const chats=safeNumber(offer.continues)||0;
+  return [parts.length?parts.join(', ')+' used':'',chats>0?'This will also continue '+chats+(chats===1?' chat':' chats'):''].filter(Boolean).join('. ');
+}
+function resetRow(provider,row,locked) {
+  const at=safeNumber(row.expiresAt),left=safeNumber(row.left);
+  const meta=[left!=null?left+' left':'',at?(left!=null?'expires ':'Expires ')+new Date(at*1000).toLocaleDateString([], {month:'short',day:'numeric'}):''].filter(Boolean).join(', ');
+  return resetNode('li','rp-row',
+    resetNode('div','rp-what',resetNode('div','rp-kind',String(row.title||'Limit reset')),
+      resetNode('div','rp-text',String(row.text||'')),resetNode('div','rp-text',meta),
+      row.resume?resetNode('div','rp-note',String(row.resumeText||'')):null),
+    resetButton('Use reset','rp-use',()=>void useReset(provider,row.token),{armed:true,disabled:locked}));
+}
+function renderResetPanel() {
+  const node=$('#reset-panel');if(!node||!resetPanel.open)return;
+  const provider=resetPanel.provider,flow=resetFlow(provider),view=flow.view,locked=flow.flying;
+  const inside=node.contains?.(document.activeElement);
+  node.textContent='';node.hidden=false;node.className='reset-panel provider-'+provider;
+  const asks=view.type!=='message'||(view.offer?.resets||[]).length>0;
+  const title=resetNode('h2','rp-title',asks?'Use a ':'',resetNode('span','rp-provider',resetName(provider)),asks?' reset?':' reset');
+  title.id='reset-title';node.append(title);
+  const note=text=>{if(text)node.append(resetNode('p','rp-note',String(text)));};
+  const offer=view.offer,rows=offer?.resets||[],close=()=>closeResetPanel({restoreFocus:true});
+  const actions=[];let quiet='';
+  if(view.type==='confirm-stop'){
+    note(view.row.stopWarning);
+    actions.push(resetButton('Back','rp-plain',()=>showReset(provider,view.back)),
+      resetButton('Stop retrying','rp-use',()=>void manageReset(provider,{action:'stop',token:view.row.token}),{armed:true,disabled:locked}));
+  }else{
+    note(view.lead);note(view.notice?.message);
+    if(rows.length){
+      const list=resetNode('ul','rp-rows');
+      for(const row of rows)list.append(resetRow(provider,row,locked));
+      node.append(list);quiet=resetUsageLine(offer);
+      const resume=rows.find(row=>row.resume);
+      if(resume)actions.push(resetButton('Stop retrying this one','rp-plain',()=>showReset(provider,{type:'confirm-stop',row:resume,back:view}),{disabled:locked}));
+    }
+    if(view.type==='message'){note(view.text);note(view.detail);note(view.warning);}
+    if(view.clear)actions.push(resetButton('Clear','rp-plain',()=>void manageReset(provider,{action:'clear',provider}),{armed:true,disabled:locked}));
+    if(view.again)actions.push(resetButton('Check again','rp-plain',()=>void loadResetOffer(provider),{disabled:locked}));
+    if(view.type==='loading')quiet='Checking\u2026';
+    if(view.type==='working')quiet=offer?'Using the reset\u2026':'Still working.';
+  }
+  const cancel=resetButton(view.type==='message'?'Close':'Cancel','rp-plain rp-cancel',close,{disabled:locked});
+  const status=resetNode('p','rp-quiet',quiet);status.setAttribute('role','status');
+  node.append(resetNode('div','rp-foot',status,...actions,cancel));
+  if(inside)focusResetPanel();
+  clearTimeout(resetPanel.timer);resetPanel.timer=null;
+  if(view.noticeId)resetPanel.timer=setTimeout(()=>{if(resetPanel.open&&resetPanel.provider===provider&&!document.hidden)flow.seen=view.noticeId;},RESET_SEEN_MS);
+  scheduleNotchSize();
+}
+function focusResetPanel() {
+  const node=$('#reset-panel');if(!node||node.hidden)return;
+  const cancel=node.querySelector?.('.rp-cancel');
+  (cancel&&!cancel.disabled?cancel:node).focus?.({preventScroll:true});
+}
+// Locked where it stands, so nothing moves: every button off and the quiet line says why.
+function lockResetPanel(text) {
+  const node=$('#reset-panel');if(!node||!resetPanel.open)return;
+  for(const button of node.querySelectorAll('button'))button.disabled=true;
+  const quiet=node.querySelector('.rp-quiet');if(quiet&&text)quiet.textContent=text;
+  node.focus?.({preventScroll:true});
+}
+
 /* ---------- render ---------- */
 function initialActiveSource(snapshot){
   if(!runwayCurrentEvidenceFresh())return null;
@@ -2603,7 +2843,7 @@ function initialActiveSource(snapshot){
       if(!state.showHidden&&state.hiddenChats.has(root.key))continue;
       for(const chat of [root,...root.descendants]){
         if(!runwayActive(chat)||chat.telemetryUnavailable||chat.statusSource==='unavailable')continue;
-        candidates.push({provider:provider.name,waiting:runwayWaiting(chat),activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))});
+        candidates.push({provider:provider.name,waiting:chat===root&&runwayWaiting(chat),activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))});
       }
     }
   }
@@ -3119,14 +3359,24 @@ async function openInCodex(thread, button) {
     return true;
   } catch {return false;}
 }
+// Why an answer did not go through, as one visible line under the choices; a screen reader hears it once.
+function questionFailure(button, text) {
+  const box=button?.closest?.('.q-opts');if(!box)return;
+  box.querySelector('.q-fail')?.remove();
+  if(!text)return;
+  const line=document.createElement('span');line.className='q-action-note q-fail';line.setAttribute('role','alert');
+  line.textContent=text.length>60?text.slice(0,59).trimEnd()+'…':text;
+  box.appendChild(line);
+}
 async function copyAndOpenAnswer(thread, answer, button) {
   if(!thread||!answer||button?.disabled)return;
   if(button)button.disabled=true;
   const copied=await copyText(answer);
   const opened=await openInCodex(thread);
   if(button){
+    questionFailure(button,opened?"":"Could not open Codex. Open the task to choose.");
     button.classList.add(opened?"opened":"send-failed");
-    button.title=opened?"Codex task opened. Select this choice in its question prompt; the choice was "+(copied?"also copied.":"not copied."):"Could not open Codex. Open the task and select this choice in its question prompt.";
+    button.setAttribute?.('aria-label',opened?"Codex task opened. Select this choice in its question prompt; the choice was "+(copied?"also copied.":"not copied."):"Could not open Codex. Open the task and select this choice in its question prompt.");
     setTimeout(()=>{button.disabled=false;},1000);
   }
 }
@@ -3138,13 +3388,16 @@ async function queueAnswer(thread, message, button) {
   try {
     const result=await waitForBridge(api.queue_message(thread,message),20000,"Queue status unknown. Check the Codex task before retrying.");
     if(!result?.ok){
-      if(button){button.classList.add("send-failed");button.title=result.error||"Could not queue this message.";}
+      questionFailure(button,String(result?.error||"Could not queue this message."));
+      if(button){button.classList.add("send-failed");button.setAttribute?.('aria-label',result.error||"Could not queue this message.");}
       return result;
     }
-    if(button){button.classList.add("sent");button.title=result.detail||"Queued for the next turn. This does not answer the pending question.";const label=button.querySelector("span");if(label)label.textContent="Queued";}
+    questionFailure(button,"");
+    if(button){button.classList.add("sent");button.setAttribute?.('aria-label',result.detail||"Queued for the next turn. This does not answer the pending question.");const label=button.querySelector("span");if(label)label.textContent="Queued";}
     return result;
   } catch {
-    if(button){button.classList.add("send-failed");button.title="Queue status unknown. Check the Codex task before retrying.";}
+    questionFailure(button,"Queue status unknown. Check Codex before retrying.");
+    if(button){button.classList.add("send-failed");button.setAttribute?.('aria-label',"Queue status unknown. Check the Codex task before retrying.");}
     return {ok:false,status:"unknown"};
   } finally {if(button&&!button.classList.contains("sent"))setTimeout(()=>{button.disabled=false;},1000);}
 }
@@ -3235,6 +3488,7 @@ function handleClick(event) {
   if(action==='source'){setSource(button.dataset.source);return;}
   if(action==='dashboard'){openDashboard();return;}
   if(action==='keep-open'){void toggleKeepOpen();return;}
+  if(action==='use-reset'){openResetPanel(button.dataset.provider,button);return;}
 
   if(action==="pin"){togglePin(key);closePopover();queueSelectionRefresh();}
   else if(action==="copy"){copyText(button.dataset.copy,button);closePopover();return;}
@@ -3268,9 +3522,12 @@ function handleClick(event) {
   if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));
 }
 function handleKey(event) {
+  // A held Enter must not press what it just opened, or whatever took the focus after it.
+  if(event.repeat&&(event.key==='Enter'||event.key===' ')&&event.target?.closest?.('#reset-panel,button.rr-banked')){event.preventDefault();return;}
   const typing=/INPUT|TEXTAREA/.test(event.target?.tagName||"");
   if(event.key==="Escape"){
     if(dashboardState.open||dashboardState.closing){event.preventDefault();event.stopImmediatePropagation?.();closeDashboard();return;}
+    if(resetPanel.open){closeResetPanel({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();return;}
     if(state.popover){closePopover({restoreFocus:true});event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
     if(state.searchOpen){openSearch(false);event.preventDefault();event.stopImmediatePropagation?.();if(state.snapshot)renderChats(treeProvidersFor(state.snapshot));return;}
     return;

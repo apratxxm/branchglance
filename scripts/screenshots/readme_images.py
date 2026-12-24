@@ -3,14 +3,17 @@
 Needs Playwright, Pillow and Microsoft Edge. For each of widget and insights it writes an .svg that
 moves pictures of the page about with CSS, so every screen plays it at its own rate, and a still .png
 (for readers who turn motion off) to docs/images.
+
+No size of the app is written here. The films are drawn on a canvas of fixed width, the page is
+captured at whatever pixel ratio fills it, and every position is read from the page.
 """
 
+import ast
 import base64
 import copy
 import datetime as dt
 import functools
 import io
-import re
 from pathlib import Path
 import threading
 from http.server import ThreadingHTTPServer
@@ -20,93 +23,66 @@ from playwright.sync_api import sync_playwright
 
 from fixture_server import Handler, fixtures
 
-OUT = Path(__file__).resolve().parents[2] / "docs" / "images"
-SCALE = 1.75
-# Share of each provider's tokens by model, then of each model's tokens by kind of work.
-MODELS = {"Codex": [("gpt-6.2-sol", .46), ("gpt-6-luna", .38), ("gpt-6.1-terra", .16)],
-          "Claude": [("claude-opus-5-5", .71), ("claude-haiku-5-5", .21), ("claude-sonnet-5-5", .08)]}
-KINDS = {"gpt-6.2-sol": {"review": .72, "research": .28}, "gpt-6-luna": {"build": .66, "check": .34},
-         "gpt-6.1-terra": {"build": .7, "chore": .3}, "claude-opus-5-5": {"lead": .68, "review": .2, "design": .12},
-         "claude-haiku-5-5": {"check": .55, "chore": .45}, "claude-sonnet-5-5": {"design": 1}}
-# Dollars for a million tokens, after caching.
-RATE = {"gpt-6.2-sol": .9, "gpt-6-luna": .35, "gpt-6.1-terra": .5,
-        "claude-opus-5-5": 1.1, "claude-haiku-5-5": .18, "claude-sonnet-5-5": .6}
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "docs" / "images"
+SCALE = 1.75  # screenshot pixels for one unit of a film's canvas
+WIDGET_WIDE, INSIGHTS_WIDE = 600, 720  # how wide each window is drawn, in canvas units, whatever its size in the app
+# The stats fixture's models, renamed to the ones the Insights fixture uses, so both pictures agree.
+MODELS = {"claude-opus-5-5": "claude-opus-5-6", "gpt-6.1-sol": "gpt-6.2-sol"}
+CLOCK = "10:52 AM"
+# The chats as (minutes running, what it is doing, context used in thousands). "ask" is waiting for an answer.
+SESSION = {"lead": (13, "thinking", 83), "worker": (11, "testing", 79), "question": (9, "thinking", 44),
+           "review": (9, "checking_data", 31), "docs": (16, "editing", 65), "docs-review": (2, "thinking", 14)}
+ASKS = {**SESSION, "question": (9, "ask", 44)}
+CHAT = "Claude:lead"  # the chat the pointer rests on; it is the first in the list
+CURSOR = """<path d="M2 2v18.5l4.6-4.2 3 7 3.2-1.4-3-6.8h6.2z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/>"""
+
+
+def app_sizes():
+    """The window sizes widget.py asks for, read without importing the desktop app."""
+    wanted, found = {"COMPACT_NOTCH_SIZES", "PAGE_WIDTH"}, {}
+    for node in ast.parse((ROOT / "token_tracker" / "widget.py").read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in wanted:
+            found[node.targets[0].id] = ast.literal_eval(node.value)
+    return found
 
 
 def payloads():
     data = fixtures()
     for provider in data["/api/stats"]["providers"]:
         for chat in provider["chats"]:
-            chat["model"] = {"gpt-6.1-terra": "gpt-6-luna", "gpt-6.1-sol": "gpt-6.2-sol"}.get(chat["model"], chat["model"])
-            chat["contextModel"] = chat["model"]
-    rows = []
-    for provider in data["/api/insights"]["providers"]:
-        split = MODELS[provider["name"]]
-        rate = sum(share * RATE[model] for model, share in split)
-        for point in provider["series"]:
-            point["tokens"] *= 55
-            point["apiEquivalentCost"] = round(point["tokens"] * rate / 1e6, 2)
-        total = sum(point["tokens"] for point in provider["series"])
-        provider["totals"].update(tokens=total, apiEquivalentCost=round(total * rate / 1e6, 2), costPartial=False,
-                                  unpricedModels=[], sessions=112, subagentsActive=87, activeHours=94, cacheHitRate=91)
-        provider["models"] = [{"name": model, "tokens": round(total * share),
-                               "apiEquivalentCost": round(total * share * RATE[model] / 1e6, 2)} for model, share in split]
-        rows += [{"provider": provider["name"], "modelId": model, "kind": kind,
-                  "totalTokens": round(total * share * part), "costComplete": True, "unpricedTokens": 0,
-                  "knownCostUsd": round(total * share * part * RATE[model] / 1e6, 2)}
-                 for model, share in split for kind, part in KINDS[model].items()]
-    now = dt.datetime.now(dt.timezone.utc).isoformat()
-    data["/api/insights"]["generatedAt"] = now
-    data["/api/ledger"] = {"range": "30d", "rows": rows, "coverage": {"status": "complete"}, "service": {"state": "ready"}}
+            chat["model"] = chat["contextModel"] = MODELS.get(chat["model"], chat["model"])
+    data.update({"/api/ledger": {"ok": True}, "/api/features": {"ok": True, "features": {}},
+                 "/api/statusline": {"ok": True, "connected": False},
+                 "/api/ledger/status": {"ok": True, "state": "live", "pendingBytes": 0, "purging": [], "lastPurge": None, "collect": {}}})
     return data
 
 
-def open_page(browser, base, mode, width, height):
-    page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=SCALE)
+def open_page(browser, base, mode, width, height, ratio):
+    context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=ratio, reduced_motion="reduce")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{base}/runway.html?review=1&capture={mode}")
-    page.add_style_tag(content="#dashboard-view{max-width:none!important;width:100%!important;}")
     page.wait_for_function("window.__tokenTrackerTest && document.querySelector('#dashboard-open')")
     page.evaluate("""() => {
       const t = window.__tokenTrackerTest;
       document.addEventListener('click', t.handleClick); document.addEventListener('keydown', t.handleKey);
     }""")
     page.wait_for_timeout(1500)
-    return page
+    return page, errors
 
 
-# A working session: the clock, the limits used, and the chats with (minutes running, what it is doing,
-# context used). "ask" is a chat waiting for an answer.
-SESSION = [
-    ("10:51 AM", (33, 23), {"lead": (12, "checking_data", 78), "worker": (10, "testing", 66), "question": (8, "thinking", 39),
-                            "review": (8, "checking_data", 28), "docs": (15, "testing", 63), "docs-review": (1, "thinking", 9)}),
-    ("10:52 AM", (33, 23), {"lead": (13, "thinking", 83), "worker": (11, "testing", 79), "question": (9, "thinking", 44),
-                            "review": (9, "checking_data", 31), "docs": (16, "editing", 65), "docs-review": (2, "thinking", 14)}),
-    ("10:54 AM", (34, 24), {"lead": (15, "thinking", 89), "worker": (13, "editing", 108), "question": (11, "editing", 52),
-                            "review": (11, "testing", 34), "docs": (18, "editing", 68), "docs-review": (4, "checking_data", 18)}),
-    ("10:56 AM", (35, 24), {"lead": (17, "thinking", 94), "worker": (15, "editing", 131), "question": (13, "ask", 58),
-                            "review": (13, "testing", 36), "docs": (20, "editing", 70), "docs-review": (5, "checking_data", 21)}),
-    ("10:57 AM", (36, 24), {"lead": (18, "checking_data", 97), "worker": (16, "testing", 136), "question": (14, "editing", 61),
-                            "review": (14, "thinking", 39), "docs": (21, "testing", 73), "docs-review": (6, "testing", 24)}),
-    ("10:58 AM", (37, 25), {"lead": (19, "checking_data", 103), "worker": (17, "testing", 142), "question": (15, "editing", 67),
-                            "review": (15, "thinking", 43), "docs": (22, "testing", 78), "docs-review": (7, "testing", 28)}),
-]
-ASKING = 3
-CURSOR = """<path d="M2 2v18.5l4.6-4.2 3 7 3.2-1.4-3-6.8h6.2z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/>"""
-
-
-def snapshot(base, limits, chats):
-    """The fixture's live data with only these chats, at this point of the session."""
+def snapshot(base, chats):
+    """The fixture's live data with only these chats, doing this."""
     now = dt.datetime.now(dt.timezone.utc)
     ago = lambda minutes: (now - dt.timedelta(minutes=minutes)).isoformat()
     data = copy.deepcopy(base)
     data["generatedAt"] = ago(0)
-    for provider, used in zip(data["providers"], limits):
-        provider["fiveHour"]["percent"] = used
+    for provider in data["providers"]:
         provider["limitsUpdatedAt"] = ago(0)
-        kept = []
+        provider["chats"] = [chat for chat in provider["chats"] if chat["id"] in chats]
         for chat in provider["chats"]:
-            if chat["id"] not in chats:
-                continue
             minutes, doing, context = chats[chat["id"]]
             ask = doing == "ask"
             chat.update(status="needs input" if ask else "running", executionStatus="waiting" if ask else "running",
@@ -116,19 +92,7 @@ def snapshot(base, limits, chats):
                         contextTokens=context * 1000, contextPercent=round(context * 1e5 / chat["contextWindow"]),
                         pendingQuestion="Which session expiry should I use?" if ask else None,
                         pendingQuestionAt=ago(.2) if ask else None)
-            kept.append(chat)
-        provider["chats"] = kept
-    started = chats["lead"][0]
-    for provider in data["providers"]:
-        for window in ("fiveHour", "weekly"):
-            provider[window]["resetAt"] -= (started - SESSION[0][2]["lead"][0]) * 60
-    shown = {chat["key"] for provider in data["providers"] for chat in provider["chats"]}
-    data["graph"]["edges"] = {key: parent for key, parent in data["graph"]["edges"].items() if key in shown}
     return data
-
-
-def smooth(t):
-    return t * t * (3 - 2 * t)
 
 
 MARGIN = 24
@@ -182,7 +146,7 @@ class Film:
 
 
 def picture(image, box=None, style=""):
-    """Part of a screenshot (left, top, right, bottom in page pixels) as an SVG image in its own place."""
+    """Part of a screenshot (left, top, right, bottom in canvas units) as an SVG image in its own place."""
     left, top, right, bottom = box or (0, 0, image.width / SCALE, image.height / SCALE)
     piece, out = image.crop(tuple(round(edge * SCALE) for edge in (left, top, right, bottom))), io.BytesIO()
     piece.save(out, "webp", quality=92, method=6)
@@ -190,15 +154,23 @@ def picture(image, box=None, style=""):
             f'href="data:image/webp;base64,{base64.b64encode(out.getvalue()).decode()}"/>')
 
 
-def changed(before, after, box):
-    """The part of box where two screenshots differ, in page pixels, or None."""
+# Whole multiples of four units are whole screenshot pixels at this scale, so pieces are never resampled.
+def down(value):
+    return int(value // 4) * 4
+
+
+def up(value):
+    return -int(-value // 4) * 4
+
+
+def changed(before, after, box=None):
+    """The part of box where two screenshots differ, in canvas units, or None."""
+    box = box or (0, 0, before.width / SCALE, before.height / SCALE)
     crop = tuple(round(edge * SCALE) for edge in box)
     found = ImageChops.difference(before.convert("RGB").crop(crop), after.convert("RGB").crop(crop)).getbbox()
     if not found:
         return None
     left, top, right, bottom = (edge / SCALE for edge in found)
-    # Whole multiples of four page pixels are whole screenshot pixels at this scale, so nothing is resampled.
-    down, up = (lambda v: int(v // 4) * 4), (lambda v: -int(-v // 4) * 4)
     return (max(box[0], down(box[0] + left)), max(box[1], down(box[1] + top)),
             min(box[2], up(box[0] + right)), min(box[3], up(box[1] + bottom)))
 
@@ -207,192 +179,240 @@ def opened(png):
     return Image.open(io.BytesIO(png)).convert("RGBA")
 
 
-def widget(browser, base, stats):
-    """Pictures of the tree at each line of the session, one with no chats, the alert's and the close button's places, and its size."""
-    page = open_page(browser, base, "tree", 840, 1000)
-    page.evaluate("""() => {
-      window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); return true; };
-      window.tokenTrackerCloseInspection();
-    }""")
+class Window:
+    """One window of the app on the page, photographed and measured in canvas units."""
 
-    def box(width, height):
+    def __init__(self, page, selector, wide):
+        self.page, self.selector, self.wide = page, selector, wide
+
+    def box(self, selector=None):
+        """(left, top, right, bottom) of an element inside the window, or of the window itself."""
+        frame = self.page.locator(self.selector).bounding_box()
+        spot = self.page.locator(selector).first.bounding_box() if selector else frame
+        unit = self.wide / frame["width"]
+        left, top = (spot["x"] - frame["x"]) * unit, (spot["y"] - frame["y"]) * unit
+        return left, top, left + spot["width"] * unit, top + spot["height"] * unit
+
+    def point(self, x, y):
+        """Where a point of the window, in canvas units, is on the page."""
+        frame = self.page.locator(self.selector).bounding_box()
+        unit = frame["width"] / self.wide
+        return frame["x"] + x * unit, frame["y"] + y * unit
+
+    def shoot(self):
+        self.page.wait_for_timeout(200)
+        return rounded(opened(self.page.screenshot(clip=self.page.locator(self.selector).bounding_box(), animations="disabled", omit_background=True)))
+
+
+def widget(browser, base, stats):
+    """The closed strip, the list with its agents folded and open, before and after one asks, and their places."""
+    sizes = app_sizes()
+    width, viewport = sizes["COMPACT_NOTCH_SIZES"]["rest"][0], sizes["PAGE_WIDTH"]
+
+    def start(ratio):
+        page, errors = open_page(browser, base, "tree", viewport, 1000, ratio)
+        page.evaluate("""() => {
+          window.__sent = []; window.pywebview.api.set_notch = async (...args) => { window.__sent.push(args); return true; };
+          document.body.classList.add('see-through');  // as the Windows app draws it: no panel behind the cards
+          window.tokenTrackerCloseInspection();
+        }""")
+        return page, errors
+
+    def resize(height):
         page.evaluate("([w, h]) => window.tokenTrackerPageBox(w * devicePixelRatio, h * devicePixelRatio, 0)", [width, height])
         page.wait_for_timeout(450)
 
-    def update(row):
-        page.evaluate("data => window.__tokenTrackerTest.render(data)", snapshot(stats, *row[1:]))
+    def fit():
+        # The list asks for a height, and may ask again once it has it.
+        for _ in range(3):
+            resize(page.evaluate("window.__sent.filter(a => a[3] === 'inspect').at(-1)[1]"))
+
+    def update(chats):
+        page.evaluate("data => window.__tokenTrackerTest.render(data)", snapshot(stats, chats))
         page.wait_for_timeout(700)
-        page.evaluate("time => document.querySelectorAll('.compact-clock').forEach(el => { el.textContent = time; })", row[0])
+        page.evaluate("time => document.querySelectorAll('#compact-clock, #toolbar-clock').forEach(el => { el.textContent = time; })", CLOCK)
 
-    def shoot():
-        return rounded(opened(page.screenshot(clip=page.locator(".widget").bounding_box())))
+    def arrange():
+        update(SESSION)
+        # The height the page last asked the window to have while closed.
+        resize(page.evaluate("window.__sent.filter(a => a[3] !== 'inspect').at(-1)[1]"))
 
-    box(600, 126)
-    update(SESSION[0])
+    # A first look only to learn how wide the window is drawn.
+    page, errors = start(1)
+    arrange()
+    ratio = WIDGET_WIDE * SCALE / page.locator(".widget").bounding_box()["width"]
+    page.context.close()
+    page, errors = start(ratio)
+    arrange()
+    window = Window(page, ".widget", WIDGET_WIDE)
+    shots = {"closed": window.shoot()}
     page.evaluate("window.tokenTrackerInspect()")
     page.wait_for_timeout(600)
-    for _ in range(3):
-        # The widget asks for a height, and may ask again once it has it.
-        box(600, page.evaluate("window.__sent.filter(a => a[3] === 'inspect').at(-1)[1]"))
-    shots = []
-    for index, row in enumerate(SESSION):
-        update(row)
-        shots.append(shoot())
-        if index == ASKING:
-            view, count = page.locator(".widget").bounding_box(), page.locator("[data-action='jump-waiting']:visible").first.bounding_box()
-            alert = count["x"] + count["width"] / 2 - view["x"], count["y"] + count["height"] / 2 - view["y"]
-            x = page.locator("#window-close").bounding_box()
-            shut = x["x"] + x["width"] / 2 - view["x"], x["y"] + x["height"] / 2 - view["y"]
-    edges = page.evaluate("""() => { const box = document.querySelector('.widget').getBoundingClientRect();
-      return [...document.querySelectorAll('.runway-refined-row,.runway-agent')].map(el => el.getBoundingClientRect().top - box.top).concat(
-        document.querySelector('.weekly-resets').getBoundingClientRect().top - box.top); }""")
-    update(SESSION[0])
-    page.add_style_tag(content=".chat{visibility:hidden!important}")
-    page.wait_for_timeout(300)
-    return shots, shoot(), (alert, shut), sorted({edge for edge in edges if edge > 72})
+    fit()
+    card, row = f'#chat-list > .chat[data-key="{CHAT}"]', f'#chat-list > .chat[data-key="{CHAT}"] > .row'
+    second = "#chat-list > .chat:nth-child(2)"
+    places = {"head": window.box(".chats")[1], "split": window.box(second)[1]}
+    shots["folded"] = window.shoot()
+
+    def rest_on_chat():
+        left, top, right, bottom = window.box(row)
+        x, y = left + (right - left) * .3, (top + bottom) / 2
+        page.mouse.move(*window.point(x - 8, y))
+        page.mouse.move(*window.point(x, y))
+        page.locator(f"{card}:not(.is-folded)").wait_for()
+        page.wait_for_timeout(600)
+        fit()
+        return x, y
+
+    def leave():
+        page.mouse.move(2, 990)
+        page.locator(f"{card}.is-folded").wait_for()
+        page.wait_for_timeout(600)
+        fit()
+
+    places["chat"] = rest_on_chat()
+    places["opened"] = window.box(second)[1]
+    shots["open"] = window.shoot()
+    update(ASKS)
+    fit()
+    shots["asking"] = window.shoot()
+    leave()
+    shots["folded-asking"] = window.shoot()
+    update(SESSION)
+    rest_on_chat()
+    page.add_style_tag(content="#chat-list .chat{visibility:hidden!important}")
+    shots["empty"] = window.shoot()
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    page.context.close()
+    return shots, places
 
 
-def widget_film(shots, empty, spots, edges, icon):
-    """The icon opens into the tree, a chat asks for an answer, and the widget closes into the icon again."""
-    wide, tall = 600, round(shots[0].height / SCALE)
-    alert, cross = spots
-    film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 7.2)
-    middle = film.width / 2, film.height / 2
-    click, open_at, done, shut = .45, .65, 1.15, 6.0
-    # Cut between rows on whole multiples of four page pixels.
-    rows = [round(edge / 4) * 4 for edge in edges]
-    top, foot = 72, rows[-1] - rows[-1] % 4
-    folded, fold = (film.height - top - (tall - foot)) / 2, foot - top
+def widget_film(shots, places):
+    """The strip opens, the pointer rests on a chat, its agents open, one asks, and everything closes again."""
+    wide = WIDGET_WIDE
+    closed, folded, open_ = (round(shots[name].height / SCALE) for name in ("closed", "folded", "open"))
+    film = Film(wide + 2 * MARGIN, open_ + 2 * MARGIN, 7.6)
+    head, split = down(places["head"]), down(places["split"])
+    foot = open_ - (closed - head)  # where the weekly line starts in the open window
+    delta = open_ - folded  # how much the agents add
+    opened_split = split + delta
+    grew = places["opened"] - places["split"]
+    if delta <= 0 or abs(grew - delta) > 4:
+        raise RuntimeError(f"the open chat grew by {grew} but the window by {delta}")
+    low = foot - delta  # where the weekly line starts while the agents are folded
+    unfold, unfolded, rest_at, spread, ask, leave, fold, shut = .9, 1.4, 1.85, 2.25, 3.6, 5.2, 5.6, 6.35
+    move = lambda y: f"transform:translateY({y}px)"
+    # The chats below make room before the agents show, and close up only once they are gone, so no card covers another.
+    room, shown_at, gone, closing = spread + .3, spread + .5, fold + .15, fold + .45
+    fades = lambda *stops: film.moves(*[(at, f"opacity:{value}") for at, value in stops])
 
-    def unfolds(closed, opened_):
-        return film.moves((0, closed), (open_at, closed), (done, opened_), (shut, opened_), (shut + .45, closed))
+    film.add(f'<g transform="translate({MARGIN} {MARGIN})">')
+    # The list's own background, as tall as the list.
+    part = (low - head) / (foot - head)
+    scale = lambda value: f"transform:scaleY({value:.4f})"
+    film.add(f'<g transform="translate(0 {head})"><g class="{film.moves((unfold, scale(0)), (unfolded, scale(part)), (spread, scale(part)), (room, scale(1)), (gone, scale(1)), (closing, scale(part)), (shut, scale(part)), (shut + .45, scale(0)))}">',
+             f'<g transform="translate(0 {-head})">{picture(shots["empty"], (0, head, wide, foot))}</g></g></g>')
 
-    film.add(f'<g class="{film.moves((0, "opacity:0"), (open_at, "opacity:0"), (open_at + .2, "opacity:1"), (shut + .3, "opacity:1"), (shut + .55, "opacity:0"))}">',
-             f'<g class="{unfolds(f"transform:translate({MARGIN}px,{folded}px)", f"transform:translate({MARGIN}px,{MARGIN}px)")}">')
-    film.add(f'<g transform="translate(0 {top})"><g class="{unfolds("transform:scaleY(0)", "transform:scaleY(1)")}"><g transform="translate(0 {-top})">{picture(empty, (0, top, wide, foot))}</g></g></g>')
-    starts = [0, 2.1, 2.6, 3.1, 4.75, 5.3]
-    parts = {"head": (0, 0, wide, top), "rows": (0, top, wide, foot), "foot": (0, foot, wide, tall)}
+    # The cards come once there is room for them and leave before the list closes.
+    film.add(f'<g class="{fades((unfolded - .1, 0), (unfolded + .2, 1), (shut - .25, 1), (shut - .02, 0))}">')
+    lead, agents = (0, head, wide, split), (0, split, wide, opened_split)
+    for box, stops in ((lead, ((spread - .1, 0), (spread, 1), (closing, 1), (closing + .1, 0))), (agents, ((room, 0), (shown_at, 1), (fold, 1), (gone, 0)))):
+        film.add(f'<g class="{fades(*stops)}">{picture(shots["open"], box)}',
+                 f'<g class="{film.shown(ask, None, .12)}">{picture(shots["asking"], box)}</g></g>')
+    # The folded card lies over the open one until the agents show, and again once they have gone.
+    film.add(f'<g class="{fades((room, 1), (shown_at, 0), (fold, 0), (gone, 1))}">',
+             picture(shots["folded"], lead),
+             f'<g class="{film.shown(ask, None, .12)}">{picture(shots["folded-asking"], lead)}</g></g>')
+    film.add(f'<g class="{film.moves((spread, move(0)), (room, move(delta)), (gone, move(delta)), (closing, move(0)))}">{picture(shots["folded"], (0, split, wide, low))}</g></g>')
 
-    def later(box):
-        for index in range(1, len(shots)):
-            spot = changed(shots[0], shots[index], box)
-            if spot:
-                # It stays until the one after has faded in over it.
-                end = starts[index + 1] + .2 if index + 1 < len(shots) else None
-                film.add(f'<g class="{film.shown(starts[index], end, .18)}">{picture(shots[index], spot)}</g>')
+    # The limits above the list, and the weekly line that the list pushes down.
+    film.add(picture(shots["open"], (0, 0, wide, head)))
+    spot = changed(shots["open"], shots["asking"], (0, 0, wide, head))
+    if spot:
+        film.add(f'<g class="{film.shown(ask, None, .12)}">{picture(shots["asking"], spot)}</g>')
+    film.add(f'<g class="{film.moves((unfold, move(head - foot)), (unfolded, move(-delta)), (spread, move(-delta)), (room, move(0)), (gone, move(0)), (closing, move(-delta)), (shut, move(-delta)), (shut + .45, move(head - foot)))}">',
+             f'{picture(shots["open"], (0, foot, wide, open_))}</g>')
+    # The strip at rest covers all of it at both ends of the loop.
+    film.add(f'<g class="{fades((unfold - .1, 1), (unfold, 0), (shut + .5, 0), (shut + .55, 1))}">{picture(shots["closed"])}</g></g>')
 
-    film.add(picture(shots[0], parts["head"]))
-    later(parts["head"])
-    film.add(f'<g class="{film.moves((0, "opacity:1"), (shut - .25, "opacity:1"), (shut - .02, "opacity:0"), (film.seconds - .02, "opacity:0"), (film.seconds - .01, "opacity:1"))}">')
-    for index, (above, below) in enumerate(zip([top, *rows[1:-1]], [*rows[1:-1], foot])):
-        at = done - .2 + index * .1
-        film.add(f'<g class="{film.moves((0, "opacity:0;transform:translateY(10px)"), (at, "opacity:0;transform:translateY(10px)"), (at + .35, "opacity:1;transform:translateY(0px)"))}">{picture(shots[0], (0, above, wide, below))}</g>')
-    later(parts["rows"])
-    film.add("</g>")
-    film.add(f'<g class="{unfolds(f"transform:translateY({-fold}px)", "transform:translateY(0px)")}">{picture(shots[0], parts["foot"])}')
-    later(parts["foot"])
-    film.add("</g></g></g>")
-    size = icon.width / SCALE
-    film.add(f'<g transform="translate({middle[0]} {middle[1]})"><g class="', film.moves(
-        (0, "opacity:1;transform:scale(1)"), (click - .1, "opacity:1;transform:scale(1)"), (click, "opacity:1;transform:scale(.92)"), (click + .12, "opacity:1;transform:scale(1)"),
-        (open_at + .08, "opacity:0;transform:scale(1.12)"), (shut + .4, "opacity:0;transform:scale(.8)"), (shut + .75, "opacity:1;transform:scale(1)")),
-             f'"><g transform="translate({-size / 2} {-size / 2})">{picture(icon)}</g></g></g>')
-    rest, home = (middle[0] + 150, middle[1] + 120), (middle[0] + 12, middle[1] + 22)
-    bell, close = (MARGIN + alert[0], MARGIN + alert[1] + 3), (MARGIN + cross[0], MARGIN + cross[1] + 3)
-    film.pointer([(0, *home), (open_at + .5, *home), (open_at + 1.2, *rest), (3.3, *rest), (3.95, *bell), (4.8, *bell), (shut - .55, *close), (shut, *close), (shut + .75, *home)],
-                 [(click, *home), (4.1, *bell), (shut - .3, *close)])
+    home = (MARGIN + wide * .72, MARGIN + closed + (open_ - closed) * .55)
+    strip = (MARGIN + wide * .36, MARGIN + head * .72)
+    chat = (MARGIN + places["chat"][0], MARGIN + places["chat"][1])
+    away = (film.width - MARGIN * .8, MARGIN + opened_split)
+    film.pointer([(0, *home), (.25, *home), (unfold - .15, *strip), (unfolded, *strip), (rest_at, *chat), (leave - .4, *chat),
+                  (leave + .2, *away), (shut + .55, *away), (film.seconds - .15, *home)], [])
     film.save("widget")
 
 
-BARE = """() => {
-  // Leave only the graph, on nothing, so that graphs can slide past each other.
-  for (let el = document.querySelector('.dash-stage'); el; el = el.parentElement) {
-    el.style.setProperty('background', 'transparent', 'important');
-    for (const other of el.parentElement?.children || []) if (other !== el && !other.matches('head,style,script,#dash-tooltip') && !other.querySelector('#dash-tooltip')) other.style.setProperty('visibility', 'hidden', 'important');
-  }
-  const style = document.createElement('style');
-  style.textContent = 'html::before,html::after,body::before,body::after,.widget::before,.widget::after,#dashboard-view::before,#dashboard-view::after{display:none!important}';
-  document.head.append(style);
-}"""
-
-
 def insights(browser, base):
-    """The page itself, then each graph on nothing, with what the pointer rests on; and where those places are."""
-    page = open_page(browser, base, "collapsed", 806, 548)
-    page.evaluate("localStorage.setItem('branchglanceInsightsMetric', 'cost'); for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '20'); window.__tokenTrackerTest.openDashboard()")
-    page.wait_for_selector(".dash-point")
-    page.wait_for_timeout(1500)
-    spots, heads, panes = {}, [], []
+    """The three panels at rest, with a day pointed at, chosen, and seen with the pointer away, and their places."""
+    view = "#dashboard-view"
 
-    def middle(selector, index=0):
-        spot = page.locator(selector).nth(index).bounding_box()
-        return spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2
+    def start(ratio, width, height):
+        page, errors = open_page(browser, base, "tree", width, height, ratio)
+        page.evaluate("""() => { localStorage.setItem('branchglanceInsightsMetric', 'cost');
+          for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '200');
+          window.__tokenTrackerTest.openDashboard(); }""")
+        page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
+        page.wait_for_timeout(1500)
+        return page, errors
 
-    def step():
-        page.evaluate("document.querySelector('.dash-arrow[data-dashboard-step=\"1\"]').click()")
-        page.mouse.move(150, 30)
-        page.wait_for_timeout(700)
+    # A first look only to learn how big the window is drawn.
+    viewport = app_sizes()["PAGE_WIDTH"]
+    page, errors = start(1, viewport, 1000)
+    size = page.locator(view).bounding_box()
+    page.context.close()
+    page, errors = start(INSIGHTS_WIDE * SCALE / size["width"], viewport, 1000)
+    window = Window(page, view, INSIGHTS_WIDE)
+    days = page.locator("#dashboard-insights [data-id=days] g[data-s^='b:']")
+    day = f"#dashboard-insights [data-id=days] g[data-s='b:{round((days.count() - 1) * .75)}']"
+    left, top, right, bottom = window.box(day)
+    spots = {"day": ((left + right) / 2, top + (bottom - top) * .8)}
+    # Somewhere nothing answers the pointer: the margin beside the panels.
+    spots["aside"] = (6, window.box("#dashboard-insights .i-g")[1])
 
-    spots["arrow"] = middle('.dash-arrow[data-dashboard-step="1"]')
-    page.mouse.move(150, 30)
-    for _ in range(3):
-        page.wait_for_timeout(400)
-        heads.append(opened(page.screenshot()))
-        step()
-    page.add_style_tag(content=".dash-stage{visibility:hidden!important}.dash-stage *{visibility:hidden!important}")
-    page.wait_for_timeout(300)
-    heads.append(opened(page.screenshot()))
-    page.evaluate("document.head.lastElementChild.remove()")
-    page.evaluate(BARE)
-    stage = page.locator(".dash-stage").bounding_box()
-    for name, selector, picks in (("usage", ".dash-point .dash-hit", (9, 14, 25)), ("models", '.dash-pane[data-pane="models"] .dash-slice-row', (1, 2)),
-                                  ("work", '.dash-pane[data-pane="work"] .dash-slice-row', (1, 2))):
-        shots = [opened(page.screenshot(omit_background=True))]
-        for pick in picks:
-            x, y = middle(selector, pick)
-            if name == "usage":
-                y = 420
-            spots[name, pick] = x, y
-            page.mouse.move(x, y)
-            page.wait_for_timeout(500)
-            shots.append(opened(page.screenshot(omit_background=True)))
-        panes.append(shots)
-        step()
-    return heads, panes, spots, stage
+    def point(name):
+        page.mouse.move(*window.point(*spots[name]))
+        page.wait_for_timeout(500)
+
+    point("aside")
+    shots = {"rest": window.shoot()}
+    point("day")
+    shots["pointed"] = window.shoot()
+    page.mouse.down()
+    page.mouse.up()
+    page.locator("#dashboard-insights .iw.kept").wait_for()
+    page.wait_for_timeout(600)
+    shots["chosen"] = window.shoot()
+    point("aside")
+    shots["filtered"] = window.shoot()
+    clear = window.box("#dashboard-insights [data-i=all]")
+    spots["clear"] = ((clear[0] + clear[2]) / 2, (clear[1] + clear[3]) / 2)
+    point("clear")
+    shots["clearing"] = window.shoot()
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    page.context.close()
+    return shots, spots
 
 
-def insights_film(heads, panes, spots, stage):
-    """The pointer reads a few bars, then goes through models and kinds of work and back to the start."""
-    wide, tall = 806, 548
-    film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 9.6)
-    top = int(stage["y"] // 4) * 4
-    area = (0, top, wide, tall)
-    clicks = [3.0, 5.6, 8.2]
-    slides = [at + .1 for at in clicks]
-    film.add(f'<defs><clipPath id="window"><rect width="{wide}" height="{tall}" rx="8"/></clipPath><clipPath id="stage"><rect x="12" y="{top}" width="782" height="{tall - top}"/></clipPath></defs>')
-    film.add(f'<g transform="translate({MARGIN} {MARGIN})"><g clip-path="url(#window)">{picture(heads[0], (0, 0, wide, top))}')
-    # The page under the graphs: its own colours, with no graph on them.
-    film.add(picture(heads[3], area))
-    for index, head in enumerate(heads[1:3]):
-        film.add(f'<g class="{film.shown(slides[index], slides[index + 1] + (.2 if index == 0 else 0), .2)}">{picture(head, (0, 176, wide, top))}</g>')
-    shift = lambda count: f"transform:translateX({-782 * count}px)"
-    film.add(f'<g clip-path="url(#stage)"><g class="{film.moves((0, shift(0)), *[stop for n, at in enumerate(slides) for stop in ((at, shift(n)), (at + .5, shift(n + 1)))])}">')
-    looks = [[(.75, 1.4), (1.4, 1.95), (1.95, 2.55)], [(3.95, 4.5), (4.5, 5.1)], [(6.55, 7.1), (7.1, 7.7)]]
-    for index, (shots, times) in enumerate(zip(panes, looks)):
-        film.add(f'<g transform="translate({782 * index} 0)">')
-        # One look gives way to the next at the same moment, so the graph never dims in between.
-        film.add(f'<g class="{film.moves((0, "opacity:1"), (times[0][0], "opacity:1"), (times[0][0] + .16, "opacity:0"), (times[-1][1], "opacity:0"), (times[-1][1] + .16, "opacity:1"))}">{picture(shots[0], area)}</g>')
-        for shot, (start, end) in zip(shots[1:], times):
-            film.add(f'<g class="{film.shown(start, end)}">{picture(shot, area)}</g>')
-        film.add("</g>")
-    film.add(f'<g transform="translate({782 * 3} 0)">{picture(panes[0][0], area)}</g></g></g></g></g>')
-    place = lambda key: (spots[key][0] + MARGIN, spots[key][1] + MARGIN)
-    home, arrow = (330, 330), place("arrow")
-    path = [(0, *home), (.2, *home), (.75, *place(("usage", 9))), (1.0, *place(("usage", 9))), (1.4, *place(("usage", 14))), (1.6, *place(("usage", 14))), (1.95, *place(("usage", 25))), (2.3, *place(("usage", 25))),
-            (2.9, *arrow), (3.3, *arrow), (3.95, *place(("models", 1))), (4.35, *place(("models", 1))), (4.55, *place(("models", 2))), (4.95, *place(("models", 2))),
-            (5.5, *arrow), (5.9, *arrow), (6.55, *place(("work", 1))), (6.95, *place(("work", 1))), (7.15, *place(("work", 2))), (7.55, *place(("work", 2))),
-            (8.1, *arrow), (8.5, *arrow), (9.3, *home)]
-    film.pointer(path, [(at, *arrow) for at in clicks])
+def insights_film(shots, spots):
+    """The pointer picks one day, the other panels follow, and the choice is cleared again."""
+    rest = shots["rest"]
+    wide, tall = INSIGHTS_WIDE, round(rest.height / SCALE)
+    film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 8.4)
+    reach, click, away, at_clear, clear = 1.4, 2.1, 3.3, 5.6, 6.2
+    film.add(f'<g transform="translate({MARGIN} {MARGIN})">', picture(rest))
+    # Each look lies over the last and leaves only once the page at rest is wanted again.
+    for name, start, end in (("pointed", reach, clear), ("chosen", click, clear), ("filtered", away + .2, clear), ("clearing", at_clear - .1, clear)):
+        film.add(f'<g class="{film.shown(start, end, .18)}">{picture(shots[name])}</g>')
+    film.add("</g>")
+    place = lambda name: (MARGIN + spots[name][0], MARGIN + spots[name][1])
+    home = (MARGIN + wide * .42, MARGIN + tall * .86)
+    film.pointer([(0, *home), (.4, *home), (reach, *place("day")), (away, *place("day")), (away + .7, *home),
+                  (at_clear - .8, *home), (at_clear, *place("clear")), (clear + .5, *place("clear")), (film.seconds - .3, *home)],
+                 [(click, *place("day")), (clear, *place("clear"))])
     film.save("insights")
 
 
@@ -404,19 +424,11 @@ def stage(page, width, height):
     return opened(page.screenshot(omit_background=True))
 
 
-def app_icon(page):
-    page.set_viewport_size({"width": 144, "height": 144})
-    svg = (OUT.parents[1] / "assets" / "brand" / "icon-tile.svg").read_text(encoding="utf-8")
-    svg = re.sub(r'width="512" height="512"', 'width="136" height="136"', svg, count=1)
-    page.set_content(f"<style>html,body{{margin:0;background:transparent}}body>svg{{display:block}}</style>{svg}")
-    return opened(page.screenshot(omit_background=True, clip={"x": 0, "y": 0, "width": 136, "height": 136}))
-
-
 def rounded(image):
     """Round the window's corners, as Windows does."""
     mask = Image.new("L", (image.width * 2, image.height * 2), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), round(16 * SCALE), fill=255)
-    image.putalpha(mask.resize(image.size, Image.LANCZOS))
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask.resize(image.size, Image.LANCZOS)))
     return image
 
 
@@ -435,12 +447,13 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="msedge")
             page = browser.new_page(device_scale_factor=SCALE)
-            shots, empty, spots, edges = widget(browser, base, data["/api/stats"])
-            widget_film(shots, empty, spots, edges, app_icon(page))
-            still(page, "widget", shots[ASKING])
-            heads, panes, spots, area = insights(browser, base)
-            insights_film(heads, panes, spots, area)
-            still(page, "insights", rounded(heads[0].copy()))
+            shots, places = widget(browser, base, data["/api/stats"])
+            widget_film(shots, places)
+            still(page, "widget", shots["asking"])
+            shots["closed"].save(OUT / "widget-collapsed.png", optimize=True)  # for the guide, without the backdrop
+            shots, spots = insights(browser, base)
+            insights_film(shots, spots)
+            still(page, "insights", shots["rest"])
             browser.close()
     finally:
         server.shutdown()

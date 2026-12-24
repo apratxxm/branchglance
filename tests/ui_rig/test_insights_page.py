@@ -222,6 +222,28 @@ def test_text_fits_every_selection_range_and_metric(page, height):
                 page.keyboard.press("Escape")
 
 
+@pytest.mark.parametrize("codex", [True, False])
+def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
+    """What the last day holds depends on the clock, so the smallest share is set here."""
+    def tiny(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        data["rows"] = [row for row in data["rows"] if codex or data["models"][row[at["model"]]][0] == "Claude"]
+        for row in data["rows"]:
+            claude = data["models"][row[at["model"]]][0] == "Claude"
+            times = (1 / 10000 if row[at["past"]] else 1) if claude else 20  # a Codex chat makes the list
+            for name in ("tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead"):
+                row[at[name]] = (row[at[name]] or 0) * times
+
+    patch_breakdown(page, tiny)
+    page.set_viewport_size({"width": 720, "height": 478})
+    open_insights(page)
+    for metric in ("tokens", "cost"):
+        pick_metric(page, metric)
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(
+            "<1% of Claude past 100K" if codex else f"<1% {'spent' if metric == 'cost' else 'used'} past 100K")
+        assert not page.evaluate(OVERFLOW), metric
+
+
 def many_models(data):
     data["models"] = data["models"] + [["Claude", f"claude-extra-model-{i}"] for i in range(8)]
     at = data["columns"].index("model")
@@ -333,7 +355,7 @@ def test_unpriced_usage_is_never_shown_as_zero(page):
     expect(page.locator(f"{ui.INSIGHTS} .i-hl")).to_contain_text("priced part")
 
 
-TIP = "At least this much. Some usage could not be fully priced."
+TIP = "partly priced"
 
 
 @pytest.mark.parametrize("flag", [1, 2], ids=["unpriced row", "lower bound"])
@@ -358,10 +380,10 @@ def test_a_partly_priced_item_is_marked_as_a_floor(page, flag):
     other = page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']:not([data-s='m:Opus 5.6'])").first
     expect(other.locator(".v")).not_to_contain_text("+")
     other.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(tip).not_to_contain_text("At least")
+    expect(tip).not_to_contain_text(TIP)
     assert page.locator(f"{ui.INSIGHTS} .li[aria-label*='could not be fully priced']").count() >= 1
     expect(page.locator(HERO_VALUE)).to_have_text(re.compile(r"\+$"))
-    expect(page.locator(HERO_VALUE)).to_have_attribute("title", TIP)
+    assert not page.locator(f"{ui.INSIGHTS} [title]").count()
     for text in page.locator(f"{ui.INSIGHTS} .li b").all_inner_texts():
         assert text.startswith("$"), text
 
@@ -441,7 +463,7 @@ def test_untrusted_model_and_chat_names_stay_text(page):
     model = page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']").first
     assert hostile[0] in model.get_attribute("aria-label")
     model.dispatch_event("pointerover", {"pointerType": "mouse"})
-    assert hostile[0] in page.locator(f"{ui.INSIGHTS} .i-tip b").text_content()
+    assert hostile[0] in page.locator(f"{ui.INSIGHTS} .i-tip .tn").text_content()
     assert page.locator(f"{ui.INSIGHTS} img").count() == 0
 
 
@@ -485,7 +507,7 @@ def test_results_split_the_line_and_the_head_counts_them(page):
     rest = head.inner_text()
     lead = page.locator(f"{WORK} .lb[data-s='k:Lead']")
     lead.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(page.locator(f"{ui.INSIGHTS} .i-tip b")).to_have_text("Lead")
+    expect(page.locator(f"{ui.INSIGHTS} .i-tip .tn")).to_have_text("Lead")
     assert head.inner_text() == rest
     expect(row.locator(".hi")).to_contain_text("high")
 
@@ -588,9 +610,8 @@ def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
     })""")
     assert len(shown) == 3
     for label in shown:
-        assert 11 <= label["size"] <= 11.5, shown
+        assert label["size"] == 14, shown
         assert label["hidden"] or label["over"] <= .5, shown
-        assert label["width"] > 110 or label["size"] < 11.2, shown
 
 
 # Everything on the page except the tooltip: what the pointer must leave alone.
@@ -617,7 +638,11 @@ def test_hover_and_focus_change_only_the_tooltip(page, kept):
         item = page.locator(f"{ui.INSIGHTS} {selection}").first
         item.dispatch_event("pointerover", {"pointerType": "mouse"})
         page.wait_for_timeout(120)
-        expect(page.locator(TIPBOX)).to_be_visible()
+        # Filtered to Opus, Codex reads "Codex none", which leaves a tooltip nothing to add.
+        if kept and '"p:"' in selection:
+            expect(page.locator(TIPBOX)).to_be_hidden()
+        else:
+            expect(page.locator(TIPBOX)).to_be_visible()
         assert page.evaluate(PAGE_STATE) == before, selection
     page.locator(f"{ui.INSIGHTS} .i-hero").dispatch_event("pointerover", {"pointerType": "mouse"})
     expect(page.locator(TIPBOX)).to_be_hidden()
@@ -627,7 +652,7 @@ def test_hover_and_focus_change_only_the_tooltip(page, kept):
     before = plain()
     page.keyboard.press("ArrowRight")  # keyboard focus: the same rule as the pointer
     name = page.evaluate("document.activeElement.getAttribute('aria-label')")
-    expect(page.locator(f"{TIPBOX} b")).to_have_text(name)
+    expect(page.locator(f"{TIPBOX} .tn")).to_have_text(name)
     assert plain() == before
     page.keyboard.press("Enter")
     expect(page.locator(CHIPS)).to_have_count(2 if kept else 1)
@@ -788,8 +813,10 @@ def test_each_kind_of_work_says_how_many_agents_did_it(page):
     opus = agents_of(data, "review", lambda model: model == "claude-opus-5-6")
     expect(review.locator(".ct")).to_have_text(opus)
     expect(review).to_have_attribute("aria-label", re.compile(f"^Review, {opus}"))
+    # The row already says the count, so its tooltip does not say it again.
     review.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(page.locator(TIPBOX)).to_contain_text(opus)
+    expect(page.locator(TIPBOX)).to_contain_text("Review")
+    expect(page.locator(TIPBOX)).not_to_contain_text("agent")
     # A part of an answer has no count.
     click(page, '.i-px [data-s="x:0"]')
     expect(review.locator(".ct")).to_have_text("")
@@ -855,7 +882,7 @@ def test_a_chats_share_past_100k_follows_the_selections(page):
             before, after = share(chat), share(chat, model)
             if after is None or before == after or page.locator(f"{ui.INSIGHTS} .li[data-s='{selection}']").count() == 0:
                 continue
-            said = re.search(r"(\d+)% spent past 100K", hover_tip(page, selection))
+            said = re.search(r"(\d+)% past 100K", hover_tip(page, selection))
             if said:
                 assert abs(int(said[1]) - after) <= 1, (name, chat, said[1], before, after)
                 checked += 1
@@ -879,7 +906,8 @@ def test_a_title_without_spaces_wraps_inside_the_tooltip(page):
 
 def test_a_kinds_results_follow_a_chosen_line(page):
     settle(page)
-    ended = r"\d+ done.*|\d+ to fix.*|\d+ blocked.*"
+    # The tooltip names one outcome, the worst: review findings by severity, else how jobs ended.
+    ended = r"(\d+) (done|to fix|blocked|high|medium|low)"
     lines = page.locator(f"{WORK} g[data-s^='r:']").evaluate_all("els => els.map(e => e.dataset.s)")
     checked = 0
     for line in lines:
@@ -891,8 +919,8 @@ def test_a_kinds_results_follow_a_chosen_line(page):
         expect(page.locator(CHIPS)).to_have_count(1)
         part, alone = re.search(ended, hover_tip(page, kind)), sum(1 for other in lines if other.endswith("|" + line.split("|")[1])) == 1
         if whole and not alone:
-            assert not part or part[0] != whole[0], (line, whole[0])
-            checked += 1
+            assert not part or part[2] != whole[2] or int(part[1]) <= int(whole[1]), (line, whole[0], part[0])
+            checked += not part or part[0] != whole[0]
         page.locator(CHIPS).first.dispatch_event("click")
         expect(page.locator(CHIPS)).to_have_count(0)
     assert checked
@@ -990,3 +1018,17 @@ def test_folded_models_without_a_price_say_so_with_history_off(page):
     pick_metric(page, "cost")
     fold = page.locator(f"{ui.INSIGHTS} .i-totals > div", has_text="Other models").locator("b")
     expect(fold).to_have_text("unpriced")
+
+
+def test_a_moving_history_time_leaves_focus_on_replay(page):
+    open_insights(page)
+    page.emulate_media(reduced_motion="no-preference")
+    pick_range(page, "7d")
+    page.wait_for_load_state("networkidle")
+    line = page.locator(f"{ui.INSIGHTS} .i-hist")
+    expect(line).to_contain_text("History to")
+    page.locator("#dashboard-replay").focus()
+    page.evaluate("""() => { const d = window.TokenTrackerDashboard;
+      d.state.breakdown.value.coverage.lastIngestedAt = '2026-01-01T10:07:00Z'; d.state.renderKey = ''; d.render(); }""")
+    expect(line).to_contain_text("Jan 1")
+    expect(page.locator("#dashboard-replay")).to_be_focused()

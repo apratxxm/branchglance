@@ -67,7 +67,7 @@ const cacheText=markup=>markup.match(/data-runway-slot="cache"[^>]*>([^<]*)</)?.
   const {T}=boot();assert.equal(T.render(snapshot([claude()])),true);
   // No token count: no lone cache share.
   const compacting=T.runwayTelemetryHTML(claude({status:'compacting',executionStatus:'compacting',compactionStartedAt:ago(0),executionCompactionStartedAt:ago(0)}));
-  assert.equal(cacheText(compacting),null);assert.match(compacting,/title="The token count returns with the next reply">—/);
+  assert.equal(cacheText(compacting),null);assert.match(compacting,/aria-label="The token count returns with the next reply">—/);
   assert.equal(cacheText(T.runwayTelemetryHTML(claude({contextModel:'claude-sonnet-5-6'}))),null);
 }
 
@@ -103,8 +103,8 @@ const cacheText=markup=>markup.match(/data-runway-slot="cache"[^>]*>([^<]*)</)?.
   assert.equal(leaf({branch:'fix/login'}),'fix/login');assert.equal(leaf({branch:null}),'C: acme-api');assert.equal(leaf({}),'C: acme-api');
   assert.equal(leaf({workspace:'C:/scratch'}),'scratch');assert.equal(leaf({workspace:'C:/scratch',branch:'main'}),'main');
   assert.equal(leaf({workspace:null,branch:'main'}),'main');
-  assert.match(T.runwayTelemetryHTML(claude({branch:'fix/login'})),/title="Branch · fix\/login\nWorkspace · C:\\acme-api"/);
-  assert.match(T.runwayTelemetryHTML(claude({provider:'Codex',key:'Codex:a',branch:'x'})),/title="Branch when this session started · x/);
+  assert.match(T.runwayTelemetryHTML(claude({branch:'fix/login'})),/aria-label="Branch: fix\/login\. Workspace: C:\\acme-api"/);
+  assert.match(T.runwayTelemetryHTML(claude({provider:'Codex',key:'Codex:a',branch:'x'})),/aria-label="Branch when this session started: x/);
   assert.match(T.runwayTelemetryHTML(claude({branch:'<img>'})),/&lt;img&gt;/);
   assert.equal(T.matchesQuery(claude({branch:'fix/login'}),T.parseQuery('fix/login')),true);
   // A live update changes and clears it; an update that says nothing keeps it.

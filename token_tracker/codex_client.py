@@ -470,6 +470,22 @@ class CodexAppServer:
                 self._discard_persistent()
                 raise
 
+    def request(self, method: str, params: dict[str, Any] | None = None, *,
+                timeout: float | None = None) -> dict[str, Any]:
+        """One raw reply, result or error, on a connection the caller closes."""
+        if not self.executable:
+            raise CodexNotInstalled("Codex is not installed or is not on PATH")
+        with self._persistent_lock:
+            if timeout is not None:
+                self.timeout = timeout
+            try:
+                self._ensure_persistent()
+                self._initialize_persistent()
+                return self._persistent_request(method, params or {})
+            except Exception:
+                self._discard_persistent()
+                raise
+
     def read_thread(self, thread_id: str, *, include_turns: bool = False) -> dict[str, Any]:
         """Read one thread's current runtime status, without hydrating history by default."""
         if not self.executable:

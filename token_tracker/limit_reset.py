@@ -909,6 +909,11 @@ class LimitResetService:
             if isinstance(row, dict):
                 self._events.append(row)
 
+    def record_reset_use(self, provider: str, kind: str, outcome: str) -> None:
+        """Note a used (or tried) limit reset: provider, kind and outcome only."""
+        with self._lock:
+            self._record(provider.title(), "reset_use", kind=kind, outcome=outcome)
+
     def _record(self, provider: str | None, event: str, **details: Any) -> None:
         row = {"at": self._now_iso(), "provider": provider, "event": event, **details}
         self._events.append(row)
@@ -1278,19 +1283,14 @@ class LimitResetService:
         deadlines.append(_epoch_seconds((code.get("five_hour") or {}).get("resets_at")))
         deadlines.append(_epoch_seconds((live.get("five_hour") or {}).get("resets_at")))
         valid = [x for x in deadlines if x is not None and math.isfinite(x)]
-        weekly = None
-        best_weekly = None
-        cw = cli.get("seven_day") or {}
-        if cw.get("resets_at", 0) > now:
-            best_weekly = claude_statusline.choose(best_weekly, cw, now)
-        code_weekly = code.get("seven_day") or {}
-        if (_epoch_seconds(code_weekly.get("resets_at")) or 0) > now:
-            best_weekly = claude_statusline.choose(best_weekly, code_weekly, now)
-        live_weekly = live.get("seven_day") or {}
-        if (_epoch_seconds(live_weekly.get("resets_at")) or 0) > now:
-            best_weekly = claude_statusline.choose(best_weekly, live_weekly, now)
-        if best_weekly:
-            weekly = best_weekly["used_percentage"]
+        def unexpired(sample):
+            window = sample.get("seven_day") or {}
+            unstarted = window.get("used_percentage") == 0 and window.get("resets_at") is None
+            return window if unstarted or (_epoch_seconds(window.get("resets_at")) or 0) > now else None
+        best_weekly = claude_statusline.select("seven_day", [unexpired(cli)], [unexpired(code), unexpired(live)],
+                                               now, identity.fingerprint)
+        # select() also remembers readings; a remembered window that has ended says nothing about this week.
+        weekly = best_weekly["used_percentage"] if best_weekly and unexpired({"seven_day": best_weekly}) else None
         current = claude_identity.current_identity()
         if not current or current.generation != generation:
             return LimitSample(None, None, now)

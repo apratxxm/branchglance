@@ -4,7 +4,7 @@
 
 A guide to every part of Branchglance and how it fits a day of running Codex and Claude Code in parallel. It is written for power users: people who keep several chats going at once, delegate to subagents, and hit usage limits.
 
-Behaviour below matches version 0.5.0. Where Branchglance only reports what it has observed, the guide says so.
+Behaviour below matches version 0.6.0. Where Branchglance only reports what it has observed, the guide says so.
 
 ## The idea
 
@@ -14,7 +14,7 @@ When work is spread across many chats and subagents, checking progress means ope
 2. **What needs me?** Chats waiting for an answer are marked and counted, with a shortcut to the exact chat.
 3. **How much room do I have?** Five-hour and weekly limits and their reset times, for Codex and Claude side by side.
 
-It reads local data by default; the optional Claude live usage feature asks Anthropic for your usage (see [Privacy](PRIVACY.md)). It never answers for you, and never starts or stops work on its own. The one exception is reset actions, which you have to switch on yourself (see [Reset actions](#reset-actions)).
+It reads local data by default; the optional Claude live usage feature asks Anthropic for your usage (see [Privacy](PRIVACY.md)). It never answers for you, and never starts or stops work on its own. The exceptions are a [limit reset](#limits) you confirm, and reset actions, which you have to switch on yourself (see [Reset actions](#reset-actions)).
 
 ## A day with Branchglance
 
@@ -34,7 +34,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 ### Collapsed
 
-On Windows, the collapsed widget is 600 px wide at 100% scaling, the same width as when open. It is a thin card with:
+On Windows, the collapsed widget is 450 px wide at 100% scaling, the same width as when open. It has no panel behind it on Windows, so the desktop shows between its three strips:
 
 - the local time (12- or 24-hour, set in Settings)
 - live chat counts
@@ -44,7 +44,7 @@ On macOS, the widget collapses into the notch instead. See the [macOS guide](../
 
 <p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="600"></p>
 
-Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on.
+Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on. The chats open as separate cards. The gaps between them are still part of the widget: a click there does not reach the window behind.
 
 ### Expanded
 
@@ -93,6 +93,8 @@ A chat waiting on you shows a yellow Waiting status in the tree, and the yellow 
 
 A Claude question shows what was observed about it and may offer a resume command.
 
+A subagent's question belongs to the chat that started it, which can often answer it. The subagent's own row turns yellow and opens the question; the parent shows **Agents running** and stays out of the count, and the widget does not open for it. The parent turns yellow when it asks you something itself. A subagent whose parent is not in the list counts as a chat of its own.
+
 Branchglance never submits a structured answer itself. This keeps you in control when a question needs real judgment.
 
 ## Search
@@ -101,7 +103,7 @@ Press `/` or `Ctrl+K`, or click the search icon. Plain text matches titles, agen
 
 | Filter | Shows |
 |---|---|
-| `is:needs` | chats waiting for input |
+| `is:needs` | chats and subagents waiting for input |
 | `is:running` | chats running now |
 | `is:failed` | failed runs |
 | `is:hidden` | chats hidden in earlier versions |
@@ -114,10 +116,13 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 - An arrow shows your pace: the share of the limit used against the share of the window gone. It reads **Too fast**, **On pace** or **Slow, room to spare**, and is hidden for the first 5% of a window.
 - The countdown shows when the provider said the limit resets. Zero on the countdown does not mean the limit has reset. Branchglance waits for a real sample that shows the reset.
+- A Claude figure can go down before its reset time, for example after you use a limit reset. The newest reading tied to your account wins.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.
-- Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, with their expiry in the tooltip, and drop off when they expire.
+- Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, and drop off when they expire.
+- On Windows, when you can use a reset, that clock icon and count are a button, for Claude and Codex. It opens a panel listing each kind of reset, what it refills, how many are left and when it expires. **Use reset** is the confirmation; nothing is sent before it, and it ignores clicks for half a second after it appears.
+- If a reply is lost, the panel says so and offers to repeat the same request or stop retrying. Closing the panel doesn't cancel a reset being used. Escape or **Cancel** closes it.
 - When the weekly limit is used up, the 5-hour band reads **blocked** and counts down to the weekly reset.
-- A red dot beside a 5-hour value means that provider's last greeting or quota check failed. Hover to see why, or click it for details.
+- A red dot beside a 5-hour value means that provider's last greeting or quota check failed. Click it for details.
 
 ## Insights
 

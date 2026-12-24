@@ -69,3 +69,6 @@ input[type=search]{width:100%;height:30px;padding:0 10px;border:1px solid var(--
 .purge-confirm span{flex:1;font-size:12px;line-height:17px;font-weight:400;}
 @media(max-width:520px){fieldset{grid-template-columns:auto auto auto;justify-content:start;}legend{grid-column:1/-1;}.mode b{grid-row:2;}.mode small{grid-row:3;}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;}}
+/* Docked on the widget, this page is drawn at three quarters size: 14px labels would be 10.5px and 12px notes 9px on screen. */
+html.docked body,html.docked .last-run h2{font-size:15px}
+html.docked .note,html.docked .message,html.docked .mode small,html.docked .last-run,html.docked .purge-confirm span{font-size:14px}
