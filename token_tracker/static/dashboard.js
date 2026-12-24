@@ -477,7 +477,8 @@ const InsightsPage=(()=>{
         const sumOf=(map,keys)=>keys.reduce((a,[key])=>a+(map.get(key)||0),0);
         const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
         const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
-        if(base)return `<span class="pe">${C.pct(sumOf(litLong,claude)/base)} ${codexShown?"of Claude":verb()} past 100K</span>`;
+        // "<1%" here: "under 1%" is cut off beside the title.
+        if(base)return `<span class="pe">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} ${codexShown?"of Claude":verb()} past 100K</span>`;
         return `<b>${C.pct(sumOf(lit,top)/(C.sum(lit)||1))}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":"this"} ${cost?"cost":"use"}`;
       }};
   }

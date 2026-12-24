@@ -222,6 +222,28 @@ def test_text_fits_every_selection_range_and_metric(page, height):
                 page.keyboard.press("Escape")
 
 
+@pytest.mark.parametrize("codex", [True, False])
+def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
+    """What the last day holds depends on the clock, so the smallest share is set here."""
+    def tiny(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        data["rows"] = [row for row in data["rows"] if codex or data["models"][row[at["model"]]][0] == "Claude"]
+        for row in data["rows"]:
+            claude = data["models"][row[at["model"]]][0] == "Claude"
+            times = (1 / 10000 if row[at["past"]] else 1) if claude else 20  # a Codex chat makes the list
+            for name in ("tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead"):
+                row[at[name]] = (row[at[name]] or 0) * times
+
+    patch_breakdown(page, tiny)
+    page.set_viewport_size({"width": 720, "height": 478})
+    open_insights(page)
+    for metric in ("tokens", "cost"):
+        pick_metric(page, metric)
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(
+            "<1% of Claude past 100K" if codex else f"<1% {'spent' if metric == 'cost' else 'used'} past 100K")
+        assert not page.evaluate(OVERFLOW), metric
+
+
 def many_models(data):
     data["models"] = data["models"] + [["Claude", f"claude-extra-model-{i}"] for i in range(8)]
     at = data["columns"].index("model")

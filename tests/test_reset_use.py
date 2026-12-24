@@ -623,7 +623,7 @@ def test_claude_icon_stays_while_an_attempt_or_notice_exists(world):
     world.grants = [grant(paused=True)]
     world.service.offer("claude")
     shown = ru.claude_public(world.identity, now=world.now)
-    assert shown == {"available": 0, "items": [], "canUse": True, "pending": True}
+    assert shown == {"available": 0, "items": [], "canUse": ru.sys.platform != "darwin", "pending": True}
     world.grants = []
     world.service.offer("claude")  # settles into a notice; still shown
     assert ru.claude_public(world.identity, now=world.now)["pending"] is True
@@ -642,7 +642,7 @@ def test_codex_icon_stays_while_an_attempt_exists(world):
 
     empty = {"available": 0, "items": []}
     shown = ru.codex_public(empty, {}, account)
-    assert shown == {**empty, "canUse": True, "pending": True} and asked
+    assert shown == {**empty, "canUse": ru.sys.platform != "darwin", "pending": True} and asked
     assert ru.codex_public(None, {}, account)["pending"] is True
     assert ru.codex_public(None, {}, lambda: None)["pending"] is True
     assert ru.codex_public(None, {}, lambda: "someone-else") is None
@@ -652,7 +652,7 @@ def test_codex_account_is_not_asked_without_a_saved_entry(world):
     limits = {"rateLimitResetCredits": {"availableCount": 1, "credits": [credit()]}}
     banked = providers._banked_resets(limits)
     shown = ru.codex_public(banked, limits, lambda: pytest.fail("not needed"))
-    assert shown["available"] == 1 and shown["canUse"] is True and shown["pending"] is False
+    assert shown["available"] == 1 and shown["canUse"] is (ru.sys.platform != "darwin") and shown["pending"] is False
 
 
 def test_mac_shows_a_count_only(world, monkeypatch):
