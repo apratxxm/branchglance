@@ -58,7 +58,8 @@ MODULES = ("agent_links", "bg_codex", "claude_cache", "claude_collection", "clau
            "claude_hook_install", "claude_identity", "claude_provider", "claude_statusline", "claude_usage_api",
            "codex_client", "debug_report", "features", "insights", "ledger", "ledger_classify",
            "ledger_ingest", "ledger_model", "ledger_service", "ledger_store", "limit_reset", "macos_process",
-           "macos_server", "other_models", "product", "provider_policy", "providers", "reset_actions", "reset_delivery", "server",
+           "macos_server", "other_models", "product", "provider_policy", "providers", "reset_actions", "reset_delivery",
+           "reset_use", "server",
            "statusline_connect", "widget")
 COMPONENTS = frozenset(f"token_tracker.{name}" for name in MODULES)
 _LEVELS = frozenset({"WARNING", "ERROR", "CRITICAL"})

@@ -909,6 +909,11 @@ class LimitResetService:
             if isinstance(row, dict):
                 self._events.append(row)
 
+    def record_reset_use(self, provider: str, kind: str, outcome: str) -> None:
+        """Note a used (or tried) limit reset: provider, kind and outcome only."""
+        with self._lock:
+            self._record(provider.title(), "reset_use", kind=kind, outcome=outcome)
+
     def _record(self, provider: str | None, event: str, **details: Any) -> None:
         row = {"at": self._now_iso(), "provider": provider, "event": event, **details}
         self._events.append(row)

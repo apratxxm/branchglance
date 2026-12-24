@@ -890,6 +890,8 @@ class SnapshotCache:
                                     and provider.get("identityGeneration") == identity.generation)
                     provider["identityVerified"] = verified
                     provider["identityLabel"] = identity.label if verified else "Account unverified"
+                    if not verified:
+                        provider.pop("bankedResets", None)
                     if verified:
                         metadata["identityGeneration"] = identity.generation
                 times = provider.get("_quotaWindowObservedAt")
@@ -1321,8 +1323,14 @@ class FastClaudeLimits:
                     provider["identityGeneration"] = epoch
                     provider["identityVerified"] = True
                     provider["identityLabel"] = identity.label
+                    provider.pop("bankedResets", None)
+                    if limits.get("bankedResets"):
+                        provider["bankedResets"] = copy.deepcopy(limits["bankedResets"])
                     break
                 previous_at = provider.get("limitsUpdatedAt")
+                provider.pop("bankedResets", None)
+                if limits.get("bankedResets"):
+                    provider["bankedResets"] = copy.deepcopy(limits["bankedResets"])
                 with self.condition:
                     self._prune_retained_locked()
                     available = set(self.retained)

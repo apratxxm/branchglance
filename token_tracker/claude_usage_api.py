@@ -458,7 +458,10 @@ class ClaudeUsageRefresher:
             return {key: dict(value) for key, value in self._sample.items()}
 
     def read_resets(self, identity):
-        """The last well-bound reset block, ids included, or None. For ``reset_use`` only."""
+        """(block, read_at) of the last well-bound reset list, ids included, or None.
+
+        For ``reset_use`` only; nothing here may reach a page, log or report.
+        """
         if not live_usage_allowed():
             return None
         credentials = _credentials()
@@ -473,7 +476,7 @@ class ClaudeUsageRefresher:
             if (not current or current.generation != identity.generation
                     or resets[1] < current.changed_at):
                 return None
-            return json.loads(resets[0])
+            return json.loads(resets[0]), resets[1]
 
     def refresh(self, timeout=25):
         """Read usage and resets now, past the schedule but never past a shared cooldown.
