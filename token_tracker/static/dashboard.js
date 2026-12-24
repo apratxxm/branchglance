@@ -410,7 +410,7 @@ const InsightsPage=(()=>{
     }
     const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
     const busy=busiest==null?"":QUARTER[busiest]+"s busiest";
-    const limitNote=hit?`<span class="red" tabindex="0" data-tip="Recorded by Branchglance&#10;earlier limits may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`:"";
+    const limitNote=hit?`<span class="red" tabindex="0" data-tip="Seen by Branchglance&#10;earlier limits may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`:"";
     return {
       title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis,w,H),
       say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?', <span class="red">limit recorded</span>':"",
@@ -650,9 +650,11 @@ const InsightsPage=(()=>{
   const historyTip=list=>{
     const all=list.slice(1),kept=all.length>2?all.filter(c=>!c.endsWith(" not collected")):all;
     if(!kept.length)return ["Read up to this time"];
-    const short=kept.map(c=>c.replace(/records? left out/,"left out"));
+    const short=kept.map(c=>c.replace(/records? left out/,"left out").replace("read failure","read error"));
     if(short.length<3)return short.length<2?["Not counted exactly",short[0]]:short;
-    return [short.slice(0,2).join("; "),short.slice(2).join("; ")];
+    // The longest cause has a line to itself.
+    const long=short.reduce((a,c)=>c.length>a.length?c:a);
+    return [long,short.filter(c=>c!==long).join(", ")];
   };
   // A note's tooltip is the short form; a screen reader is told the whole of it.
   const noteHTML=n=>{
@@ -763,7 +765,7 @@ const InsightsPage=(()=>{
     const s=item.dataset.s,o=own(s),{money,more}=figure(o),known=money!=="unpriced"&&money!=="none",part=kindOfSel(s)==="x";
     const extra=(panels[item.closest(".i-p")?.dataset.id]?.say?.(s,true)||"").replace(/^, /,"");
     // A count already beside the row is not said again, and a part of an answer shows its own share.
-    const agents=$(".ct",item)?.textContent?"":agentsOf(s,o);
+    const agents=item.classList.contains("rs")||$(".ct",item)?.textContent?"":agentsOf(s,o);
     return tipMarkup(label(s),money+(more?"+":""),[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",agents,extra].filter(Boolean).slice(0,2));
   }
   function tipShow(){
@@ -1173,10 +1175,10 @@ const InsightsPage=(()=>{
     const inspectionStatus={unavailable:"In use by another app",pending:"Shortcut registration is pending",stopping:"The previous shortcut could not be stopped",save_failed:"The shortcut choice could not be saved"}[state.inspection?.status]||"";
     const inspectionRow=typeof window.pywebview?.api?.get_inspection_hotkey==="function"&&typeof window.pywebview?.api?.set_inspection_hotkey==="function"?rowHTML("Open with",esc(state.inspectionMessage||inspectionStatus),segment("Open with",[["ctrl_shift_t","Ctrl+Shift+T"],["ctrl_alt_t","Ctrl+Alt+T"],["off","Off"]].map(([value,label])=>`<button type="button" data-inspection-hotkey="${value}" aria-pressed="${state.inspection?.choice===value}" ${!state.inspection?"disabled":""}>${label}</button>`).join(""))):"";
     const widget=`<section class="dash-settings-group"><h2>Widget</h2>${monitorRow}${clockRow}${holdRow}${inspectionRow}${error(state.placementError)}</section>`;
-    const planField=name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<label class="dash-plan-field" data-tip="Compared with your usage"><span>$</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Price" aria-label="${esc(name)} plan price per month in USD" aria-description="Insights compares it with your usage" data-dashboard-plan="${esc(name)}"><span>/mo</span></label>`;};
+    const planField=name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<label class="dash-plan-field" data-tip="Compared with usage"><span>$</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Price" aria-label="${esc(name)} plan price per month in USD" aria-description="Insights compares it with your usage" data-dashboard-plan="${esc(name)}"><span>/mo</span></label>`;};
     const providerRow=name=>{
       const row=policies.find(item=>item.name===name),on=row?.collect===true&&row?.show===true,shown=window.tokenTrackerProviderDisplay?.(name)||"auto";
-      const choice=on&&typeof window.tokenTrackerSetProviderDisplay==="function"?segment(`Show ${name} in the widget`,[["auto","Auto"],["show","Show"],["hide","Hide"]].map(([value,label])=>`<button type="button" data-dashboard-provider-display="${value}" data-provider-name="${esc(name)}" aria-pressed="${shown===value}"${value==="auto"?' data-tip="Hides limits your plan lacks" aria-label="Auto, hides limits your plan doesn\'t have"':""}>${label}</button>`).join("")):"";
+      const choice=on&&typeof window.tokenTrackerSetProviderDisplay==="function"?segment(`Show ${name} in the widget`,[["auto","Auto"],["show","Show"],["hide","Hide"]].map(([value,label])=>`<button type="button" data-dashboard-provider-display="${value}" data-provider-name="${esc(name)}" aria-pressed="${shown===value}"${value==="auto"?' data-tip="Hides missing limits" aria-label="Auto, hides limits your plan doesn\'t have"':""}>${label}</button>`).join("")):"";
       return rowHTML(esc(name),row&&!on?"Turned off":shown==="hide"?"Greetings, if on, keep running":"",choice+(PLAN_PROVIDERS.includes(name)?planField(name):""));
     };
     const names=[...new Set([...PLAN_PROVIDERS,...policies.map(row=>row.name)])];
@@ -1251,12 +1253,12 @@ const InsightsPage=(()=>{
   function workNotes(work){
     const coverage=work.coverage||{},state=work.service?.state,notes=[];
     if(state==="error")notes.push({text:"Usage history paused",short:["Retrying after an error","figures are from the last pass"],title:"Usage history hit an error and is retrying; figures are from its last pass."});
-    else if(state==="backfilling"||coverage.status==="catching-up")notes.push({text:"Catching up",short:["Reading older transcripts","totals will grow"],title:"Still reading older transcripts; totals will grow."});
-    else if(rechecking(coverage)){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";notes.push({text:"Rechecking",short:["Some files need a re-check",`last read ${readAt(coverage.lastIngestedAt)||"time unavailable"}`],title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`});}
+    else if(state==="backfilling"||coverage.status==="catching-up")notes.push({text:"Catching up",short:["Still reading history","totals will grow"],title:"Still reading older transcripts; totals will grow."});
+    else if(rechecking(coverage)){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";notes.push({text:"Rechecking",short:["Files await a re-check",`last read ${readAt(coverage.lastIngestedAt)||"time unavailable"}`],title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`});}
     const missing=Array.isArray(coverage.providersNotCollected)&&coverage.providersNotCollected.length?`${coverage.providersNotCollected.join(", ")} not collected`:"";
     if(missing)notes.push({text:missing,title:`${missing} in usage history.`});
     const failedAt=coverage.lastReadFailureAt;
-    if(failedAt&&Date.now()-Date.parse(failedAt)<=READ_FAILURE_SHOWN)notes.push({text:"Read failure",short:["A file could not be read",readAt(failedAt)],title:`Usage history could not read a file at ${readAt(failedAt)}.`});
+    if(failedAt&&Date.now()-Date.parse(failedAt)<=READ_FAILURE_SHOWN)notes.push({text:"Read failure",short:["A file was unreadable",readAt(failedAt)],title:`Usage history could not read a file at ${readAt(failedAt)}.`});
     const counted=[[coverage.gapCount,"gap","gaps"],[coverage.unknownUsageRecords,"turn without usage","turns without usage"],[coverage.omissions,"record left out","records left out"],[coverage.readFailures,"read failure","read failures"]]
       .map(([count,one,many],i)=>({count:finite(count),lasting:i<3,text:`${number(count)} ${count===1?one:many}`})).filter(c=>c.count>0);
     // An old read failure is listed, but it is not a sign that anything is still missing.
@@ -1289,7 +1291,7 @@ const InsightsPage=(()=>{
     if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",short:["Use Refresh to retry"],title:"Use Refresh to retry."});}
     if(mode==="full"){
       notes.push(...workNotes(history==="paused"?{...state.breakdown.value,service:{state:"error"}}:state.breakdown.value));
-      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,short:["History is shorter than range"],title:"Usage history starts later than this range."});
+      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,short:["History starts later"],title:"Usage history starts later than this range."});
     }else{
       notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",short:["Not from usage history"],title:"These totals come from recent transcripts, not from usage history."});
       if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",short:["Only one figure per day"],title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
