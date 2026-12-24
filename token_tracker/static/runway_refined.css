@@ -903,6 +903,8 @@ html:has(>body.see-through){background:transparent}
 body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) :is(.widget,.layout){background:transparent;box-shadow:none;border-radius:0}
 body.runway-refined.runway-compact.see-through:not(.phone) .widget>:is(.resets,.weekly-resets){background:#000;border-radius:5px}
 body.runway-refined.runway-compact.see-through:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .titlebar.compact-toolbar{border-radius:5px;box-shadow:inset 0 1px 0 rgb(81 65 118),inset 1px 0 0 rgb(57 54 77),inset -1px 0 0 rgb(52 64 92),inset 0 -1px 0 rgb(57 54 77)}
+/* no panel to fall on: a long shadow turns into a grey band over a light desktop and is cut at the list edge */
+body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row{box-shadow:0 3px 4px -2px rgb(0 0 0/.6)}
 /* The open toolbar no longer runs into the list: its last 4px are a gap. Its height stays, so the sizing does. */
 body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) .widget .titlebar.compact-toolbar{border-bottom:4px solid transparent;background-clip:padding-box;border-radius:5px/5px 5px 9px 9px}
 body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) :is(#chat-list>:not(.chat),.chats-head.searching,.quiet-line){background:#000;border-radius:14px}
