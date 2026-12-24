@@ -27,6 +27,14 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 - **No subtext that repeats the label.** Add a second line only for a consequence someone would not guess. Settings text is short or absent.
 - Numbers use fixed-width digits, so they don't jitter.
 
+## Tooltips
+
+- **None in the open widget's chat list or question sheet.** What a row can't show goes to its screen-reader label. A failure the user must act on is a visible line.
+- **Two lines at most:** the name with its figure in bold, then one or two facts. Commas, short words, no sentences that fit in fewer.
+- Near-black, only as wide as its text and at most 200 px. It does not cover what it describes or leave the page.
+- Insights and Settings use the page's own tooltip, never a `title` attribute.
+- Don't repeat what is already on screen.
+
 ## Layout
 
 - A page is as tall as what is on it. Settings is short; Insights folds long lists so it stays on one screen.
