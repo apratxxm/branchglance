@@ -1285,7 +1285,8 @@ class LimitResetService:
         valid = [x for x in deadlines if x is not None and math.isfinite(x)]
         def unexpired(sample):
             window = sample.get("seven_day") or {}
-            return window if (_epoch_seconds(window.get("resets_at")) or 0) > now else None
+            unstarted = window.get("used_percentage") == 0 and window.get("resets_at") is None
+            return window if unstarted or (_epoch_seconds(window.get("resets_at")) or 0) > now else None
         best_weekly = claude_statusline.select("seven_day", [unexpired(cli)], [unexpired(code), unexpired(live)],
                                                now, identity.fingerprint)
         weekly = best_weekly["used_percentage"] if best_weekly else None

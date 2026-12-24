@@ -213,7 +213,7 @@ body:not(.phone).notch-opening .runway-row-enter{animation:none!important}
 .runway-context-used.t-attn{color:var(--orange)}
 .runway-context-used.t-err{color:var(--red)}
 .runway-context-facts .f-l{color:var(--ink)}
-.row:has([data-own-waiting=true]) .r-title,.row:has([data-child-waiting=true]) .r-title,.runway-agent-glance:has([data-own-waiting=true]) .runway-agent-name,.runway-agent-glance:has([data-child-waiting=true]) .runway-agent-name{color:var(--orange)}
+.row:has([data-own-waiting=true]) .r-title,.runway-agent-glance:has([data-own-waiting=true]) .runway-agent-name{color:var(--orange)}
 .notch-counts{display:flex;align-items:center;justify-content:flex-end;gap:3px;width:150px;flex:none;white-space:nowrap;font-size:11px}
 .runway-count{display:inline-flex;align-items:center;gap:2px;width:48px;flex:none;font-size:11px;font-variant-numeric:tabular-nums}
 .runway-count .ic{display:block;width:10px;height:10px;flex:none}

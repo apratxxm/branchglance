@@ -42,7 +42,7 @@ MESSAGES = {
     "ready": "",
     "none": "No resets you can use right now.",
     "working": "Still working.",
-    "busy": "Another Branchglance window is using a reset.",
+    "busy": "Another Branchglance window is checking or using a reset.",
     "unreadable": "The saved reset record can't be read, so resets are paused.",
     "unavailable": "Couldn't read resets right now.",
     "off": "This is turned off, so nothing was sent.",

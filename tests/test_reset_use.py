@@ -100,7 +100,6 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "policy_for", policy)
     monkeypatch.setattr(ru, "policy_for", policy)
     monkeypatch.setattr(sl, "_BOUND_SEEN", {})
-    monkeypatch.setattr(sl, "_CLEARED", {})
     (tmp_path / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
         "accessToken": "SENTINEL_TOKEN_abc", "expiresAt": (now + 3600) * 1000, "scopes": ["user:profile"]}}))
 
@@ -411,7 +410,7 @@ def test_another_process_holding_the_lock(world, provider):
     token = world.service.offer(provider)["resets"][0]["token"]
     with ru.Store(world.root, provider).lock():
         reply = world.service.use(token)
-        assert reply["message"] == "Another Branchglance window is using a reset."
+        assert reply["message"] == "Another Branchglance window is checking or using a reset."
         assert world.service.offer(provider)["status"] == "busy"
     assert world.posts == [] and attempt(world, provider) is None
 
@@ -824,23 +823,36 @@ def test_reset_reply_without_usage_fetches_plain_usage(world):
     assert world.refresher.read(world.identity)
 
 
-def test_a_newer_empty_window_clears_the_older_reading(world):
-    older = {"used_percentage": 90, "resets_at": world.now + 3600, "receivedAt": world.now - 60}
-    empty = {"utilization": 0, "resets_at": None}
+@pytest.mark.parametrize("ends_in", [3600, 18000, None], ids=["same-reset-time", "new-reset-time", "no-reset-time"])
+def test_a_used_reset_drops_both_figures_and_older_readings_stay_down(world, monkeypatch, ends_in):
+    """The poll's own reading, through merge_usage: 90% drops at once and cannot come back."""
+    reset_at = world.now + ends_in if ends_in else None
+
+    def reading(used, at, resets_at):
+        window = {"used_percentage": used, "resets_at": resets_at, "receivedAt": at}
+        return {"five_hour": dict(window), "seven_day": dict(window)}
+
+    def shown(*bound, idle=None):
+        monkeypatch.setattr(sl, "read", lambda path, *a, **kw: idle if idle and path == "idle" else {})
+        merged = sl.merge_usage(dict.fromkeys(("fiveHour", "weekly", "fiveHourPercent",
+                                               "weeklyPercent", "observedAt")),
+                                paths=["idle"], now=world.now, identity_fingerprint=world.identity.fingerprint,
+                                identity_generation="generation", org_id="org-secret",
+                                extra_samples=list(bound))
+        return merged["fiveHourPercent"], merged["weeklyPercent"]
+
+    older = reading(90, world.now - 60, world.now + 3600)
+    window = {"utilization": 0, "resets_at": iso(reset_at) if reset_at else None}
     world.refresher.request = lambda path, token: (200, {}, (
         {"account": {"uuid": "account-secret"}, "organization": {"uuid": "org-secret"}}
-        if path.endswith("profile") else {"five_hour": empty, "seven_day": empty}))
-
-    def shown():
-        merged = sl.merge_usage({}, paths=[], now=world.now, identity_fingerprint=world.identity.fingerprint,
-                                identity_generation="generation", org_id="org-secret",
-                                extra_samples=[{"five_hour": dict(older)}])
-        return merged.get("fiveHourPercent")
-
-    assert shown() == 90
+        if path.endswith("profile") else {"five_hour": window, "seven_day": window}))
+    assert shown(older) == (90, 90)
     assert world.refresher.acquire()
     world.refresher.poll()
-    assert shown() is None and world.refresher._failures == 0
+    polled = world.refresher.read(world.identity)
+    assert shown(older, polled) == (0, 0)
+    assert shown(older) == (0, 0)  # an older bound reading, after the poll's own is gone
+    assert shown(idle=reading(90, world.now - 5, world.now + 3600)) == (0, 0)  # an idle status line
 
 
 def test_claude_snapshot_carries_the_count_and_no_ids(world, tmp_path, monkeypatch):

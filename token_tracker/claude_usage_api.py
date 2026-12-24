@@ -621,7 +621,7 @@ class ClaudeUsageRefresher:
                     return
             if not live_usage_allowed() or revocation != self._revocation:
                 return
-            sample, cleared = {}, ()
+            sample = {}
             if resets_due:
                 with self._lock:
                     self._resets, self._resets_for = None, identity.fingerprint
@@ -642,10 +642,10 @@ class ClaudeUsageRefresher:
                         with self._lock:
                             self._resets = (json.dumps(block), received)
                     try:
-                        sample, cleared = self._parse(body, received)
+                        sample = self._parse(body, received)
                     except Exception:
-                        sample, cleared = {}, ()
-            if not sample and not cleared:
+                        sample = {}
+            if not sample:
                 status, headers, body = self.request("/api/oauth/usage", credentials[0])
                 if not live_usage_allowed() or revocation != self._revocation:
                     return
@@ -653,8 +653,8 @@ class ClaudeUsageRefresher:
                     self._error(status, headers, fingerprint)
                     return
                 received = self.clock()
-                sample, cleared = self._parse(body, received)
-            if not sample and not cleared:
+                sample = self._parse(body, received)
+            if not sample:
                 self._error(0, {}, fingerprint)
                 return
             latest = claude_identity.current_identity()
@@ -668,8 +668,6 @@ class ClaudeUsageRefresher:
                     return
                 self._binding = (fingerprint, identity.generation)
                 self._sample = sample
-                for name in cleared:
-                    claude_statusline.clear_window(identity.fingerprint, name, received)
                 self._failures = 0
                 self._next = received + random.uniform(165, 195)
         except Exception:
@@ -678,16 +676,8 @@ class ClaudeUsageRefresher:
     @staticmethod
     def _parse(body, received):
         parsed = claude_statusline.parse_live_usage(body, observed_at=received)
-        sample = {name: {k: window[k] for k in ("used_percentage", "resets_at", "receivedAt")}
-                  for name, window in parsed.items() if window.get("crossCheckPassed")}
-        limits = body.get("limits") if isinstance(body, dict) else None
-        busy = {item.get("kind") for item in limits or () if isinstance(item, dict)
-                and (item.get("percent") not in (0, None) or item.get("resets_at") is not None)
-                } if isinstance(limits, list) or limits is None else {"session", "weekly_all"}
-        cleared = tuple(name for name, kind in (("five_hour", "session"), ("seven_day", "weekly_all"))
-                        if name in parsed and parsed[name]["used_percentage"] == 0
-                        and parsed[name]["resets_at"] is None and kind not in busy)
-        return sample, cleared
+        return {name: {k: window[k] for k in ("used_percentage", "resets_at", "receivedAt")}
+                for name, window in parsed.items() if window.get("crossCheckPassed")}
 
     def _error(self, status, headers, fingerprint):
         with self._lock:

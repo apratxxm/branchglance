@@ -1215,7 +1215,11 @@ class FastClaudeLimits:
         for field in ("fiveHour", "weekly"):
             value = limits.get(field)
             previous = self.retained.get(field)
-            if (SnapshotCache._valid_last_known(value, observed, now)
+            # A window that has not started (0%, no reset time) ends the one remembered before it.
+            if (previous and isinstance(value, dict) and value.get("percent") == 0 and value.get("resetAt") is None
+                    and parsed.timestamp() >= previous["at"]):
+                del self.retained[field]
+            elif (SnapshotCache._valid_last_known(value, observed, now)
                     and (previous is None or parsed.timestamp() >= previous["at"])):
                 self.retained[field] = {"value": copy.deepcopy(value), "observed": observed,
                                         "at": parsed.timestamp()}

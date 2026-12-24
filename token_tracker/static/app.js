@@ -149,7 +149,7 @@ async function syncWidgetLock() {
   const initial=!widgetLock.known;
   try{
     const result=await waitForBridge(window.pywebview?.api?.get_widget_lock?.(),10000,"Widget lock status timed out.");if(!applyWidgetLock(result))return null;
-    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(chat=>runwayVisibleActive(chat)&&!runwayStoppedRun(chat)).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
+    if(initial&&!widgetLock.locked&&notch.active>0&&state.forest){notch.activeKeys=null;syncNotch(notch.active,[...state.forest.rows].filter(chat=>runwayVisibleActive(chat)&&!runwayStoppedRun(chat)).map(chat=>({key:chat.key,provider:chat.provider,active:true,runStartedAt:chat.activeRunStartedAt,latestMessageAt:chat.latestMessageAt,latestMessageDirection:chat.latestMessageDirection,subagent:hasTreeParent(chat),waiting:state.forest.roots.includes(chat)&&runwayWaiting(chat),questionToken:state.forest.roots.includes(chat)&&runwayWaiting(chat)?questionDismissToken(chat):null,activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))})));}
     return result;
   }catch{return null;}
 }
@@ -752,7 +752,7 @@ function setupWindowDrag() {
     queue=operation.catch(()=>false);
   };
   // The host moves the window at 3 physical pixels, so the page calls it a drag from the same distance.
-  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)>=3;
+  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)/(monitorState.current?.uiScale||1)>=3;
   const end=commit=>{
     const current=gesture;if(!current)return;
     gesture=null;notch.pressed=false;current.commit=commit;current.ended=true;current.release();
@@ -941,6 +941,9 @@ const runwayEffectiveStatus = chat => {
   if(chat.executionStatus!==undefined)return runwayWaiting(chat)?'needs-input':['idle','failed'].includes(normalizeStatus(chat.executionStatus))?normalizeStatus(chat.executionStatus):'unknown';
   return normalizeStatus(chat.status);
 };
+// Only a chat's own question needs the user: a listed parent answers its subagent's, and asks its own
+// if it can't. So counts, pop-ups and order look at the forest's roots; a subagent whose parent isn't
+// listed is a root there.
 const runwayRunning = chat => !runwayTerminated(chat)&&!runwayWaiting(chat)&&(chat.executionStatus!==undefined?Boolean(runwayExecutionView(chat)):['running','compacting'].includes(chat.status));
 const runwayActive = chat => runwayRunning(chat)||runwayWaiting(chat);
 function runwayActivityEvidence(chat) {
@@ -978,22 +981,20 @@ function runwayCounts(forest) {
   const rootKeys=new Set(roots.map(chat=>chat.key));
   const active=chat=>runwayCurrentEvidenceFresh()&&(runwayRunning(chat)||runwayWaiting(chat));
   // The active badge counts subagents only: roots are already counted by the chat-group badge.
-  return {roots:roots.filter(chat=>[chat,...chat.descendants].some(active)).length,total:[...unique.values()].filter(chat=>!rootKeys.has(chat.key)&&active(chat)).length,waiting:runwayCurrentEvidenceFresh()?[...unique.values()].filter(runwayWaiting).length:0};
+  return {roots:roots.filter(chat=>[chat,...chat.descendants].some(active)).length,total:[...unique.values()].filter(chat=>!rootKeys.has(chat.key)&&active(chat)).length,waiting:runwayCurrentEvidenceFresh()?roots.filter(runwayWaiting).length:0};
 }
 // Each click on the yellow waiting count goes to the next waiting chat and wraps around.
 // The place is kept among all rows, so a chat that stopped waiting since the last click only gets skipped.
 // Like the count, it leaves out hidden chats, unless only hidden ones are waiting.
 function nextWaitingChat() {
-  const entries=(state.forest?.roots||[]).flatMap(root=>[root,...(root.descendants||[])].map(chat=>({chat,hidden:state.hiddenChats.has(root.key)})));
+  const entries=(state.forest?.roots||[]).map(chat=>({chat,hidden:state.hiddenChats.has(chat.key)}));
   const after=entries.slice(entries.findIndex(entry=>entry.chat.key===state.waitingJumpKey)+1),waiting=entry=>runwayWaiting(entry.chat),visible=entry=>!entry.hidden&&waiting(entry);
   return (after.find(visible)||entries.find(visible)||after.find(waiting)||entries.find(waiting))?.chat||null;
 }
 function jumpToWaiting() {
   const target=nextWaitingChat();if(!target)return;
   state.waitingJumpKey=target.key;
-  const roots=state.forest.roots;
-  const root=roots.find(item=>item===target||(item.descendants||[]).includes(target));
-  if(root)state.hiddenChats.delete(root.key);state.hiddenChats.delete(target.key);
+  state.hiddenChats.delete(target.key);
   notch.manual=true;setNotch(true);
   const reveal=()=>{
     if(state.query){state.query='';const search=$('#chat-search');if(search)search.value='';}
@@ -1035,12 +1036,14 @@ function ownState(chat) {
   if(chat.stateDetail==="inactive")return {key:"inactive",glyph:"ring",tone:"mute",word:"Inactive",title:"Recorded as working with no completion and no writes for 30+ minutes"};
   return {key:"idle",glyph:"dot",tone:"mute",word:""};
 }
-// The parent shows the most urgent state in its tree: needs-you > failed(<30m) > running > own.
+// The parent shows the most urgent state in its tree: needs-you (its own question only) > failed(<30m)
+// > running > own. A subagent's question counts as running.
 function rollup(chat) {
   const tree=[chat,...(chat.descendants||[])];
-  for(const test of [isAsking,recentFail,c=>c.status==="compacting"||c.status==="running"]) {
+  const asking=c=>c!==chat&&isAsking(c);
+  for(const test of [c=>c===chat&&isAsking(c),recentFail,c=>c.status==="compacting"||c.status==="running"||asking(c)]) {
     const hit=tree.find(test);
-    if(hit)return {...ownState(hit),via:hit!==chat};
+    if(hit)return {...ownState(asking(hit)?{...hit,pendingQuestion:null,status:"running"}:hit),via:hit!==chat};
   }
   return {...ownState(chat),via:false};
 }
@@ -1343,7 +1346,8 @@ function buildForest(providers, graph=undefined, hostOverlay=undefined, hiddenNa
     for(const child of chat.children){aggregate(child,root,depth+1);chat.descendants.push(child,...child.descendants);chat.latest=Math.max(chat.latest,child.latest);}
     chat.parentTitle=map.get(chat.treeParentKey)?.title;
     chat.highestContext=Math.max(-1,...[chat,...chat.descendants].map(c=>safeNumber(c.contextPercent)??-1));
-    chat.priority=Math.min(...[chat,...chat.descendants].map(runwayRank));
+    // A subagent's question ranks as work: it doesn't need the user.
+    chat.priority=Math.min(runwayRank(chat),...chat.descendants.map(c=>runwayRank(c)||statusRank("running")));
     const list=$('#chat-list'),interacting=state.pointerInList||list?.contains?.(document.activeElement)||state.popover?.dataset?.action==='runway-question';
     if(!interacting)chat.children.sort((a,b)=>b.latest-a.latest);
   }
@@ -1860,12 +1864,12 @@ function rowHTML(chat) {
 }
 const RUNWAY_BRANCH_ICON='<svg class="runway-branch-icon" viewBox="0 0 12 12" aria-hidden="true"><circle cx="3" cy="2.5" r="1.4"/><circle cx="3" cy="9.5" r="1.4"/><circle cx="9" cy="3.5" r="1.4"/><path d="M3 3.9v4.2M9 4.9c0 1.9-2.6 1.6-5.2 3.2"/></svg>';
 // A search shows everything it can match, open tree or not (see treeOpen). Nested levels open with their chat.
-const foldFacts=(open,agents)=>({open,count:agents.length,waiting:agents.filter(runwayWaiting).length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
+const foldFacts=(open,agents)=>({open,count:agents.length,failed:agents.filter(a=>runwayEffectiveStatus(a)==='failed'&&!runwayWaiting(a)).length});
 function runwayFoldHTML(chat,fold) {
   if(!fold)return '';
-  const count=fold.count+' agent'+(fold.count===1?'':'s'),waiting=fold.waiting?', '+fold.waiting+' waiting':'',failed=fold.failed?', '+fold.failed+' failed':'';
+  const count=fold.count+' agent'+(fold.count===1?'':'s'),failed=fold.failed?', '+fold.failed+' failed':'';
   // The arrow is a sign, after the whole label. On a chat it is also the keyboard's way in.
-  const label=esc(count+waiting+failed),inside='<span class="runway-fold-count">'+count+'</span>'+(waiting?'<span class="runway-fold-waiting">'+waiting+'</span>':'')+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
+  const label=esc(count+failed),inside='<span class="runway-fold-count">'+count+'</span>'+(failed?'<span class="runway-fold-failed">'+failed+'</span>':'')+'<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
   return hasTreeParent(chat)?'<span data-runway-slot="fold" class="runway-fold is-open" aria-label="'+label+'">'+inside+'</span>':'<button type="button" data-runway-slot="fold" class="runway-fold" data-action="fold" data-key="'+esc(chat.key)+'" aria-expanded="'+fold.open+'" aria-label="'+label+'">'+inside+'</button>';
 }
 
@@ -1903,7 +1907,7 @@ function runwayActivityMarkup(label,fullText=label) {
 }
 function runwayActivityHTML(chat) {
   const evidence=runwayActivityEvidence(chat),labels={searching:'Searching files',reading:'Reading file',editing:'Editing file',testing:'Running checks',running_command:'Running command',running_code:'Running code',inspecting:'Inspecting page',coordinating:'Messaging agent',checking_data:'Checking data',using_tool:'Using tool',waiting:'Waiting for result',reading_output:'Checking output',searching_web:'Searching web',thinking:'Reasoning'};
-  const activeChild=(chat.descendants||[]).some(child=>['running','compacting'].includes(runwayActivityEvidence(child).status));
+  const activeChild=(chat.descendants||[]).some(child=>['running','compacting','waiting'].includes(runwayActivityEvidence(child).status));
   if(evidence.status==='running'&&evidence.activity){
     const {kind}=evidence.activity;let label=labels[kind];
     if(!label)return '';
@@ -1958,13 +1962,14 @@ function runwayTitle(chat,agent=false) {
 function runwayTelemetryHTML(chat,agent=false,fold=null) {
   const currentEvidence=runwayCurrentEvidenceFresh()||chat.retainedRun===true;
   const st=ownState(chat);
-  const childWaiting=(chat.descendants||[]).some(runwayWaiting),childRunning=(chat.descendants||[]).some(runwayRunning);
+  // A waiting subagent counts as a working one here.
+  const childActive=(chat.descendants||[]).some(runwayActive);
   const ownCurrent=runwayWaiting(chat)||runwayRunning(chat)||(!runwayTerminated(chat)&&recentFail(chat));
   const effectiveStatus=runwayEffectiveStatus(chat);
-  const tone=runwayWaiting(chat)?'attn':effectiveStatus==='compacting'&&runwayRunning(chat)?'info':runwayRunning(chat)?'live':effectiveStatus==='failed'?'mute':ownCurrent?'err':childWaiting?'attn':childRunning?'live':'mute';
+  const tone=runwayWaiting(chat)?'attn':effectiveStatus==='compacting'&&runwayRunning(chat)?'info':runwayRunning(chat)?'live':effectiveStatus==='failed'?'mute':ownCurrent?'err':childActive?'live':'mute';
   const statusMissing=(chat.status===undefined||chat.status===null||String(chat.status).trim()==='')&&chat.executionStatus===undefined;
-  const statusUnavailable=!currentEvidence||((chat.status==='unknown'||statusMissing||chat.statusSource==='unavailable')&&!childWaiting&&!childRunning&&!runwayRunning(chat));
-  const status=chat.retainedRun===true&&chat.stateDetail==='stopped'?'Stopped':statusUnavailable?(currentEvidence?'Status unknown':''):runwayWaiting(chat)?'Waiting':!ownCurrent&&childWaiting?'Waiting':!ownCurrent&&childRunning?'Agents running':runwayRunning(chat)?effectiveStatus==='compacting'?'Compacting':'Running':chat.executionStatus!==undefined?effectiveStatus==='needs-input'?'Waiting':effectiveStatus==='idle'?'Idle':effectiveStatus==='failed'?runwayStatus({...chat,status:'failed'},ownState({...chat,status:'failed'})):'':runwayStatus(chat,st);
+  const statusUnavailable=!currentEvidence||((chat.status==='unknown'||statusMissing||chat.statusSource==='unavailable')&&!childActive&&!runwayRunning(chat));
+  const status=chat.retainedRun===true&&chat.stateDetail==='stopped'?'Stopped':statusUnavailable?(currentEvidence?'Status unknown':''):runwayWaiting(chat)?'Waiting':!ownCurrent&&childActive?'Agents running':runwayRunning(chat)?effectiveStatus==='compacting'?'Compacting':'Running':chat.executionStatus!==undefined?effectiveStatus==='needs-input'?'Waiting':effectiveStatus==='idle'?'Idle':effectiveStatus==='failed'?runwayStatus({...chat,status:'failed'},ownState({...chat,status:'failed'})):'':runwayStatus(chat,st);
   const modelText=runwayModelLabel(chat);
   const modelChanged=runwayModelRecentlyChanged(chat);
   const modelEvent=state.modelVersions.get(chat.key||[chat.provider,chat.id].join(':'))?.highlightEventAt;
@@ -1981,21 +1986,17 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
   const displayTitle=runwayTitle(chat,agent);
   const resumeBadge=Number.isSafeInteger(chat.resumeCount)&&chat.resumeCount>=2?'<span class="runway-resume-badge" title="Resumed '+chat.resumeCount+' times" aria-label="Resumed '+chat.resumeCount+' times">\u21bb'+chat.resumeCount+'</span>':'';
   const fullTitle=agent?agentLabel(chat):runwayFirstLine(chat.title||'Untitled');
-  let titleHTML='<span data-runway-slot="title" class="'+(agent?'runway-agent-name':'r-title')+'" title="'+esc(fullTitle)+'" aria-label="'+esc(fullTitle)+'">'+'<span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</span>';
-  const warning=costWarning(chat),context=contextHTML(chat,warning),cold=!childRunning&&!childWaiting&&coldLeft(chat)>0;
-  const canonicalDescendant=child=>{const rows=state.forest?.rows||[],seen=new Set();let node=child;while(node?.canonicalParentKey&&!seen.has(node.key)){seen.add(node.key);if(node.canonicalParentKey===chat.key)return true;node=rows.find(row=>row.key===node.canonicalParentKey);}return false;};
-  const waitingTarget=runwayWaiting(chat)?chat:(!ownCurrent&&childWaiting&&!chat.canonicalParentKey?(chat.descendants||[]).find(child=>runwayWaiting(child)&&canonicalDescendant(child)):null);
+  const titleHTML='<span data-runway-slot="title" class="'+(agent?'runway-agent-name':'r-title')+'" title="'+esc(fullTitle)+'" aria-label="'+esc(fullTitle)+'">'+'<span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</span>';
+  const warning=costWarning(chat),context=contextHTML(chat,warning),cold=!childActive&&coldLeft(chat)>0;
+  const waitingTarget=runwayWaiting(chat)?chat:null;
   const waitingLabel=waitingTarget?(isCodexChat(waitingTarget)?'Open waiting chat to answer ':'Show question for ')+(waitingTarget.title||runwayTitle(waitingTarget,hasTreeParent(waitingTarget))):'';
-  // A root whose child is waiting shows a yellow title; that title opens the waiting child's question, like the status link does.
-  const titleWaitingTarget=!agent&&childWaiting&&!runwayWaiting(chat)&&!chat.canonicalParentKey?(chat.descendants||[]).find(child=>runwayWaiting(child)&&canonicalDescendant(child)):null;
-  if(titleWaitingTarget){const label=(isCodexChat(titleWaitingTarget)?'Open waiting chat to answer ':'Show question for ')+(titleWaitingTarget.title||runwayTitle(titleWaitingTarget,hasTreeParent(titleWaitingTarget)));titleHTML='<button type="button" data-runway-slot="title" class="r-title runway-title-question" data-action="runway-question" data-key="'+esc(titleWaitingTarget.key)+'" aria-label="'+esc(fullTitle+': '+label)+'" title="'+esc(fullTitle+' · '+(isCodexChat(titleWaitingTarget)?'Open the waiting subagent':'Show the pending question'))+'"><span data-runway-slot="label" class="runway-agent-label">'+esc(displayTitle)+'</span>'+resumeBadge+messageLane+'</button>';}
   {
     const stateIcon=status==='Agents running'||cold?'':runwayStatusGlyph(status==='Waiting'?'needs-input':status==='Compacting'?'compacting':status==='Running'||status==='Agents running'?'running':statusCode);
     // An idle row is only here to warn, so it says how long the chat has been idle.
     const visibleStatus=cold&&status==='Idle'&&stamp(chat.executionTerminalAt)?'Idle '+Math.floor((Date.now()-stamp(chat.executionTerminalAt))/60000)+'m':status;
      const stateContent=status?((status==='Waiting'&&waitingTarget?stateIcon+'<button class="runway-state-word runway-waiting-link" data-action="runway-question" data-key="'+esc(waitingTarget.key)+'" aria-label="'+esc(waitingLabel)+'" title="'+(isCodexChat(waitingTarget)?'Open this waiting chat':'Show the pending question')+'">Waiting</button>':stateIcon+'<span class="runway-state-word">'+esc(visibleStatus)+'</span>')):'';
     const treeAnchor='<span data-runway-slot="tree-anchor" class="runway-name-status runway-refined-tree-anchor t-'+tone+'" aria-hidden="true">'+(status?runwayStatusDot(status,tone):'')+'</span>';
-    const elapsedTarget=ownCurrent||chat.retainedRun===true?chat:waitingTarget;
+    const elapsedTarget=ownCurrent||chat.retainedRun===true?chat:null;
     const elapsed=currentEvidence&&elapsedTarget&&!statusUnavailable?runwayStateElapsed(elapsedTarget):'';
     // Subagents: the name dot carries the status, so the status column shows the timer in the dot's tone instead of a word.
     // A waiting subagent's timer stays the control that opens its question.
@@ -2035,7 +2036,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const provider=chat.provider==='Claude'?'cl':'cx';
     const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
     const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" style="'+glowStyle(chat.key)+'" aria-hidden="true"><b></b></i>').join('');
-     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-child-waiting="'+childWaiting+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
+     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
 
@@ -2146,7 +2147,8 @@ function trayEntries(chat, query) {
   for(const agent of agents){let parent=treeParentKey(agent),seen=new Set([agent.key]);while(parent!==chat.key&&!visible.has(parent)&&all.has(parent)&&!seen.has(parent)){seen.add(parent);parent=treeParentKey(all.get(parent));}if(!visible.has(parent))parent=chat.key;if(!children.has(parent))children.set(parent,[]);children.get(parent).push(agent);}
   const entries=[];
   const below=agent=>(children.get(agent.key)||[]).flatMap(child=>[child,...below(child)]);
-  function visit(parent,depth=1){for(const agent of children.get(parent.key)||[]){const fold=children.has(agent.key)?foldFacts(true,below(agent)):null;entries.push(agentRowEntry(agent,query,parent.key,depth,fold));visit(agent,depth+1);}}
+  // rail: the parent has a later sibling, so its level's line runs beside this card.
+  function visit(parent,depth=1,rail=false){(children.get(parent.key)||[]).forEach((agent,index,siblings)=>{const fold=children.has(agent.key)?foldFacts(true,below(agent)):null,entry=agentRowEntry(agent,query,parent.key,depth,fold);if(rail)entry.cls+=' has-rail';entries.push(entry);visit(agent,depth+1,index<siblings.length-1);});}
   visit(chat);
   // Later cards sit under earlier ones, so each needs its place in the stack.
   entries.forEach((entry,index)=>{entry.attrs.style+=';--i:'+Math.min(index,28);});
@@ -2276,7 +2278,7 @@ function renderChats(providers) {
         root:root.key,agents:root.descendants.some(isVisibleAgent),
         key:chat.key,provider:chat.provider,active:evidenceFresh&&runwayActive(chat)&&!chat.telemetryUnavailable&&chat.statusSource!=='unavailable',subagent:hasTreeParent(chat),
         ended:runwayTerminated(chat)||Boolean(stamp(chat.executionTerminalAt))||!chat.telemetryUnavailable&&chat.statusSource!=='unavailable'&&['idle','failed'].includes(chat.provider==='Claude'&&chat.statusSource==='transcript'?normalizeStatus(chat.status):runwayEffectiveStatus(chat)),
-        waiting:runwayWaiting(chat),questionToken:runwayWaiting(chat)?questionDismissToken(chat):null,questionId:runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
+        waiting:chat===root&&runwayWaiting(chat),questionToken:chat===root&&runwayWaiting(chat)?questionDismissToken(chat):null,questionId:chat===root&&runwayWaiting(chat)?chat.key+'|'+(chat.pendingQuestionId??chat.questionId??chat.pendingQuestion??''):null,
       runStartedAt:stamp(chat.activeRunStartedAt)||(chat.provider==='Claude'?stamp(chat.executionSince):0)||(chat.telemetryUnavailable?notch.workStates.get(chat.key)?.runStartedAt:0),latestMessageAt:stamp(chat.latestMessageAt),latestMessageDirection:chat.latestMessageDirection,
       activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt)),
     }));
@@ -2526,7 +2528,7 @@ function restoreParkedQuestion() {
   openQuestion(chat,button,{focus:false,expand:false});
 }
 // A question opens inside the widget, under its own row; the rows below move down to make room.
-// The asking chat's own row, wherever the click came from (a parent's yellow title opens its subagent's question).
+// The asking chat's own row, wherever the click came from.
 function questionRowFor(anchor) {
   const key=anchor?.dataset?.key;if(!key)return null;
   const list=$('#chat-list');
@@ -2603,7 +2605,7 @@ function initialActiveSource(snapshot){
       if(!state.showHidden&&state.hiddenChats.has(root.key))continue;
       for(const chat of [root,...root.descendants]){
         if(!runwayActive(chat)||chat.telemetryUnavailable||chat.statusSource==='unavailable')continue;
-        candidates.push({provider:provider.name,waiting:runwayWaiting(chat),activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))});
+        candidates.push({provider:provider.name,waiting:chat===root&&runwayWaiting(chat),activityAt:stamp(chat.activityAt)||Math.max(stamp(chat.updatedAt),stamp(chat.latestMessageAt),stamp(chat.statusObservedAt),stamp(chat.executionObservedAt),stamp(chat.activity?.observedAt),stamp(chat.executionActivity?.observedAt))});
       }
     }
   }

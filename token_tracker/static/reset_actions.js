@@ -6,7 +6,7 @@
   let settingsToken="",docked=false;
   try {
     const opened=new URLSearchParams((window.location?.hash||"").replace(/^#/g,""));
-    settingsToken=opened.get("t")||"";docked=opened.get("docked")==="1";
+    settingsToken=opened.get("t")||"";docked=opened.get("docked")==="1";if(docked)document.documentElement?.classList?.add?.("docked");
     window.history?.replaceState?.(null,"",`${window.location.pathname}${window.location.search}`);
   } catch {}
   const state = { action: null, serverActionFingerprint: null, threads: [], selected: new Set(), busy: false, loaded: false, actionReady: false, threadsReady: false, dirty: false, actionChanged: false, policy: null, policyReady: false, canGreet: false, canContinue: false, claude: null, claudeBusy: false, page: 0, ledger: null, purge: {}, purgeSequence: 0, exportBusy: false, exportStatus: "", exportError: false };
