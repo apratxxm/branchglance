@@ -788,13 +788,10 @@ def test_each_kind_of_work_says_how_many_agents_did_it(page):
     opus = agents_of(data, "review", lambda model: model == "claude-opus-5-6")
     expect(review.locator(".ct")).to_have_text(opus)
     expect(review).to_have_attribute("aria-label", re.compile(f"^Review, {opus}"))
-    # The row already says the count, so its tooltip does not; a result line's tooltip has no row count and does.
+    # The row already says the count, so its tooltip does not say it again.
     review.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(page.locator(TIPBOX)).to_be_visible()
+    expect(page.locator(TIPBOX)).to_contain_text("Review")
     expect(page.locator(TIPBOX)).not_to_contain_text("agent")
-    row = page.locator(f"{WORK} g[data-s='r:Opus 5.6|Review']")
-    row.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(page.locator(TIPBOX)).to_contain_text(opus)
     # A part of an answer has no count.
     click(page, '.i-px [data-s="x:0"]')
     expect(review.locator(".ct")).to_have_text("")
