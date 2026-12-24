@@ -140,6 +140,12 @@ def test_a_newer_zero_without_a_reset_time_clears_the_older_window(monkeypatch):
     assert five([cleared], monkeypatch=monkeypatch) == (7, NOW + 17000)
 
 
+def test_a_repeated_zero_keeps_what_the_first_one_cleared(monkeypatch):
+    assert five([reading(100, NOW - 300, NOW + 3600), reading(0, NOW - 30, None)]) == (0, None)
+    assert five([reading(0, NOW - 20, None)]) == (0, None)  # the next poll says the same
+    assert five([reading(0, NOW - 10, None)], [reading(100, NOW - 5, NOW + 3600)], monkeypatch=monkeypatch) == (0, None)
+
+
 def test_an_older_zero_does_not_clear_a_newer_figure():
     assert five([reading(0, NOW - 300, None), reading(20, NOW - 30, NOW + 3600)]) == (20, NOW + 3600)
 

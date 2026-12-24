@@ -1697,8 +1697,9 @@ function bankedResetView(banked) {
   const reported=safeNumber(banked?.available)||0;if(reported<1)return {text:"",tip:""};
   // A cached or restored snapshot can outlive a reset's expiry, so expired entries are dropped here too.
   const listed=Array.isArray(banked.items)?banked.items:[],items=listed.filter(item=>{const at=safeNumber(item?.expiresAt);return at==null||at*1000>Date.now();});
-  const count=Math.round(reported)-(listed.length-items.length);if(count<1)return {text:"",tip:""};
-  const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
+  const held=item=>safeNumber(item?.count)||1,sum=list=>list.reduce((total,item)=>total+held(item),0);
+  const count=Math.round(reported)-(sum(listed)-sum(items));if(count<1)return {text:"",tip:""};
+  const lines=items.map(item=>{const at=safeNumber(item?.expiresAt);return (held(item)>1?held(item)+" × ":"")+String(item?.title||"Limit reset")+(at?" · expires "+new Date(at*1000).toLocaleDateString([], {month:"short",day:"numeric"}):"");});
   return {text:String(count),tip:Math.round(count)+" banked reset"+(count===1?"":"s")+(lines.length?": "+lines.join("; "):"")};
 }
 // The count is a button only where a reset can be used from here, or one still has something to say.

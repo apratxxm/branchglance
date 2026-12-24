@@ -920,6 +920,7 @@ body.runway-refined.runway-compact:not(.phone) .widget>.reset-panel{order:4;flex
 .reset-panel .rp-title{font-size:15px;font-weight:600;line-height:20px}
 .reset-panel .rp-provider{color:var(--rp-accent)}
 .reset-panel .rp-note{margin-top:6px}
+.reset-panel .rp-rows{max-height:440px;overflow-y:auto}
 .reset-panel .rp-row{display:flex;align-items:center;gap:12px;margin-top:8px}
 .reset-panel .rp-row+.rp-row{padding-top:8px;border-top:1px solid #ffffff14}
 .reset-panel .rp-what{flex:1;min-width:0}

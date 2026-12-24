@@ -43,7 +43,7 @@ import webview
 from PIL import Image
 
 from .limit_reset import LimitResetService, _runtime_dir
-from .server import CACHE, Handler, ThreadingHTTPServer, _claim_address
+from .server import CACHE, FAST_CLAUDE_LIMITS, Handler, ThreadingHTTPServer, _claim_address
 from . import agent_links, debug_report, product, reset_delivery, reset_use, server as server_module
 from . import ledger_service
 
@@ -444,9 +444,12 @@ def read_control_nonce() -> str | None:
 
 def _reset_usage(provider):
     """The percentages already on screen, for the confirm step."""
-    snapshot = CACHE.get_background() or {}
+    snapshot = CACHE.get_background()
+    snapshot = FAST_CLAUDE_LIMITS.overlay(snapshot) if snapshot else {}
     for row in snapshot.get("providers") or ():
         if isinstance(row, dict) and str(row.get("name", "")).lower() == provider:
+            if provider == "claude" and row.get("identityVerified") is not True:
+                return {}  # Possibly another account's figures.
             return {name: (row.get(name) or {}).get("percent") for name in ("fiveHour", "weekly")}
     return {}
 
@@ -1526,7 +1529,7 @@ class WidgetApp:
         self.resets = reset_use.ResetService(
             usage=_reset_usage, continues=self._reset_continues,
             log=self.limit_reset.record_reset_use,
-            refreshed=lambda: CACHE.get(force=True, background=True))
+            refreshed=self._show_after_reset)
         self.ledger = ledger_service.LedgerService()
 
     def _native_window_handle(self) -> int | None:
@@ -3616,6 +3619,15 @@ class WidgetApp:
             if not completed.wait(10.0):
                 return False
         return result["ok"]
+
+    def _show_after_reset(self):
+        """Rebuild the snapshot after a used reset, then have the page read it at once."""
+        with suppress(Exception):
+            CACHE.get(force=True)
+        if self._shutdown_pending():
+            return
+        with suppress(Exception):
+            self.window.evaluate_js("window.tokenTrackerRefresh && window.tokenTrackerRefresh()")
 
     def _reset_continues(self, provider):
         """How many chats an armed "continue" will resume after a Codex reset."""

@@ -361,3 +361,13 @@ def test_outside_text_is_shown_as_text(page):
     expect(page.locator(f"{PANEL} .rp-kind")).to_have_text(hostile)
     expect(page.locator(f"{PANEL} img")).to_have_count(0)
     assert page.evaluate("window.__pwned === undefined")
+
+
+def test_a_very_long_list_scrolls_and_keeps_the_footer_in_reach(page):
+    prepare(page, reset_offer=[ready(*[row(token=f"t{i}") for i in range(20)])])
+    open_panel(page)
+    rows = page.locator(f"{PANEL} .rp-rows")
+    assert rows.evaluate("e => e.clientHeight <= 440 && e.scrollHeight > e.clientHeight")
+    expect(page.locator(f"{PANEL} .rp-cancel")).to_be_in_viewport()
+    use(page, 19)
+    assert calls(page, "reset_use") == ["t19"]

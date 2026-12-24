@@ -173,7 +173,7 @@
     const pages=embedded?Math.max(1,Math.ceil(available.length/PAGE_SIZE)):1;
     state.page=Math.min(Math.max(0,state.page),pages-1);
     const visible=embedded?available.slice(state.page*PAGE_SIZE,(state.page+1)*PAGE_SIZE):available;
-    $("#threads").innerHTML=!state.threadsReady?"":visible.length?visible.map(t=>`<label class="thread"><input type="checkbox" data-id="${esc(t.id)}" ${state.selected.has(t.id)?"checked":""}><span class="thread-title">${esc(t.title||"Untitled chat")}</span><span class="status">${esc(t.status||"unknown")}</span></label>`).join(""):'<div class="empty">No matching chats.</div>';
+    $("#threads").innerHTML=!state.threadsReady?"":visible.length?visible.map(t=>`<label class="thread"><input type="checkbox" data-id="${esc(t.id)}" ${state.selected.has(t.id)?"checked":""}><span class="thread-title" title="${esc(t.title||"Untitled chat")}">${esc(t.title||"Untitled chat")}</span><span class="status">${esc(t.status||"unknown")}</span></label>`).join(""):'<div class="empty">No matching chats.</div>';
     const pager=$("#pager");
     if(pager){pager.hidden=!embedded||available.length<=PAGE_SIZE;$("#page-info").textContent=available.length?`${state.page*PAGE_SIZE+1}–${state.page*PAGE_SIZE+visible.length} of ${available.length}`:"";$("#page-prev").disabled=state.page<=0;$("#page-next").disabled=state.page>=pages-1;}
     renderSelection();

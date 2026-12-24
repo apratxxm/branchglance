@@ -201,9 +201,24 @@ def _claude_kind(grant):
 
 def claude_grants(block, now):
     """(usable rows, total usable, ids to counts or None when the list can't settle anything)."""
+    usable, counts = _usable_grants(block, now)
+    rows = {}
+    for row in usable:
+        if row["kind"] is None:
+            continue
+        if row["kind"] not in rows:
+            title, text = KINDS[row["kind"]]
+            rows[row["kind"]] = {**row, "title": title, "text": text}
+        else:
+            rows[row["kind"]]["left"] += row["left"]
+    return list(rows.values()), sum(row["left"] for row in usable), counts
+
+
+def _usable_grants(block, now):
+    """(one row per usable grant, ids to counts or None when the list can't settle anything)."""
     grants = block.get("grants") if isinstance(block, dict) else None
     if not isinstance(grants, list):
-        return [], 0, None
+        return [], None
     counts, usable = {}, []
     formed = block.get("eligible") is True
     for grant in grants:
@@ -224,16 +239,7 @@ def claude_grants(block, now):
     preferred = block.get("next_grant_id")
     usable.sort(key=lambda row: (row["item"] != preferred,
                                  row["expires"] if row["expires"] is not None else float("inf")))
-    rows = {}
-    for row in usable:
-        if row["kind"] is None:
-            continue
-        if row["kind"] not in rows:
-            title, text = KINDS[row["kind"]]
-            rows[row["kind"]] = {**row, "title": title, "text": text}
-        else:
-            rows[row["kind"]]["left"] += row["left"]
-    return list(rows.values()), sum(row["left"] for row in usable), counts if formed else None
+    return usable, counts if formed else None
 
 
 def codex_credits(rate_limits, now):
@@ -609,6 +615,7 @@ class ResetService:
         except Exception:
             state, detail = ("unconfirmed" if saved.get("sending") else "not_sent"), None
         outcome, keep = self._judge(provider, state, detail, first)
+        still_open = keep and not first and outcome != "unconfirmed"
         retry_at = None
         if outcome == "cooldown":
             retry_at = self.refresher.reset_retry_until() if provider == "claude" else None
@@ -625,6 +632,9 @@ class ResetService:
         reply = self._reply(provider, outcome, resumable=keep and saved["done"], **extra)
         if first and outcome == "refused":
             reply["message"] += " Nothing was used."
+        elif still_open:  # This try did nothing, but the earlier one may have.
+            said = "Not sent." if outcome == "not_sent" else reply["message"]
+            reply["message"] = said + " Your earlier try still isn't confirmed."
         return reply
 
     def _judge(self, provider, state, detail, first):
@@ -857,7 +867,10 @@ def claude_public(identity, *, refresher=None, root=None, now=None):
     if not found and not pending:
         return None
     rows, count, _listed = claude_grants(found[0], now) if found else ([], 0, None)
-    items = sorted(({"title": row["title"], "expiresAt": row["expires"]} for row in rows),
+    # One item per grant, so the page can drop exactly what an expired one held.
+    grants = _usable_grants(found[0], now)[0] if found else []
+    items = sorted(({"title": KINDS[row["kind"]][0] if row["kind"] else "Limit reset", "expiresAt": row["expires"],
+                     "count": row["left"]} for row in grants),
                    key=lambda item: item["expiresAt"] if item["expiresAt"] is not None else float("inf"))
     return _shape(count, items, rows, pending)
 

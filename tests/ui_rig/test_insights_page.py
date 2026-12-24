@@ -1018,3 +1018,17 @@ def test_folded_models_without_a_price_say_so_with_history_off(page):
     pick_metric(page, "cost")
     fold = page.locator(f"{ui.INSIGHTS} .i-totals > div", has_text="Other models").locator("b")
     expect(fold).to_have_text("unpriced")
+
+
+def test_a_moving_history_time_leaves_focus_on_replay(page):
+    open_insights(page)
+    page.emulate_media(reduced_motion="no-preference")
+    pick_range(page, "7d")
+    page.wait_for_load_state("networkidle")
+    line = page.locator(f"{ui.INSIGHTS} .i-hist")
+    expect(line).to_contain_text("History to")
+    page.locator("#dashboard-replay").focus()
+    page.evaluate("""() => { const d = window.TokenTrackerDashboard;
+      d.state.breakdown.value.coverage.lastIngestedAt = '2026-01-01T10:07:00Z'; d.state.renderKey = ''; d.render(); }""")
+    expect(line).to_contain_text("Jan 1")
+    expect(page.locator("#dashboard-replay")).to_be_focused()

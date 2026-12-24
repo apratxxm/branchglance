@@ -432,7 +432,7 @@ def select(name, other, bound, now, account=None):
         clear = max((s for s in (*bound, seen) if s and s["resets_at"] is None), key=lambda s: s["receivedAt"], default=None)
         if clear:
             # The windows it cleared stay cleared, even when an idle session reports one again later.
-            cleared = set(clear.get("cleared", ()))
+            cleared = {r for s in (clear, seen) if s and s["resets_at"] is None for r in s.get("cleared", ())}
             cleared.update(s["resets_at"] for s in (*other, *bound, seen)
                            if s and s["resets_at"] is not None and s["receivedAt"] < clear["receivedAt"])
             def newer(s):

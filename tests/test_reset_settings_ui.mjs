@@ -157,6 +157,7 @@ assert.ok(requests.every(url=>!url.includes(settingsToken)),"the settings token 
 assert.ok(requestHeaders.some(headers=>headers["X-Branchglance-Settings-Token"]===settingsToken),"mutation carries the token in a header");
 assert.match(element("#threads").innerHTML,/&lt;img/);
 assert.doesNotMatch(element("#threads").innerHTML,/<img/);
+assert.match(element("#threads").innerHTML,/class="thread-title" title="[^"]*&lt;img/,"a clipped chat name can still be read in full");
 radios[0].checked=false;radios[1].checked=true;T.state.selected=new Set(["11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222"]);T.render();
 T.state.dirty=true;
 assert.equal(element("#selected-count").textContent,"2 selected");

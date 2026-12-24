@@ -287,6 +287,9 @@ def test_state_table_resumed(world, provider, outcome, _first, _kept, resumed, r
     assert bool(attempt(world, provider)) is resumed_kept
     if resumed_kept:
         assert attempt(world, provider) == before
+        # The earlier try may have used one, so nothing here may say that none was used.
+        assert "Nothing was used" not in reply["message"]
+        assert ("earlier try still isn't confirmed" in reply["message"]) is (resumed != "unconfirmed")
     else:
         assert notice(world, provider) == resumed
     if provider == "claude" and outcome != "not_sent":
@@ -865,8 +868,46 @@ def test_claude_snapshot_carries_the_count_and_no_ids(world, tmp_path, monkeypat
     result = providers.ClaudeLimitsProvider(str(tmp_path)).snapshot()
     assert result["bankedResets"] == {
         "available": 2, "canUse": ru.sys.platform != "darwin", "pending": False,
-        "items": [{"title": "5-hour reset", "expiresAt": pytest.approx(world.now + 600)}]}
+        "items": [{"title": "5-hour reset", "expiresAt": pytest.approx(world.now + 600), "count": 2}]}
     assert not any(secret in json.dumps(result) for secret in SECRETS)
+
+
+def test_each_grant_is_its_own_item_with_what_it_holds(world):
+    world.grants = [grant("a", 2, world.now + 600), grant("b", 1, world.now + 9000),
+                    grant("c", 3, clears=["something_new"])]
+    assert world.refresher.acquire()
+    world.refresher.poll()
+    shown = ru.claude_public(world.identity, refresher=world.refresher, root=world.root, now=world.now)
+    assert shown["available"] == 6
+    assert [(item["title"], item["count"]) for item in shown["items"]] == [
+        ("5-hour reset", 2), ("5-hour reset", 1), ("Limit reset", 3)]
+
+
+@pytest.mark.parametrize("verified,expected", [(True, {"fiveHour": 7, "weekly": None}), (False, {}), (None, {})])
+def test_the_panel_shows_only_the_verified_accounts_overlaid_usage(monkeypatch, verified, expected):
+    from token_tracker import widget
+    claude = {"name": "Claude", "identityVerified": True, "fiveHour": {"percent": 90}}
+    monkeypatch.setattr(widget.CACHE, "get_background", lambda: {"providers": [claude, {
+        "name": "Codex", "fiveHour": {"percent": 3}, "weekly": {"percent": 4}}]})
+    monkeypatch.setattr(widget.FAST_CLAUDE_LIMITS, "overlay", lambda snapshot: {"providers": [
+        {**claude, "identityVerified": verified, "fiveHour": {"percent": 7}}, *snapshot["providers"][1:]]})
+    assert widget._reset_usage("claude") == expected
+    assert widget._reset_usage("codex") == {"fiveHour": 3, "weekly": 4}
+    monkeypatch.setattr(widget.CACHE, "get_background", lambda: None)
+    assert widget._reset_usage("claude") == {}
+
+
+@pytest.mark.parametrize("quitting", [False, True])
+def test_after_a_use_the_page_reads_the_rebuilt_snapshot(monkeypatch, quitting):
+    from token_tracker import widget
+    seen = []
+    app = widget.WidgetApp.__new__(widget.WidgetApp)
+    app.quitting = quitting
+    app.window = SimpleNamespace(evaluate_js=lambda script: seen.append(script))
+    monkeypatch.setattr(widget.CACHE, "get", lambda **kw: seen.append(kw))
+    app._show_after_reset()
+    assert seen[0] == {"force": True}  # finished before the page asks for it
+    assert ["tokenTrackerRefresh" in script for script in seen[1:]] == ([] if quitting else [True])
 
 
 def test_an_unverified_snapshot_drops_the_count():

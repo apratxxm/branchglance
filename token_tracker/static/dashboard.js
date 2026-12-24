@@ -1065,7 +1065,7 @@ const InsightsPage=(()=>{
       if(drawn.key===keyOf(next))return;
       // Only the notes moved (the history time does on every read): the hero line is updated where it is.
       if(next.M&&panels.days&&!play&&drawn.frame===keyOf(next,null)){
-        const onHint=document.activeElement?.dataset?.tip;
+        const onHint=host.contains(document.activeElement)?document.activeElement.dataset?.tip:null;
         drawn.key=keyOf(next);paint();
         if(onHint!=null)refocusHint(onHint);
         return;
