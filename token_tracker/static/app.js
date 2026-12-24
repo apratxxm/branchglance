@@ -752,7 +752,7 @@ function setupWindowDrag() {
     queue=operation.catch(()=>false);
   };
   // The host moves the window at 3 physical pixels, so the page calls it a drag from the same distance.
-  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)>=3;
+  const travelled=(current,event)=>Math.max(Math.abs(event.screenX-current.x),Math.abs(event.screenY-current.y))*(window.devicePixelRatio||1)/(monitorState.current?.uiScale||1)>=3;
   const end=commit=>{
     const current=gesture;if(!current)return;
     gesture=null;notch.pressed=false;current.commit=commit;current.ended=true;current.release();
