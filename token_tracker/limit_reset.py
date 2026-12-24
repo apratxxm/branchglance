@@ -1278,19 +1278,12 @@ class LimitResetService:
         deadlines.append(_epoch_seconds((code.get("five_hour") or {}).get("resets_at")))
         deadlines.append(_epoch_seconds((live.get("five_hour") or {}).get("resets_at")))
         valid = [x for x in deadlines if x is not None and math.isfinite(x)]
-        weekly = None
-        best_weekly = None
-        cw = cli.get("seven_day") or {}
-        if cw.get("resets_at", 0) > now:
-            best_weekly = claude_statusline.choose(best_weekly, cw, now)
-        code_weekly = code.get("seven_day") or {}
-        if (_epoch_seconds(code_weekly.get("resets_at")) or 0) > now:
-            best_weekly = claude_statusline.choose(best_weekly, code_weekly, now)
-        live_weekly = live.get("seven_day") or {}
-        if (_epoch_seconds(live_weekly.get("resets_at")) or 0) > now:
-            best_weekly = claude_statusline.choose(best_weekly, live_weekly, now)
-        if best_weekly:
-            weekly = best_weekly["used_percentage"]
+        def unexpired(sample):
+            window = sample.get("seven_day") or {}
+            return window if (_epoch_seconds(window.get("resets_at")) or 0) > now else None
+        best_weekly = claude_statusline.select("seven_day", [unexpired(cli)], [unexpired(code), unexpired(live)],
+                                               now, identity.fingerprint)
+        weekly = best_weekly["used_percentage"] if best_weekly else None
         current = claude_identity.current_identity()
         if not current or current.generation != generation:
             return LimitSample(None, None, now)
