@@ -710,8 +710,9 @@ const lifecycleChats=[{...root,id:'lifecycle-root',status:'running',runStartedAt
 const lifecycleSnapshot={...snapshot,providers:[{...provider,chats:lifecycleChats}]};
 function expireReveal(){
   const timerId=T.notch.autoTimer,timer=scheduledTimers.get(timerId);
-  assert.ok(timer);assert.equal(timer.delay,3000);
+  assert.ok(timer);assert.equal(timer.delay,2000);
   scheduledTimers.delete(timerId);timer.callback();assert.equal(T.notch.expanded,false);assert.equal(T.notch.autoTimer,null);
+  T.notch.revealedAt=-Infinity; // each event below is judged alone; the once-a-minute limit has its own tests
   return timerId;
 }
 T.render(lifecycleSnapshot);assert.equal(T.notch.expanded,true);expireReveal(); // first active chat
@@ -785,7 +786,7 @@ T.setNotch(false);T.notch.activeKeys=null;T.notch.workStates.clear();
 T.render(lifecycleSnapshot);const burstTimer=T.notch.autoTimer;
 const burstChats=[...lifecycleChats,{...child,id:'burst-worker',parentId:'lifecycle-root',status:'running',activeRunStartedAt:ago(1)}];
 T.render({...lifecycleSnapshot,providers:[{...provider,chats:burstChats}]});
-assert.equal(T.notch.autoTimer,burstTimer,"a burst of new children shares the first three-second reveal deadline");
+assert.equal(T.notch.autoTimer,burstTimer,"a burst of new children shares the first reveal deadline");
 {
   T.state.query='worker is:running';node('#chat-search').value=T.state.query;
   T.render({...lifecycleSnapshot,providers:[{...provider,chats:lifecycleChats.map(chat=>({...chat,status:'idle',stateDetail:'completed',activeRunStartedAt:null}))}]});

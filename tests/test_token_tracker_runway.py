@@ -2167,3 +2167,14 @@ def test_a_position_saved_by_the_wider_widget_keeps_its_centre_or_its_edge(nativ
     assert app._notch_position == (saved_x, 200) and app._notch_reference_width == reference
     assert _restarted(app) == first
     assert app._notch_target() == first
+
+
+def test_the_page_can_ask_whether_the_cursor_is_over_the_window():
+    app = widget.WidgetApp.__new__(widget.WidgetApp)
+    app._native_rect = lambda: (100, 50, 200, 80)
+    for cursor, expected in (((100, 50), True), ((299, 129), True), ((300, 60), False), ((150, 130), False),
+                             ((99, 60), False), (None, None)):
+        app._cursor_position = lambda cursor=cursor: cursor
+        assert app.pointer_over() is expected
+    app._cursor_position, app._native_rect = lambda: (1, 1), lambda: None
+    assert app.pointer_over() is None

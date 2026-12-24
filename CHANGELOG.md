@@ -40,6 +40,9 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Agents are nested under the agent that started them, and a chat over its context limit says so.
 - A running T3 Code agent is linked to its parent sooner.
 - A chat and its agents stay running through one long tool call. An interrupted chat no longer keeps its agents running.
+- The open list closes when the pointer has left. It could stay open after a question or the reset panel closed, after using the keyboard in it, when it had opened by itself under a resting pointer, or when Windows did not report the pointer leaving.
+- An agent starting or finishing opens the list for 2 seconds instead of 3, and at most once a minute, counted from the last time it was open. Questions still open it at once, for 3 seconds.
+- Chat and agent cards have the same black background as the toolbar.
 - The list no longer sits off to the side when the widget is opened just as the app starts.
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.

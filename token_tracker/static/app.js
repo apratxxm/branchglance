@@ -61,7 +61,7 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
+const notch={revealedAt:-Infinity,oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,pointerTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
@@ -106,6 +106,8 @@ async function setKeepOpen(value) {
 async function toggleKeepOpen(){if(keepOpenState.pending||keepOpenState.loading)return false;return setKeepOpen(!keepOpenState.value);}
 function compactHasFocus(){
   const widget=$('.widget'),active=document.activeElement;if(!widget?.contains?.(active))return false;
+  // The page remembers its focused element after another window takes over; that is not someone using it.
+  if(document.hasFocus?.()===false)return false;
   const tag=String(active?.tagName||'').toUpperCase(),editable=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||Boolean(active?.isContentEditable);
   return editable||Boolean(active?.closest?.('.popover,.ch-search'))||compactInputModality==='keyboard';
 }
@@ -332,8 +334,11 @@ function attr(el,name,value){if(el&&el.getAttribute?.(name)!==value)el.setAttrib
 // The compact widget has no tooltips: what a hover would have said is read out instead.
 function describe(el,text){if(text)attr(el,'aria-description',text);else el?.removeAttribute?.('aria-description');}
 function cls(el,name,on){on=Boolean(on);if(el?.classList&&el.classList.contains?.(name)!==on)el.classList.toggle(name,on);}
+const heldOpen=()=>keepOpenState.value||state.searchOpen||Boolean(state.popover)||resetPanel.open;
 function setNotch(expanded, treeSynced=false) {
   if(dashboardState.closing)return;
+  // The pointer left while something held the widget open, and that has since closed: nobody is looking any more.
+  if(notch.inspecting&&!notch.hover&&!notch.keyboardInspecting&&notch.exitTimer==null&&!heldOpen()&&!compactHasFocus())notch.inspecting=false;
   const mode=compactModeForState();
   if(mode==='dashboard')document.documentElement?.style?.removeProperty?.('--runway-inspect-layout-width');
   if(mode==='inspect'){
@@ -368,13 +373,17 @@ function setNotch(expanded, treeSynced=false) {
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
-function expandForNewWork() {
-  if(notch.autoTimer!=null){notch.autoExpanded=true;setNotch(true);return;}
+// An agent starting or finishing shows the list briefly, at most once per REVEAL_GAP_MS, counted from the
+// last time it was shown or looked at. A question always shows it, for longer.
+const REVEAL_MS=2000,QUESTION_REVEAL_MS=3000,REVEAL_GAP_MS=60000;
+function expandForNewWork(asked=false) {
+  if(notch.autoTimer!=null&&!asked){notch.autoExpanded=true;setNotch(true);return;}
+  clearTimeout(notch.autoTimer);
   notch.autoExpanded=true;setNotch(true);notch.autoClosePending=false;
   notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;
     // The list may stay up (kept open, or looked at); a tree only the pop-up opened still closes with it.
     if(state.activityTree&&treeHover.zone!==state.openTree){cancelTreeHover();setTree(null);}
-    setNotch(false);},3000);
+    setNotch(false);},asked?QUESTION_REVEAL_MS:REVEAL_MS);
 }
 // Reveal only on subagent lifecycle (started, finished, back after finishing) and on new questions;
 // messages, turns, token updates and silence never pop the widget. A status flap shorter than
@@ -382,7 +391,7 @@ function expandForNewWork() {
 const LIFECYCLE_SETTLE_MS=8000;
 const newRun=(was,item)=>Boolean(was?.runStartedAt&&item.runStartedAt&&was.runStartedAt!==item.runStartedAt);
 function lifecycleStates(current,now=Date.now()) {
-  const next=new Map();let changed=false;const changedItems=[];
+  const next=new Map();let changed=false,anyAsked=false;const changedItems=[];
   const baseline=notch.activeKeys===null;
   const keys=new Set([...current.keys(),...notch.workStates.keys()]);
   for(const key of keys){
@@ -391,7 +400,7 @@ function lifecycleStates(current,now=Date.now()) {
       const born=!baseline&&!previous&&item.subagent,back=Boolean(item.subagent&&previous&&!previous.active&&(previous.finished||!previous.wasActive||newRun(previous,item)&&!previous.ended));
       const asked=Boolean(item.waiting&&(!previous?.waiting||previous.questionToken!==item.questionToken));
       item.wasActive=true;item.finished=false;item.ended=false;item.inactiveSince=0;
-      if(!baseline&&(born||back||asked)){changed=true;changedItems.push(item);}
+      if(!baseline&&(born||back||asked)){changed=true;anyAsked=anyAsked||asked;changedItems.push(item);}
     }else{
       item.wasActive=Boolean(previous?.wasActive||previous?.active);item.finished=Boolean(previous?.finished);
       // Silence, a missing row or lost evidence proves nothing: only a recorded ending starts the clock.
@@ -403,7 +412,7 @@ function lifecycleStates(current,now=Date.now()) {
     item.runStartedAt=item.runStartedAt||previous?.runStartedAt||0;
     next.set(key,item);
   }
-  return {next,changed,changedItems};
+  return {next,changed,changedItems,asked:anyAsked};
 }
 function syncCompactNotch(count,items) {
   const fresh=runwayCurrentEvidenceFresh(),current=fresh?new Map(items.map(item=>typeof item==="string"?[item,{key:item,active:true}]:[item.key,item])):new Map();
@@ -446,8 +455,9 @@ function syncCompactNotch(count,items) {
   }
   // Quiet chats and chats about to go cold keep the list reachable, but only active ones may open it.
   // What was already running when the page loaded is not an event; only a later one opens its chat's tree.
-  if(newWork&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
-  if(newWork&&notch.active)expandForNewWork();else setNotch(false);
+  const asked=lifecycle.asked,tooSoon=previousActive!==null&&!asked&&!notch.expanded&&notch.autoTimer==null&&Date.now()-notch.revealedAt<REVEAL_GAP_MS;
+  if(newWork&&!tooSoon&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
+  if(newWork&&!tooSoon&&notch.active){if(previousActive!==null)notch.revealedAt=Date.now();expandForNewWork(asked);}else setNotch(false);
 }
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
@@ -579,11 +589,30 @@ function setupNotch() {
   };
   const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
-    const held=keepOpenState.value||state.searchOpen||Boolean(state.popover)||resetPanel.open;
-    if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
+    notch.exitTimer=null;
+    if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!heldOpen()){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){notch.revealedAt=Date.now();clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
-  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry)scheduleInspect();setNotch(false);});
+  // The browser can miss the pointer leaving a window that is changing size, which would hold the list open.
+  // While a mouse is believed to be here, ask Windows; two answers in a row that it is not count as leaving.
+  const watchPointer=event=>{
+    clearTimeout(notch.pointerTimer);notch.pointerTimer=null;
+    if(event.pointerType!=='mouse'||typeof window.pywebview?.api?.pointer_over!=='function')return;
+    let away=0;
+    const check=async()=>{
+      let over=null;
+      try{over=await waitForBridge(window.pywebview.api.pointer_over(),2000,"Pointer check timed out.");}catch{}
+      if(notch.pointerTimer!==timer)return;
+      away=over===false&&!notch.pressed?away+1:0;
+      if(away>=2){notch.pointerTimer=null;widget.dispatchEvent(new Event('pointerleave'));return;}
+      timer=notch.pointerTimer=setTimeout(check,400);
+    };
+    let timer=notch.pointerTimer=setTimeout(check,400);
+  };
+  widget.addEventListener('pointerenter',watchPointer);
+  widget.addEventListener('pointerleave',()=>{clearTimeout(notch.pointerTimer);notch.pointerTimer=null;});
+  // The window opening by itself under a resting pointer reports an entry too; only a real move then counts as looking.
+  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);notch.exitTimer=null;clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry&&!notch.autoExpanded)scheduleInspect();setNotch(false);});
   widget.addEventListener('pointermove',event=>{
     const point=pointerPoint(event),moved=notch.pointerX!=null&&Math.hypot(point.x-notch.pointerX,point.y-notch.pointerY)>=4;
     if(moved||notch.inspecting){notch.pointerX=point.x;notch.pointerY=point.y;}

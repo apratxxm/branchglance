@@ -117,7 +117,7 @@ assert.doesNotMatch(node("#resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-bar"/);
 assert.match(css, /runway-refined-row \.runway-refined-path>\*\{grid-column:1;min-width:0;max-width:100%/);
-assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:0;z-index:20;[^}]*border-radius:15px;background:linear-gradient\(/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
+assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:0;z-index:20;[^}]*border-radius:15px;background:#000;/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
 assert.match(css, /#chat-list \.chat>\.row\.has-question\{position:relative;top:auto/, "a parent holding its own question scrolls with the panel");
 assert.doesNotMatch(css, /runway-tree-connectors|runway-tree-dot/, "cards replace the tree joints and dots");
 assert.doesNotMatch(css, /#chat-list>\.chat:only-child/);

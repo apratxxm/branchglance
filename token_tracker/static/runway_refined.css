@@ -725,7 +725,7 @@ body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-pace{width:12px;h
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list{padding:0 8px;box-sizing:border-box;overflow-x:hidden}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents{position:relative;isolation:isolate;margin:0;padding:0 0 8px}
 /* the chat: the top sheet, nearest to you */
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row{position:sticky;top:0;z-index:20;min-height:54px;border-radius:15px;background:linear-gradient(#090b12,#040509);box-shadow:0 10px 18px -6px rgb(0 0 0/.95)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row{position:sticky;top:0;z-index:20;min-height:54px;border-radius:15px;background:#000;box-shadow:0 10px 18px -6px rgb(0 0 0/.95)}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.runway-tall-root>.row,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row.runway-tall-root,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row:has(>.runway-refined-row.runway-tall-root){position:relative;top:auto}
@@ -740,10 +740,8 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full{display:grid;grid-template-rows:1fr;transition:grid-template-rows 380ms cubic-bezier(.16,1,.3,1),visibility 0s}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full>.tray-clip{min-height:16px;overflow:hidden;padding:0 8px}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.is-folded .tray-full{grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows 230ms cubic-bezier(.4,0,.6,1),visibility 0s 230ms}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent{--bg:#05060b;position:relative;z-index:calc(30 - var(--i,0));display:flow-root;box-sizing:border-box;min-height:66px;margin:-16px 0 0 calc(var(--agent-depth,0)*18px);padding:16px 0 0;border:0;border-radius:0 0 14px 14px;background:linear-gradient(#000 16px,var(--bg) 36px);box-shadow:0 9px 14px -5px rgb(0 0 0/.95)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent{position:relative;z-index:calc(30 - var(--i,0));display:flow-root;box-sizing:border-box;min-height:66px;margin:-16px 0 0 calc(var(--agent-depth,0)*18px);padding:16px 0 0;border:0;border-radius:0 0 14px 14px;background:#000;box-shadow:0 9px 14px -5px rgb(0 0 0/.95)}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent:first-child{margin-top:0}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag[style*="--agent-depth:1"]{--bg:#030408}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag:is([style*="--agent-depth:2"],[style*="--agent-depth:3"],[style*="--agent-depth:4"],[style*="--agent-depth:5"]){--bg:#010204}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent::before{display:block;border-top:0;top:0;left:0}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent::after{content:"";display:block;position:absolute;z-index:0;left:0;right:0;top:16px;width:auto;height:9px;border-radius:0;pointer-events:none;background:linear-gradient(rgb(0 0 0/.62),transparent)}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.is-lit .ag.runway-agent:first-child::after{z-index:1;height:26px;background:radial-gradient(48% 100% at 50% 0,var(--sp)),linear-gradient(rgb(0 0 0/.62),transparent 9px)}

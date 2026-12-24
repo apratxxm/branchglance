@@ -1226,7 +1226,7 @@ class WindowApi:
                  on_keep_open=None, on_get_keep_open=None, on_compact_profile=None,
                  on_set_monitor_name=None, on_get_inspection_hotkey=None, on_set_inspection_hotkey=None,
                  on_queue_message=None, on_open_thread=None, on_reset_offer=None, on_reset_use=None,
-                 on_reset_manage=None) -> None:
+                 on_reset_manage=None, on_pointer_over=None) -> None:
         self._minimize = on_minimize
         self._toggle_maximize = on_toggle_maximize
         self._close = on_close
@@ -1244,6 +1244,7 @@ class WindowApi:
         self._open_reset_actions = on_reset_actions
         self._set_keep_open = on_keep_open
         self._get_keep_open = on_get_keep_open
+        self._pointer_over = on_pointer_over
         self._is_compact_profile = on_compact_profile
         self._set_monitor_name = on_set_monitor_name
         self._get_inspection_hotkey = on_get_inspection_hotkey
@@ -1335,6 +1336,10 @@ class WindowApi:
                 return self._set_widget_lock(locked, expanded, height)
             return self._set_widget_lock(locked, expanded, height, expected_revision)
         return self.get_widget_lock()
+
+    def pointer_over(self):
+        """Whether the cursor is over this window; None when that cannot be told."""
+        return self._pointer_over() if self._pointer_over else None
 
     def get_keep_open(self):
         return self._get_keep_open() if self._get_keep_open else {"keepOpen": False, "keepOpenRevision": 0}
@@ -1842,6 +1847,16 @@ class WidgetApp:
             return point[0], point[1]
         except (AttributeError, OSError, ctypes.ArgumentError):
             return None
+
+    @_physical_coordinates()
+    def pointer_over(self) -> bool | None:
+        """Whether the cursor is over the window. The browser sometimes misses the pointer leaving a window
+        that is changing size, so the page asks while it believes it is hovered. None when unknown."""
+        cursor, rect = self._cursor_position(), self._native_rect()
+        if cursor is None or rect is None:
+            return None
+        left, top, width, height = rect
+        return left <= cursor[0] < left + width and top <= cursor[1] < top + height
 
     @_physical_coordinates()
     def _move_window(self, x, y) -> bool:
@@ -4370,6 +4385,7 @@ class WidgetApp:
                              self.begin_drag, self.end_drag, on_lock=self.set_widget_lock,
                              on_get_lock=self.get_widget_lock, on_reset_actions=self._open_reset_actions_from_bridge,
                              on_keep_open=self.set_keep_open, on_get_keep_open=self.get_keep_open,
+                             on_pointer_over=self.pointer_over,
                              on_compact_profile=lambda: self.compact_profile,
                              on_set_monitor_name=self.set_monitor_name,
                              on_get_inspection_hotkey=self.get_inspection_hotkey,
