@@ -44,7 +44,7 @@ from PIL import Image
 
 from .limit_reset import LimitResetService, _runtime_dir
 from .server import CACHE, Handler, ThreadingHTTPServer, _claim_address
-from . import agent_links, debug_report, product, reset_delivery, server as server_module
+from . import agent_links, debug_report, product, reset_delivery, reset_use, server as server_module
 from . import ledger_service
 
 
@@ -54,6 +54,9 @@ _WAIT_TIMEOUT = 0x102
 SETTINGS_DIALOG_WAIT_SECONDS = 300.0
 BRIDGE_REFUSAL_DEADLINES = {
     "queue_message": 20.0,
+    "reset_offer": 20.0,
+    "reset_use": 20.0,
+    "reset_manage": 10.0,
     "open_thread": 10.0,
     "open_reset_actions": 10.0,
     "save_ledger_csv": SETTINGS_DIALOG_WAIT_SECONDS + 10.0,
@@ -331,12 +334,14 @@ def _explicit_external_url(value):
 _MAIN_BRIDGE_OPERATIONS = frozenset({
     "begin_drag", "close", "end_drag", "fit", "get_inspection_hotkey", "get_keep_open",
     "get_monitors", "get_widget_lock", "minimize", "open_reset_actions", "open_thread",
-    "queue_message", "recenter", "resize", "resize_start", "select_monitor",
+    "queue_message", "recenter", "reset_manage", "reset_offer", "reset_use",
+    "resize", "resize_start", "select_monitor",
     "set_inspection_hotkey", "set_keep_open", "set_monitor_name", "set_notch",
     "set_widget_lock", "toggle_maximize",
 })
 _SETTINGS_BRIDGE_OPERATIONS = frozenset({"close_settings", "save_ledger_csv"})
-_RECEIPTED_OPERATIONS = frozenset({"open_reset_actions", "open_thread", "queue_message", "save_ledger_csv"})
+_RECEIPTED_OPERATIONS = frozenset({"open_reset_actions", "open_thread", "queue_message", "reset_manage",
+                                   "reset_offer", "reset_use", "save_ledger_csv"})
 
 
 def claim_install_mutex(timeout: float = 20.0) -> tuple[object | None, str]:
@@ -435,6 +440,15 @@ def control_command(command: str, nonce: str | None = None, timeout: float = 0.6
 
 def read_control_nonce() -> str | None:
     return product.read_nonce_file(product.control_nonce_path())
+
+
+def _reset_usage(provider):
+    """The percentages already on screen, for the confirm step."""
+    snapshot = CACHE.get_background() or {}
+    for row in snapshot.get("providers") or ():
+        if isinstance(row, dict) and str(row.get("name", "")).lower() == provider:
+            return {name: (row.get(name) or {}).get("percent") for name in ("fiveHour", "weekly")}
+    return {}
 
 
 def _warm_snapshot() -> None:
@@ -1197,7 +1211,8 @@ class WindowApi:
                  on_lock=None, on_get_lock=None, on_reset_actions=None,
                  on_keep_open=None, on_get_keep_open=None, on_compact_profile=None,
                  on_set_monitor_name=None, on_get_inspection_hotkey=None, on_set_inspection_hotkey=None,
-                 on_queue_message=None, on_open_thread=None) -> None:
+                 on_queue_message=None, on_open_thread=None, on_reset_offer=None, on_reset_use=None,
+                 on_reset_manage=None) -> None:
         self._minimize = on_minimize
         self._toggle_maximize = on_toggle_maximize
         self._close = on_close
@@ -1221,6 +1236,18 @@ class WindowApi:
         self._set_inspection_hotkey = on_set_inspection_hotkey
         self._queue_message = on_queue_message
         self._open_thread = on_open_thread
+        self._reset_offer = on_reset_offer
+        self._reset_use = on_reset_use
+        self._reset_manage = on_reset_manage
+
+    def reset_offer(self, provider):
+        return {"ok": False, "error": "Reset call has no native receipt."}
+
+    def reset_use(self, token):
+        return {"ok": False, "error": "Reset call has no native receipt."}
+
+    def reset_manage(self, request):
+        return {"ok": False, "error": "Reset call has no native receipt."}
 
     def queue_message(self, thread, message):
         return {"ok": False, "error": "Queue call has no native receipt."}
@@ -1496,6 +1523,10 @@ class WidgetApp:
             queue_continue=reset_delivery.queue_continue,
         )
         Handler.reset_service = self.limit_reset
+        self.resets = reset_use.ResetService(
+            usage=_reset_usage, continues=self._reset_continues,
+            log=self.limit_reset.record_reset_use,
+            refreshed=lambda: CACHE.get(force=True, background=True))
         self.ledger = ledger_service.LedgerService()
 
     def _native_window_handle(self) -> int | None:
@@ -3326,7 +3357,8 @@ class WidgetApp:
         # Each step is independent: one failure must not leave the process
         # alive with a destroyed tray or an undestroyed window.
         with suppress(Exception):
-            _stop_services_together([lambda: self.limit_reset.stop(), _stop_claude_usage_refresher,
+            _stop_services_together([lambda: self.resets.stop(), lambda: self.limit_reset.stop(),
+                                     _stop_claude_usage_refresher,
                                      lambda: self.ledger.stop(),
                                      lambda: ledger_service.current().stop() if isinstance(self.ledger, ledger_service.LedgerService) and ledger_service.current() is not None and ledger_service.current() is not self.ledger else None])
         if self.tray:
@@ -3584,6 +3616,36 @@ class WidgetApp:
             if not completed.wait(10.0):
                 return False
         return result["ok"]
+
+    def _reset_continues(self, provider):
+        """How many chats an armed "continue" will resume after a Codex reset."""
+        action = self.limit_reset.get_reset_action()
+        if provider != "codex" or action.get("mode") != "continue" or not action.get("armed"):
+            return 0
+        return len(action.get("threadIds") or ())
+
+    def _reset_call(self, operation, value, receipt, window, act):
+        authority = getattr(self, "_bridge_authority", None)
+        service = getattr(self, "resets", None)
+        refused = {"ok": False, "error": "Widget document is no longer trusted."}
+        if (authority is None or service is None or window is not getattr(self, "window", None)
+                or self._shutdown_pending()
+                or not authority.receipt_is_current(receipt, window, operation)
+                or not authority.commit(receipt, window, operation)):
+            return refused
+        return act(service, value)
+
+    def reset_offer(self, provider, receipt, window):
+        return self._reset_call("reset_offer", provider, receipt, window,
+                                lambda service, value: service.offer(value))
+
+    def reset_use(self, token, receipt, window):
+        return self._reset_call("reset_use", token, receipt, window,
+                                lambda service, value: service.use(value))
+
+    def reset_manage(self, request, receipt, window):
+        return self._reset_call("reset_manage", request, receipt, window,
+                                lambda service, value: service.manage(value))
 
     def queue_message(self, thread, message, receipt, window):
         authority = getattr(self, "_bridge_authority", None)
@@ -4102,6 +4164,9 @@ class WidgetApp:
                     elif operation == "open_thread":
                         callback = getattr(api, "_open_thread", None)
                         result = callback(*params, receipt, window) if callback else {"ok": False, "error": "Open in Codex is unavailable."}
+                    elif operation in ("reset_offer", "reset_use", "reset_manage"):
+                        callback = getattr(api, "_" + operation, None)
+                        result = callback(*params, receipt, window) if callback else {"ok": False, "error": "Resets are unavailable."}
                     elif operation == "open_reset_actions":
                         callback = getattr(api, "_open_reset_actions", None)
                         result = callback(receipt, window) if callback else False
@@ -4283,7 +4348,9 @@ class WidgetApp:
                              on_set_monitor_name=self.set_monitor_name,
                              on_get_inspection_hotkey=self.get_inspection_hotkey,
                              on_set_inspection_hotkey=self.set_inspection_hotkey,
-                             on_queue_message=self.queue_message, on_open_thread=self.open_thread),
+                             on_queue_message=self.queue_message, on_open_thread=self.open_thread,
+                             on_reset_offer=self.reset_offer, on_reset_use=self.reset_use,
+                             on_reset_manage=self.reset_manage),
         )
         self.window.events.before_show += self._set_native_background_fallback
         self.window.events.before_show += lambda *_: self._install_native_authority(

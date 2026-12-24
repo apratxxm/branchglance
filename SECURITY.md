@@ -31,6 +31,7 @@ Out of scope: vulnerabilities in Codex, Claude Code, Windows or macOS. Report th
 
 - It serves its UI through a local loopback HTTP server, has no Branchglance-hosted account, analytics or sync service, and uploads nothing to Branchglance.
 - With Claude tracking and live usage enabled and Claude Code signed in, it sends Claude Code's OAuth token to `api.anthropic.com` to fetch your usage. It reads the token into memory from `.credentials.json`, and never refreshes, logs or stores it.
+- Limit resets are read with your usage. One is used only when you confirm it in the widget: Claude's with one request to `api.anthropic.com` after re-checking the account, Codex's through the local Codex app server. The request is saved locally before it is sent, and a reset can't be returned.
 - If you enable a reset greeting or Codex sending, it runs the provider's own CLI to send a short message to that provider.
 
 Full detail: [Privacy](docs/PRIVACY.md).

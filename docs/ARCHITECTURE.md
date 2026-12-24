@@ -49,6 +49,8 @@ Codex and Claude expose five-hour and weekly usage meters when their local sourc
 
 `LimitResetService` samples quota state and coordinates optional actions. `reset_actions.py` stores a versioned, one-shot choice: a greeting or an explicitly selected Codex continuation. Actions are disabled unless policy permits them; fresh reset/state checks and durable delivery claims prevent repeats. Greetings invoke the provider CLI only when explicitly enabled. A queued continuation is distinct from answering a question or proving work started.
 
+`reset_use.py` handles limit resets the provider granted. Offers carry single-use tokens; grant, credit, organization and request ids stay in Python. An attempt is written per provider and account, under an OS file lock, before anything is sent, and is removed only on a definite outcome or a proven failure before transmission; while it exists only that same request can be repeated. Claude's one POST lives in `claude_usage_api.py`, the only module that sends the token; Codex uses a short-lived app server of its own. The widget exposes `reset_offer`, `reset_use` and `reset_manage` as receipted bridge operations; there is no HTTP endpoint.
+
 ## Widget, notch modes and window management
 
 The frontend offers compact idle/rest/control modes and larger inspection/dashboard views. `widget.py` owns placement, lock and keep-open state, drag handling, monitor choice, recentering, size transitions, DPI conversion and the native window region. Placement and monitor identities are persisted locally. A global inspection shortcut and tray menu are also registered by the Windows host.
