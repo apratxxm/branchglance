@@ -4,13 +4,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-22
-
 ### Added
 
-- Prices and names for Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, and current models from Alibaba, DeepSeek, Google, Meta, MiniMax, Mistral, Moonshot AI, StepFun, xAI, Xiaomi and Z.ai when they run through Claude Code. A model whose vendor lists no price gets its name but no cost. Usage already saved as an unknown model stays unknown.
-- Cost warnings on Claude rows: a Haiku 5.5 chat nearing or past the 100K-token price jump, and a main chat past 200K tokens.
-- A finished Claude chat of 100K tokens or more comes back into the list for the last ten minutes before its one-hour cache expires, with a countdown.
 - Insights shows your chats, the models and kinds of work they went to, how agent jobs ended and how many review findings were high. Click a day, chat, model or kind to filter the rest, and press Replay to watch the period build up. Chats and work need [usage history](docs/CONFIGURATION.md#usage-ledger-and-by-work); without it Insights shows days and model totals.
 - Insights shows how much of your cost was re-reading old text, and marks days when you hit a limit.
 - An arrow on each limit shows whether you are using it too fast, on pace or slowly. It is hidden for the first 5% of the window.
@@ -18,8 +13,6 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Changed
 
-- Rows show the git branch instead of the drive and folder. The folder is still in the tooltip, and shows when there is no branch.
-- Search also matches branch names and model names as shown.
 - Insights is rebuilt as three panels on one screen, replacing the three graphs you switched between. The ranges are 24h, 7d and 30d; All is gone.
 - Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
 - A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
@@ -31,10 +24,6 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Fixed
 
-- GPT-5.6 Sol was priced too low. It now uses OpenAI's current list price.
-- A folder name longer than 48 characters left the row's folder blank. It is now shortened.
-- Temporary T3 Code folders show as `scratch` instead of a cut-off date.
-- A compacting chat no longer shows a cache percentage without its token count.
 - Agents are nested under the agent that started them, and a chat over its context limit says so.
 - A running T3 Code agent is linked to its parent sooner.
 - A chat and its agents stay running through one long tool call.
@@ -42,6 +31,26 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.
 - Usage history: a finished Codex file no longer holds back its chat's next file, and setting the clock back no longer stalls checks.
+
+## [0.5.0] - 2026-12-22
+
+### Added
+
+- Prices and names for Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, and current models from Alibaba, DeepSeek, Google, Meta, MiniMax, Mistral, Moonshot AI, StepFun, xAI, Xiaomi and Z.ai when they run through Claude Code. A model whose vendor lists no price gets its name but no cost. Usage already saved as an unknown model stays unknown.
+- Cost warnings on Claude rows: a Haiku 5.5 chat nearing or past the 100K-token price jump, and a main chat past 200K tokens.
+- A finished Claude chat of 100K tokens or more comes back into the list for the last ten minutes before its one-hour cache expires, with a countdown.
+
+### Changed
+
+- Rows show the git branch instead of the drive and folder. The folder is still in the tooltip, and shows when there is no branch.
+- Search also matches branch names and model names as shown.
+
+### Fixed
+
+- GPT-5.6 Sol was priced too low. It now uses OpenAI's current list price.
+- A folder name longer than 48 characters left the row's folder blank. It is now shortened.
+- Temporary T3 Code folders show as `scratch` instead of a cut-off date.
+- A compacting chat no longer shows a cache percentage without its token count.
 
 ## [0.4.0] - 2026-12-18
 
