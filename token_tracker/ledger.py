@@ -471,13 +471,17 @@ def read_summary(data_dir: Path | str, start: float, end: float, *, show: Mappin
 
 BREAKDOWN_SCHEMA_VERSION = 1
 BREAKDOWN_COLUMNS = ("h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                     "costOut", "costNew", "costRead", "flags")
-JOB_COLUMNS = ("h", "provider", "model", "kind", "chat", "result", "high", "medium", "low")
+                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf")
+JOB_COLUMNS = ("h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
+               "cost", "tokens", "flags", "end")
+BREAK_COLUMNS = ("h", "model", "kind", "chat", "past", "tokens", "cost", "count")
 CHAT_CAP = 1000
 BREAKDOWN_CACHE_PAGES_KB = 32_000
 FLAG_UNPRICED, FLAG_BASE_RATE, FLAG_CACHE_MISSING, FLAG_TTL_UNKNOWN, FLAG_SIZE_UNKNOWN = 1, 2, 4, 8, 16
 _JOB_RESULTS = {"done": "ok", "no_material_issues": "ok", "partial": "mid", "changes_needed": "mid",
                 "blocked": "bad"}
+# A review that asks for changes did its work, so it counts as finished.
+_FINISHED = frozenset({"done", "no_material_issues", "changes_needed"})
 
 
 class BreakdownCache:
@@ -536,13 +540,36 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
 
 def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: int,
                          shown: tuple[str, ...]) -> dict[str, Any]:
-    """Thread-level rows and jobs. Rows: (hour, provider, model, kind, thread, past) ->
-    [requests, tokOut, tokNew, tokRead, costOut, costNew, costRead, flags], costs in USD or None."""
+    """Thread-level rows, jobs and breaks. Rows: (hour, provider, model, kind, thread, past) ->
+    [requests, tokOut, tokNew, tokRead, costOut, costNew, costRead, flags, peak, thinkTok, thinkOf],
+    costs in USD or None."""
     overrides = store.load_overrides(conn)
     value_columns = store.VALUE_COLUMNS
-    # (hour, provider, model, kind, thread, past, tier) -> [requests, *VALUE_COLUMNS]
+    width = len(value_columns)
+    # (hour, provider, model, kind, thread, past, tier) -> [requests, *VALUE_COLUMNS, thinkOf, tracked]
     sums: dict[tuple[Any, ...], list[int]] = {}
+    peaks: dict[tuple[Any, ...], int] = {}
+    # (hour, provider, model, kind, thread, past) -> [tokens, cost in USD or None, requests]
+    breaks: dict[tuple[Any, ...], list[Any]] = {}
     tagged = False
+
+    def add_peak(key: tuple[Any, ...], peak: int | None) -> None:
+        if key[1] == ledger_model.CLAUDE and peak is not None:
+            peaks[key] = max(peak, peaks.get(key, peak))
+
+    def add_break(sign: int, fact: Mapping[str, Any], kind: str, past: int) -> None:
+        """One request that re-sent old text, priced on its own: that share of its new-input cost."""
+        record = {name: value or 0 for name, value in fact["fields"].items()}
+        fresh = record["input_total"] - record["cached_read"]
+        tokens = max(0, min(fact["break_reload"], fresh))
+        parts = ledger_model.price_parts(ledger_model.CLAUDE, fact["model"], fact["price_tier"], record)
+        key = (fact["hour"], ledger_model.CLAUDE, fact["model"], kind, fact["thread_id"], past)
+        target = breaks.setdefault(key, [0, None if parts is None else 0.0, 0])
+        target[0] += sign * tokens
+        if parts is not None:
+            target[1] += sign * (parts[1] * tokens / fresh if fresh else 0.0)
+        target[2] += sign
+
     for row in store.breakdown_groups(conn, start_hour, end_hour):
         hour, provider, model, tier, kind, thread, past, has_tag = row[:8]
         if provider not in shown:
@@ -551,41 +578,55 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         if overrides:
             kind = overrides.get((provider, thread)) or kind
         key = (hour, provider, model, kind, thread, past, tier)
+        values = row[8:-1]
+        add_peak(key, row[-1])
         target = sums.get(key)
         if target is None:
-            sums[key] = list(row[8:])
+            sums[key] = list(values)
         else:
-            sums[key] = [old + new for old, new in zip(target, row[8:])]
+            sums[key] = [old + new for old, new in zip(target, values)]
 
-    segment_models = store.segment_model_totals(conn, start_hour)
+    if ledger_model.CLAUDE in shown:
+        for fact in store.break_facts(conn, start_hour, end_hour):
+            kind = overrides.get((ledger_model.CLAUDE, fact["thread_id"])) or fact["kind"]
+            add_break(1, fact, kind, store.past_flag(ledger_model.CLAUDE, fact["prompt_peak"]))
+
+    segments = store.segment_totals(conn, start_hour)
     for sign, fact in store.staged_changes(conn):
         provider = fact["provider"]
         if provider not in shown:
             continue
         values = store.vector(fact["fields"])
         if fact.get("segment_id") is not None:
-            models = segment_models.setdefault((provider, fact["segment_id"]), {})
-            models[fact["model"]] = models.get(fact["model"], 0) + sign * values["total"]
+            parts_of = segments.setdefault((provider, fact["segment_id"]), {})
+            total = parts_of.setdefault((fact["model"], fact["price_tier"]), [0] * (width + 2))
+            total[0] += sign
+            for index, name in enumerate(value_columns, 1):
+                total[index] += sign * values[name]
+            total[-1] += sign * (fact.get("prompt_peak") is None)
         if not start_hour <= fact["hour"] < end_hour:
             continue
         tagged = tagged or (sign > 0 and fact["rule"] == "tag")
         kind = overrides.get((provider, fact["thread_id"])) or fact["kind"]
-        key = (fact["hour"], provider, fact["model"], kind, fact["thread_id"],
-               store.past_flag(provider, fact.get("prompt_peak")), fact["price_tier"])
-        target = sums.setdefault(key, [0] * (1 + len(value_columns)))
+        past = store.past_flag(provider, fact.get("prompt_peak"))
+        key = (fact["hour"], provider, fact["model"], kind, fact["thread_id"], past, fact["price_tier"])
+        target = sums.setdefault(key, [0] * (width + 3))
         target[0] += sign
         for index, name in enumerate(value_columns, 1):
             target[index] += sign * values[name]
+        target[width + 1] += sign * (values["output_total"] if fact["fields"].get("reasoning_output") is not None else 0)
+        target[width + 2] += sign * (fact.get("break_reload") is not None)
+        if sign > 0:
+            add_peak(key, fact.get("prompt_peak"))
+        if provider == ledger_model.CLAUDE and (fact.get("break_reload") or 0) > 0:
+            add_break(sign, fact, kind, past)
 
     # Each (row key, tier) is priced on its own, then the tiers collapse.
     rows: dict[tuple[Any, ...], list[Any]] = {}
     base_rate: dict[tuple[str, str], bool] = {}
-    for key, values in sums.items():
-        requests = values[0]
-        if not requests:
-            continue
-        _hour_start, provider, model, _kind, _thread, past, tier = key
-        record = dict(zip(value_columns, values[1:]))
+
+    def price(provider: str, model: str, tier: str, record: Mapping[str, int],
+              size_unknown: bool) -> tuple[tuple[float, float, float] | None, int]:
         parts = ledger_model.price_parts(provider, model, tier, record)
         flags = 0
         if parts is None and record["total"] > 0:
@@ -600,26 +641,53 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         if provider == ledger_model.CLAUDE:
             if record["cache_write_unknown"] > 0:
                 flags |= FLAG_TTL_UNKNOWN
-            if past < 0:
+            if size_unknown:
                 flags |= FLAG_SIZE_UNKNOWN
+        return parts, flags
+
+    claude_requests = tracked = 0
+    for key, values in sums.items():
+        requests = values[0]
+        if not requests:
+            continue
+        _hour_start, provider, model, _kind, _thread, past, tier = key
+        record = dict(zip(value_columns, values[1:]))
+        parts, flags = price(provider, model, tier, record, past < 0)
+        if provider == ledger_model.CLAUDE:
+            claude_requests += requests
+            tracked += values[width + 2]
         cached = record["cached_read"]
         _add_breakdown_row(rows, key[:6], (requests, record["output_total"], record["input_total"] - cached, cached,
-                                           *(parts or (None, None, None)), flags))
+                                           *(parts or (None, None, None)), flags, peaks.get(key),
+                                           record["reasoning_output"], values[width + 1]))
 
     jobs = []
     for (provider, segment_id), segment in store.segment_results(conn, start_hour, end_hour, overrides).items():
         if provider not in shown:
             continue
-        models = segment_models.get((provider, segment_id))
-        model = min(models, key=lambda name: (-models[name], name)) if models else None
+        cost, tokens, flags, totals = None, 0, 0, {}
+        for (model, tier), values in segments.get((provider, segment_id), {}).items():
+            if not values[0]:
+                continue
+            record = dict(zip(value_columns, values[1:]))
+            parts, part_flags = price(provider, model, tier, record, values[-1] > 0)
+            flags |= part_flags
+            tokens += record["total"]
+            totals[model] = totals.get(model, 0) + record["total"]
+            if parts is not None:
+                cost = (cost or 0.0) + sum(parts)
+        model = min(totals, key=lambda name: (-totals[name], name)) if totals else None
         result = segment["result"]
-        outcome, findings = None, (None, None, None)
+        outcome, findings, end = None, (None, None, None), None
         if result is not None:
             outcome, findings = _JOB_RESULTS.get(result[1]), tuple(result[2:])
+            end = "finished" if result[1] in _FINISHED else "unfinished"
         jobs.append(((segment["tagEpoch"] // 3600) * 3600, provider, model, segment["kind"], segment["threadId"],
-                     outcome, *findings))
+                     outcome, *findings, cost, tokens if totals else None, flags, end))
     jobs.sort(key=lambda job: tuple("" if value is None else str(value) for value in job))
-    return {"rows": rows, "jobs": jobs, "tagged": tagged or bool(jobs)}
+    return {"rows": rows, "jobs": jobs, "tagged": tagged or bool(jobs),
+            "breaks": {key: value for key, value in breaks.items() if value[2]},
+            "tracked": tracked, "requests": claude_requests}
 
 
 def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
@@ -627,13 +695,15 @@ def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, .
     if target is None:
         rows[key] = list(values)
         return
-    for index in range(4):
+    for index in (0, 1, 2, 3, 9, 10):
         target[index] += values[index]
     for index in range(4, 7):
         # A row key has one model, so its parts are all priced or all unpriced.
         if target[index] is not None:
             target[index] += values[index]
     target[7] |= values[7]
+    if values[8] is not None:
+        target[8] = values[8] if target[8] is None else max(target[8], values[8])
 
 
 def _chat_of(names: Mapping[str, Any], provider: str, thread: str) -> tuple[str, str | None]:
@@ -709,7 +779,19 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
     for (hour, provider, model, kind, thread, past), values in aggregate["rows"].items():
         key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
                chat_index.get(chat_key(provider, thread), 0), past)
+        if chat_key(provider, thread)[1] != thread:
+            values = [*values[:8], None, *values[9:]]  # a subagent's chat size is not its chat's
         _add_breakdown_row(rows, key, tuple(values))
+
+    breaks: dict[tuple[Any, ...], list[Any]] = {}
+    for (hour, provider, model, kind, thread, past), (tokens, cost, count) in aggregate["breaks"].items():
+        key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
+               chat_index.get(chat_key(provider, thread), 0), past)
+        target = breaks.setdefault(key, [0, None if cost is None else 0.0, 0])
+        target[0] += tokens
+        if cost is not None:
+            target[1] += cost
+        target[2] += count
 
     def micro(value: float | None) -> int | None:
         return None if value is None else round(value * 1_000_000)
@@ -721,10 +803,15 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         "kinds": kinds,
         "chats": chats,
         "columns": list(BREAKDOWN_COLUMNS),
-        "rows": [[*key, *values[:4], *map(micro, values[4:7]), values[7]] for key, values in sorted(rows.items())],
+        "rows": [[*key, *values[:4], *map(micro, values[4:7]), *values[7:]] for key, values in sorted(rows.items())],
         "jobColumns": list(JOB_COLUMNS),
         "jobs": [[(hour - start) // 3600, provider,
                   None if model is None else model_index[(provider, model)], kind_index[kind],
-                  chat_index.get(chat_key(provider, thread), 0), result, high, medium, low]
-                 for hour, provider, model, kind, thread, result, high, medium, low in aggregate["jobs"]],
+                  chat_index.get(chat_key(provider, thread), 0), result, high, medium, low,
+                  micro(cost), tokens, flags, end]
+                 for hour, provider, model, kind, thread, result, high, medium, low, cost, tokens, flags, end
+                 in aggregate["jobs"]],
+        "breaks": {"columns": list(BREAK_COLUMNS),
+                   "rows": [[*key, tokens, micro(cost), count] for key, (tokens, cost, count) in sorted(breaks.items())],
+                   "tracked": aggregate["tracked"], "requests": aggregate["requests"]},
     }

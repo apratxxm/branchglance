@@ -528,7 +528,7 @@ def test_endpoint_states_validation_and_privacy(tmp_path, monkeypatch, served): 
     assert (db.data_dir / store.DB_NAME).read_bytes() == before
     payload = json.loads(body)
     assert set(payload) == {"schemaVersion", "ledgerRevision", "generatedAt", "range", "coverage", "pricingVersion",
-                            "service", "agents", "tagged", "models", "kinds", "chats", "columns", "rows", "jobColumns", "jobs"}
+                            "service", "agents", "tagged", "models", "kinds", "chats", "columns", "rows", "jobColumns", "jobs", "breaks"}
     for forbidden in (b"cwd", b"path", b"slug", b"segment", b"branch", str(tmp_path.name).encode()):
         assert forbidden not in body, forbidden
 

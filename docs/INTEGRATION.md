@@ -98,6 +98,10 @@ Branchglance shows the Codex thread name, or the first prompt line when there's 
 - `rows` and `jobs` are arrays; `columns` and `jobColumns` name their fields. `model`, `kind` and `chat` index into `models`, `kinds` and `chats`. `h` counts whole hours from `range.start` (epoch seconds, floored to the hour; `range.localStart` is the local boundary).
 - `tokOut`, `tokNew` and `tokRead` are output, uncached input and cache-read tokens. `costOut`, `costNew` and `costRead` are whole micro-USD at list prices, or null for a model with no price.
 - `past` is 1 or 0 for a Claude request above or within 100,000 prompt tokens, and -1 when unknown (Codex doesn't record it).
+- `peak` is the largest prompt, in tokens, of the chat's own thread in that row, or null when unknown. It is Claude only and never includes subagents.
+- `thinkTok` is output spent thinking and `thinkOf` is the output it is known for; both are 0 when nothing is known.
+- In `jobs`, `cost` (whole micro-USD) and `tokens` cover the whole job, even when part of it falls outside the range. `cost` is null when no part is priced, and both are null when no use was recorded. `flags` uses the bits below. `end` is `finished` (`done`, or a review that reached a verdict), `unfinished` (`partial` or `blocked`) or null when the job left no result.
+- `breaks` holds old text that Claude sent again after more than an hour without a response. Its `rows` follow its own `columns`: `h`, `model`, `kind`, `chat` and `past` as above, then `tokens`, `cost` (micro-USD or null) and `count`, the number of such requests. These tokens are already part of `tokNew`. `tracked` of the range's `requests` Claude requests could be checked.
 - `flags` bits: 1 unpriced, 2 the price is a lower bound, 4 a cache field is missing, 8 the cache-write lifetime is unknown, 16 the prompt size is unknown. Bits 1 to 8 make the cost incomplete.
 - `chats[0]` holds everything beyond the 1,000 largest chats by cost and by tokens. Subagents count under their chat. A subagent whose chat can't be found goes to its provider's `"group": "agents"` entry. A chat without a title keeps its id.
 

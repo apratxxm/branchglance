@@ -45,6 +45,11 @@ _GAP_COUNTERS = {"truncation": "truncations", "replacement": "replacements", "ov
                  "source-missing-unverified": "missingUnverified", "untimed-tag": "untimedTags"}
 # Most recent Claude messages whose first text block was already considered (bounded, kept in the source state).
 _TEXT_SEEN_LIMIT = 64
+# A break is more than this long since the previous response in the same log file.
+BREAK_SECONDS = 3600
+# The one-time fill re-reads Claude logs changed this recently, in steps of this size.
+_FILL_DAYS = 31
+_FILL_STEP = 1024 * 1024
 FaultHook = Callable[[str], None]
 # Thread hint for a first-seen rollout whose leading metadata record is still being written.
 _PENDING_THREAD = object()
@@ -86,6 +91,44 @@ def _fresh_state() -> dict[str, Any]:
             "sub": False, "interactive": False, "exec_review": False, "read_only": False,
             "evidence_done": False, "segment": None, "tag_count": 0,
             "thread_loaded": False, "review_title": False}
+
+
+def _claude_identity(item: Mapping[str, Any], message: Mapping[str, Any], fields: Mapping[str, Any]) -> Any:
+    """What a response's fact key is hashed from. The last fallback is the string 0.6.0 hashed."""
+    return (message.get("id") or item.get("requestId")
+            or f"{item.get('timestamp')}|{sorted({**fields, 'reasoning_output': None}.items())}")
+
+
+def _break_step(previous: Mapping[str, Any] | None, key: str, epoch: float, prompt: int | None,
+                cached: int | None) -> tuple[int | None, Mapping[str, Any]]:
+    """(old tokens this response sent again, the previous response after it). None = can't be known."""
+    if previous is not None and previous["key"] == key:  # a streamed copy keeps the first value
+        # A later copy can be the first to say how long the prompt was.
+        known = previous["prompt"] if previous["prompt"] is not None else prompt
+        return previous["value"], {**previous, "epoch": max(epoch, previous["epoch"]), "prompt": known}
+    value = None
+    if previous is not None:
+        if epoch < previous["epoch"]:
+            if previous["epoch"] - epoch <= BREAK_SECONDS:
+                return None, previous
+        elif prompt is not None and previous["prompt"] is not None and cached is not None:
+            value = (max(0, min(previous["prompt"], prompt) - cached)
+                     if epoch - previous["epoch"] > BREAK_SECONDS else 0)
+    return value, {"key": key, "epoch": epoch, "prompt": prompt, "value": value}
+
+
+def _is_compaction(item: Mapping[str, Any]) -> bool:
+    return item.get("type") == "system" and item.get("subtype") == "compact_boundary"
+
+
+def _fill_key(name: str, source: str) -> str:
+    """Meta keys of the fill. The provider suffix is what a purge deletes by."""
+    return f"{name}:{source}:{model_mod.CLAUDE}"
+
+
+def _meta_json(conn: Any, key: str) -> dict[str, Any] | None:
+    text = store.meta_value(conn, key)
+    return json.loads(text) if text is not None else None
 
 
 def _tag_turn(state: dict[str, Any], thread: str, kind: str, *, segment_id: str | None = None,
@@ -693,7 +736,126 @@ class Ingestor:
             for provider in (model_mod.CLAUDE, model_mod.CODEX):
                 store.meta_set(conn, f"pendingBytes:{provider}", pending_by_provider[provider])
             store.meta_set(conn, "collected", json.dumps(sorted(name for name, on in collect.items() if on)))
-        return {"filesVisited": visited, "bytesRead": read_total, "pendingBytes": pending, **cadence}
+        result = {"filesVisited": visited, "bytesRead": read_total, "pendingBytes": pending, **cadence}
+        if collect.get(model_mod.CLAUDE):
+            left = None if budget is None else max(0, budget - read_total)
+            filled = self._fill(discovered, None if compat else source_cursors, left, fault, should_stop)
+            if filled:
+                result["filledBytes"] = filled
+        return result
+
+    def _fill(self, discovered: list[tuple[str, Path]],
+              source_cursors: Mapping[tuple[str, str], dict[str, Any] | None] | None, left: int | None,
+              fault: FaultHook | None, should_stop: Callable[[], bool] | None) -> int:
+        """Spend unused pass budget re-reading Claude logs, to complete older facts. Returns the bytes read.
+
+        It only turns a null thinking count or break reload of an existing fact into a known one. It never
+        touches cursors, segments, outcomes, evidence or gaps.
+        """
+        markers = dict(self.conn.execute("SELECT key, value FROM meta WHERE key LIKE 'fill:%'"))
+        cutoff = self.clock() - _FILL_DAYS * 86400
+        used = 0
+        for provider, path in discovered:
+            if provider != model_mod.CLAUDE:
+                continue
+            if left is not None and used >= left:
+                break
+            identity = self._current_identity(provider, path)
+            cursor = (source_cursors.get(identity) if source_cursors is not None
+                      else store.load_source(self.conn, *identity))
+            if not cursor or not cursor["byte_offset"]:
+                continue
+            key, generation, end, state = identity[1], cursor["generation"], cursor["byte_offset"], cursor["state"]
+            text = markers.get(_fill_key("fill", key))
+            marker = json.loads(text) if text is not None else None
+            if marker and marker["generation"] == generation and marker["covered"] == end:
+                continue
+            if store.is_unverified(state) or state.get("skip_oversize"):
+                continue
+            progress = _meta_json(self.conn, _fill_key("fillStep", key))
+            if not progress or progress["generation"] != generation or progress["at"] > end:
+                progress = {"generation": generation, "at": 0, "prev": None, "skip": False}
+            try:
+                while progress["at"] < end and (left is None or used < left):
+                    if should_stop and should_stop():
+                        return used
+                    info = path.stat()
+                    if info.st_mtime < cutoff or _file_stamp(info) != state.get("file_stamp"):
+                        break
+                    want = min(_FILL_STEP, end - progress["at"], _FILL_STEP if left is None else left - used)
+                    with path.open("rb") as handle:
+                        handle.seek(progress["at"])
+                        data = handle.read(want)
+                        # Whole records only: finish the last one, within the record limit.
+                        while b"\n" not in data and len(data) <= MAX_RECORD_BYTES and progress["at"] + len(data) < end:
+                            more = handle.read(min(_READ_CHUNK, end - progress["at"] - len(data)))
+                            if not more:
+                                break
+                            data += more
+                    if _file_stamp(path.stat()) != state.get("file_stamp"):
+                        break
+                    cut = data.rfind(b"\n") + 1
+                    complete = data[:cut]
+                    if progress["skip"]:  # the rest of an oversize record
+                        complete = complete[complete.find(b"\n") + 1:]
+                        progress["skip"] = not cut
+                    elif not cut and len(data) > MAX_RECORD_BYTES:
+                        progress["skip"] = True
+                    if not cut:
+                        if not progress["skip"]:
+                            break
+                        cut = len(data)
+                    used += cut
+                    progress["at"] += cut
+                    self._fill_step(key, _parse(complete)[0], progress, end, fault)
+            except OSError:
+                continue
+        return used
+
+    def _fill_step(self, key: str, items: list[tuple[int, dict[str, Any]]], progress: dict[str, Any], end: int,
+                   fault: FaultHook | None) -> None:
+        """One step's facts, progress and revision, committed together."""
+        previous = progress["prev"]
+        with self._transaction() as conn:
+            overrides = store.load_overrides(conn)
+            changed = False
+            for _position, item in items:
+                if previous is not None and _is_compaction(item):
+                    previous = {**previous, "prompt": 0}
+                message = item.get("message") if isinstance(item.get("message"), dict) else {}
+                usage = message.get("usage")
+                fields = model_mod.claude_usage(usage) if isinstance(usage, dict) else None
+                epoch = providers._timestamp_epoch(item.get("timestamp"))
+                if fields is None or epoch is None:
+                    continue
+                fact_key = model_mod.fact_key(model_mod.CLAUDE, _claude_identity(item, message, fields))
+                reload, previous = _break_step(previous, fact_key, epoch, model_mod.claude_prompt_evidence(usage),
+                                               fields["cached_read"])
+                row = conn.execute("SELECT break_reload, " + ", ".join(store.FACT_COLUMNS)
+                                   + " FROM facts WHERE provider=? AND fact_key=?",
+                                   (model_mod.CLAUDE, fact_key)).fetchone()
+                if row is None:  # the fill never adds a fact
+                    continue
+                stored = dict(zip(store.FACT_COLUMNS, row[1:]))
+                # Only the most complete copy of a response speaks for its thinking count.
+                if stored["reasoning_output"] is None and fields["output_total"] == stored["output_total"]:
+                    stored["reasoning_output"] = fields["reasoning_output"]
+                changed = store.upsert_fact(
+                    conn, {"provider": model_mod.CLAUDE, "fact_key": fact_key, "fields": stored,
+                           "break_reload": reload if row[0] is None else None},
+                    merge=True, overrides=overrides) or changed
+            progress["prev"] = dict(previous) if previous is not None else None
+            step_key = _fill_key("fillStep", key)
+            if progress["at"] >= end:
+                conn.execute("DELETE FROM meta WHERE key=?", (step_key,))
+                store.meta_set(conn, _fill_key("fill", key), json.dumps(
+                    {"generation": progress["generation"], "covered": end, "prev": progress["prev"]}))
+            else:
+                store.meta_set(conn, step_key, json.dumps(progress))
+            if changed:
+                store.meta_set(conn, "revision", int(store.meta_value(conn, "revision") or 0) + 1)
+            if fault:
+                fault("fill_step")
 
     def _resolve_missing(self, conn: Any, provider: str, found: set[str], now: int) -> bool:
         """A source that was deleted or went undiscovered while unverified keeps no unconfirmed usage."""
@@ -1309,6 +1471,8 @@ class Ingestor:
             facts, unknown, threads, omissions = self._claude_pass(path, items, state, generation, offset)
         else:
             facts, unknown, threads, omissions = self._codex_pass(path, items, state, generation, offset)
+        if provider == model_mod.CLAUDE and state.get("break"):
+            state["break"]["offset"] = offset + cut  # the cursor position this belongs to
         if state.get("replay_ambiguous") and offset + cut >= state.get("replay_end", info.st_size):
             state.pop("replay_ambiguous", None)
             state.pop("replay_end", None)
@@ -1344,7 +1508,7 @@ class Ingestor:
             extra = {"provisional": True, "epoch": int(state.get("epoch") or 0)}
         else:
             extra = self._promotion(state, promote)
-        return {"generation": generation, "offset": offset + cut, "head_key": head_key, "state": state,
+        return {"generation": generation, "start": offset, "offset": offset + cut, "head_key": head_key, "state": state,
                 "gaps": gaps, "facts": facts, "threads": threads, "omissions": omissions,
                 "unknown_tags": unknown_tags, "segments": segments_out, "outcomes": outcomes_out,
                 "consumed": cut, "observed": observed,
@@ -1443,7 +1607,16 @@ class Ingestor:
         facts: list[dict[str, Any]] = []
         unknown = 0
         omissions: list[tuple[str, bool]] = []
+        previous = state.pop("break", None)
+        if previous is not None and previous.get("offset") != offset:
+            previous = None  # another build read on from here, so what came before is unknown
+        if previous is None and offset:
+            marker = _meta_json(self.conn, _fill_key("fill", self._path_key(path)))
+            if marker and marker["generation"] == generation and marker["covered"] == offset:
+                previous = marker.get("prev")
         for position, item in items:
+            if previous is not None and _is_compaction(item):
+                previous = {**previous, "prompt": 0}
             if item.get("type") == "user":
                 tag = classify_mod.kind_tag(_claude_user_text(item))
                 if tag:
@@ -1474,14 +1647,17 @@ class Ingestor:
                 continue
             if message_key:
                 omissions.append((omission_key, False, message_key, epoch))
-            identity = message.get("id") or item.get("requestId") or f"{item.get('timestamp')}|{sorted(fields.items())}"
+            fact_key = model_mod.fact_key(model_mod.CLAUDE, _claude_identity(item, message, fields))
+            reload, previous = _break_step(previous, fact_key, epoch, prompt_evidence, fields["cached_read"])
             facts.append({
-                "provider": model_mod.CLAUDE, "fact_key": model_mod.fact_key(model_mod.CLAUDE, identity),
+                "provider": model_mod.CLAUDE, "fact_key": fact_key, "break_reload": reload,
                 "thread_id": state["thread"], "model": claude_provider.public_model(message.get("model")) or "unknown",
                 "price_tier": model_mod.claude_price_tier(claude_provider.public_model(message.get("model")) or "unknown", prompt_evidence),
                 "prompt_evidence": prompt_evidence, "hour": _hour(epoch), "fields": fields, "merge": True,
                 "segment": dict(state["segment"]) if state["segment"] else None,
             })
+        if previous is not None:
+            state["break"] = dict(previous)
         threads: dict[str, Any] = {}
         if state["tag_count"]:
             base = self._thread_row(state, model_mod.CLAUDE, state["thread"]) or {}
@@ -1790,6 +1966,14 @@ class Ingestor:
             fault("after_facts")
         store.save_source(conn, provider, key, generation=plan["generation"], byte_offset=plan["offset"],
                           head_key=plan["head_key"], state=plan["state"])
+        if provider == model_mod.CLAUDE and "start" in plan:
+            # A source read from its start is tracked as it goes; one with an untracked stretch waits for the fill.
+            name = _fill_key("fill", key)
+            marker = _meta_json(conn, name)
+            if plan["start"] == 0 or (marker and marker["generation"] == generation
+                                      and marker["covered"] == plan["start"]):
+                if plan["start"] == 0 or marker["covered"] != plan["offset"]:
+                    store.meta_set(conn, name, json.dumps({"generation": generation, "covered": plan["offset"]}))
         if fault:
             fault("after_cursor")
         if store.meta_value(conn, "observedFrom") is None:

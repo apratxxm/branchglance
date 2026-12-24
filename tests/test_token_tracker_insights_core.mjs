@@ -421,4 +421,48 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
   assert.deepEqual(IC.drawnShares([0, 0, 0]), { widths: [0, 0, 0], cut: false });
 }
 
+// ---- the columns added for job cost, context size, thinking and breaks
+{
+  const h = hourFor("30d", 2026, 12, 20, 10);
+  const p = payloadFor("30d", { rows: [R(h, 0, 0, 1), R(h, 0, 0, 1), R(h, 1, 0, 2)], jobs: [[h, "Claude", 0, 0, 1, "ok", null, null, null]] });
+  // An older payload has none of them: everything is unknown, nothing is zero.
+  const old = IC.decode(p);
+  assert.equal(old.breaks, null);
+  assert.equal(IC.thinking(old.facts), null);
+  assert.equal(IC.peaks(old.facts).size, 0);
+  assert.equal(old.jobs[0].end, null);
+  assert.equal(IC.perJob(old.jobs, true).value, null);
+
+  p.columns = [...COLS, "peak", "thinkTok", "thinkOf"];
+  p.rows = [[...p.rows[0], 150000, 40, 100], [...p.rows[1], 720000, 0, 0], [...p.rows[2], null, 10, 100]];
+  p.jobColumns = [...JCOLS, "cost", "tokens", "flags", "end"];
+  p.jobs = [[...p.jobs[0], 3e6, 900, 0, "finished"]];
+  p.breaks = { columns: ["h", "model", "kind", "chat", "past", "tokens", "cost", "count"], tracked: 9, requests: 10,
+    rows: [[h, 0, 0, 1, 1, 5000, 2e6, 3], [h, 2, 1, 0, 0, 70, null, 1]] };
+  const M = IC.decode(p);
+  assert.equal(IC.thinking(M.facts), 0.25, "of the output that says so");
+  assert.deepEqual([...IC.peaks(M.facts)], [[M.facts[0].c, 720000]], "the biggest one, and Codex has none");
+  assert.deepEqual([M.jobs[0].usd, M.jobs[0].t, M.jobs[0].end], [3, 900, "finished"]);
+  assert.deepEqual([M.breaks.tracked, M.breaks.requests], [9, 10]);
+  const [one, two] = M.breaks.rows;
+  assert.deepEqual([one.i, one.m, one.k, one.c, one.t, one.usd, one.n], [M.facts[0].i, M.facts[0].m, M.facts[0].k, M.facts[0].c, 5000, 2, 3]);
+  assert.equal(two.usd, null, "an unpriced break has no cost");
+  assert.throws(() => IC.decode({ ...p, breaks: { ...p.breaks, rows: [[h, 99, 0, 1, 0, 1, 1, 1]] } }), /bad model index/);
+}
+// ---- cost per finished job
+{
+  const job = (end, usd, t = 100, flags = 0) => ({ end, usd, t, flags });
+  assert.equal(IC.perJob([], true).value, null);
+  assert.deepEqual(IC.perJob([job("unfinished", 5, 100, 1), job(null, 1)], true),
+    { value: null, done: 0, failed: 1, none: 1, atLeast: false }, "nothing finished, so no figure, but what has no result still counts");
+  assert.deepEqual(IC.perJob([job("finished", 2), job("finished", 4), job("unfinished", 6), job(null, 50)], true),
+    { value: 6, done: 2, failed: 1, none: 1, atLeast: false }, "a failed try is paid for by the finished ones; no result is left out");
+  assert.equal(IC.perJob([job("finished", 2), job("finished", 4), job("unfinished", 6)], false).value, 150);
+  assert.deepEqual(IC.perJob([job("finished", 2), job("finished", null, null)], true),
+    { value: 2, done: 1, failed: 0, none: 0, atLeast: false }, "a job without recorded use is on neither side");
+  assert.deepEqual(IC.perJob([job("finished", 2), job("finished", null)], true), { value: 1, done: 2, failed: 0, none: 0, atLeast: true });
+  assert.equal(IC.perJob([job("finished", 2, 100, 1)], true).atLeast, true, "partly priced is a floor");
+  assert.deepEqual(IC.perJob([job("finished", null)], true), { value: null, done: 1, failed: 0, none: 0, atLeast: false }, "unpriced is never $0");
+}
+
 console.log("insights core: ok");

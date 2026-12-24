@@ -239,8 +239,7 @@ def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
     open_insights(page)
     for metric in ("tokens", "cost"):
         pick_metric(page, metric)
-        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(
-            "<1% of Claude past 100K" if codex else f"<1% {'spent' if metric == 'cost' else 'used'} past 100K")
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text("<1% past 100K")
         assert not page.evaluate(OVERFLOW), metric
 
 
@@ -291,7 +290,7 @@ def test_every_visible_button_is_known_and_works(page):
     open_insights(page)
     known = page.locator(f"{ui.INSIGHTS} button:visible").evaluate_all(
         "els => els.map(e => e.getAttribute('data-dashboard-action') || e.getAttribute('data-dashboard-range') || e.getAttribute('data-i'))")
-    assert all(name in ("set-plan", "30d") for name in known), known
+    assert all(name in ("set-plan", "30d", "chats", "longest") for name in known), known
     click(page, '.li[data-s^="c:"]')
     expect(page.locator(SHOW_ALL)).to_be_visible()
     page.locator(SHOW_ALL).click()
@@ -342,7 +341,7 @@ def test_replay_plays_the_chosen_time_with_the_chosen_filters_and_gives_them_bac
     expect(page.locator(f"{PAGE}.play")).to_have_count(0, timeout=9000)
     seen = page.evaluate("() => [[...window.__lit].sort((a, b) => a - b), [...window.__providers], [...window.__names]]")
     assert seen[0] == sorted(int(day[2:]) for day in picked), "only the chosen days fill in"
-    assert seen[1] == [chips[2]] or len(seen[1]) == 1
+    assert seen[1] == [chips[2]], "only the chosen provider fills in"
     assert [name.split("Up to ")[1] for name in seen[2] if "Up to" in name] == chips[:2] and all(name.startswith(chips[0]) for name in seen[2]), seen[2]
     assert page.locator(f"{ui.INSIGHTS} .i-chip").all_inner_texts() == chips
     assert total.inner_text() == rest
@@ -545,13 +544,13 @@ def test_results_are_figures_under_named_columns_and_the_head_says_what_reviews_
 
     patch_breakdown(page, keep)
     open_insights(page)
-    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Done", "To fix", "Blocked"]
+    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Per job", "Done", "To fix", "Blocked"]
     shown = page.locator(f"{WORK} .rs").evaluate_all("els => els.map(e => [...e.querySelectorAll('b')].map(b => +b.textContent))")
     want = [sum(job["result"] == result for job in jobs) for result in ("ok", "mid", "bad")]
     assert [sum(column) for column in zip(*shown)] == want and all(want), shown
     # Each figure ends under its column's name.
     edges = page.evaluate("""work => { const right = e => e.getBoundingClientRect().right, all = q => [...document.querySelectorAll(work + ' ' + q)];
-      const names = all('svg > text.x').slice(2).map(right);
+      const names = all('svg > text.x').slice(3).map(right);
       return all('.rs').flatMap(row => [...row.querySelectorAll('b')].map((b, i) => Math.abs(right(b) - names[i]))); }""", WORK)
     assert max(edges) < 1.5, edges
     head = page.locator(f"{WORK} .i-a")
@@ -872,7 +871,7 @@ def test_each_kind_of_work_says_how_many_agents_did_it(page):
     # A part of an answer has no count.
     click(page, '.i-px [data-s="x:0"]')
     expect(review.locator(".ct")).to_have_text("")
-    expect(review).to_have_attribute("aria-label", "Review")
+    expect(review).to_have_attribute("aria-label", re.compile(r"^Review, \S+ per finished job, \d+ finished, \d+ not(, \d+ no result)?$"))
 
 
 def test_a_response_without_agents_shows_no_count(page):
@@ -958,8 +957,8 @@ def test_a_title_without_spaces_wraps_inside_the_tooltip(page):
 
 def test_a_kinds_results_follow_a_chosen_line(page):
     settle(page)
-    # The tooltip names one outcome, the worst: review findings by severity, else how jobs ended.
-    ended = r"(\d+) (done|to fix|blocked|high|medium|low)"
+    # Beside a price the tooltip says how many jobs finished, of how many that ended.
+    ended = r"(\d+) of (\d+) finished"
     lines = page.locator(f"{WORK} g[data-s^='r:']").evaluate_all("els => els.map(e => e.dataset.s)")
     checked = 0
     for line in lines:
@@ -971,7 +970,7 @@ def test_a_kinds_results_follow_a_chosen_line(page):
         expect(page.locator(CHIPS)).to_have_count(1)
         part, alone = re.search(ended, hover_tip(page, kind)), sum(1 for other in lines if other.endswith("|" + line.split("|")[1])) == 1
         if whole and not alone:
-            assert not part or part[2] != whole[2] or int(part[1]) <= int(whole[1]), (line, whole[0], part[0])
+            assert not part or all(int(part[i]) <= int(whole[i]) for i in (1, 2)), (line, whole[0], part[0])
             checked += not part or part[0] != whole[0]
         page.locator(CHIPS).first.dispatch_event("click")
         expect(page.locator(CHIPS)).to_have_count(0)
@@ -1084,3 +1083,271 @@ def test_a_moving_history_time_leaves_focus_on_replay(page):
       d.state.breakdown.value.coverage.lastIngestedAt = '2026-01-01T10:07:00Z'; d.state.renderKey = ''; d.render(); }""")
     expect(line).to_contain_text("Jan 1")
     expect(page.locator("#dashboard-replay")).to_be_focused()
+
+
+TIP_BOX = f"{ui.INSIGHTS} .i-tip"
+UNDER = f"{ui.INSIGHTS} .i-under span"
+TABS = f"{ui.INSIGHTS} .i-tab"
+WHOLE = "els => els.every(e => e.scrollWidth <= e.clientWidth)"
+
+
+def named(data, columns, rows):
+    return [dict(zip(data[columns], row)) for row in data[rows]]
+
+
+def test_a_finished_job_costs_what_its_kind_spent_over_what_it_finished(page):
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        page.locator(ui.OPEN).click()
+    wait_loaded(page)
+    data = response.value.json()
+    pick_metric(page, "cost")
+    kind = data["kinds"].index("review")
+    ended = [job for job in named(data, "jobColumns", "jobs") if job["kind"] == kind and job["end"] and job["tokens"] is not None]
+    done = sum(job["end"] == "finished" for job in ended)
+    want = shown(sum(job["cost"] for job in ended) / 1e6 / done)
+    slot = page.locator(f"{WORK} .rs[data-s='k:Review'] .pj")
+    expect(slot).to_have_text(want)
+    slot.hover()
+    expect(page.locator(f"{TIP_BOX} .tn")).to_have_text(f"{want} per finished job")
+    expect(page.locator(f"{TIP_BOX} .t2")).to_contain_text(f"{done} finished, {len(ended) - done} not")
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+
+
+def test_many_jobs_without_a_result_are_said_beside_what_reviews_found(page):
+    from fixture_server import breakdown
+
+    seen = {}
+
+    def answer(route):
+        data = breakdown(parse_qs(urlsplit(route.request.url).query)["range"][0], "noresult")
+        at, kinds = {name: i for i, name in enumerate(data["jobColumns"])}, data["kinds"]
+        # Nothing of this kind has finished yet, and one job is a lead, which never reports a result.
+        research = [job for job in data["jobs"] if job[at["kind"]] == kinds.index("research")]
+        for job in research[1:]:
+            job[at["result"]] = job[at["end"]] = None
+        research[0][at["result"]], research[0][at["end"]] = "bad", "unfinished"
+        extra = list(research[1])
+        extra[at["kind"]] = kinds.index("lead")
+        data["jobs"].append(extra)
+        seen["none"] = sum(job[at["end"]] is None for job in data["jobs"]) - 1
+        seen["research"] = len(research) - 1
+        seen["serious"] = sum(job[at["high"]] or 0 for job in data["jobs"])
+        route.fulfill(json=data)
+
+    page.route("**/api/ledger/breakdown?*", answer)
+    open_insights(page)
+    assert seen["research"] and seen["none"] > seen["research"] and seen["serious"], seen
+    head = page.locator(f"{WORK} .i-a")
+    expect(head).to_have_text(f"Reviews found {seen['serious']} serious problem{'s' if seen['serious'] > 1 else ''}, {seen['none']} jobs have no result")
+    assert head.evaluate("e => e.scrollWidth <= e.clientWidth")
+    expect(page.locator(f"{WORK} .pj.part")).to_have_count(1)
+    expect(page.locator(f"{WORK} .rs[data-s='k:Research'] .pj")).to_have_text("")
+    for spot in (f"{WORK} [data-i=open-jobs]", f"{WORK} .pj.part"):
+        page.locator(spot).hover()
+        expect(page.locator(f"{TIP_BOX} .t2")).to_be_visible()
+        assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE), spot
+    # The pointer is still on the price this empties: its tooltip goes, and the page has no error (checked by the fixture).
+    page.locator(f"{WORK} .lb[data-s='k:Research']").dispatch_event("click")
+    expect(head).to_have_text(f"{seen['research']} jobs have no result")
+    expect(page.locator(TIP_BOX)).not_to_contain_text("per finished job")
+
+
+def test_jobs_without_a_result_are_said_when_none_has_one(page):
+    seen = {}
+
+    def unfinished(data):
+        at = {name: i for i, name in enumerate(data["jobColumns"])}
+        for job in data["jobs"]:
+            for name in ("result", "end", "high", "medium", "low"):
+                job[at[name]] = None
+        seen["jobs"] = len(data["jobs"])
+
+    patch_breakdown(page, unfinished)
+    open_insights(page)
+    note = page.locator(f"{WORK} [data-i=open-jobs]")
+    expect(note).to_have_text(f"{seen['jobs']} jobs have no result")
+    note.hover()
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+
+
+def test_breaks_stay_visible_and_say_when_their_price_is_a_floor(page):
+    def mostly_output(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        for row in data["rows"]:
+            if row[at["costOut"]] is not None:
+                row[at["costOut"]] *= 40
+            row[at["flags"]] |= 2
+
+    patch_breakdown(page, mostly_output)
+    open_insights(page)
+    pick_metric(page, "cost")
+    note = page.locator(f"{ui.INSIGHTS} [data-i=breaks]")
+    expect(note).to_have_text(re.compile(r"^\$[\d,.]+\+ after breaks over 1 hour$"))
+    assert note.evaluate("e => e.getBoundingClientRect().right <= document.querySelector('#dashboard-insights .i-hero').getBoundingClientRect().right")
+
+
+def test_large_review_counts_fit_beside_jobs_without_a_result(page):
+    def crowd(data):
+        at, review = {name: i for i, name in enumerate(data["jobColumns"])}, data["kinds"].index("review")
+        jobs = [job for job in data["jobs"] if job[at["kind"]] == review]
+        for number, job in enumerate(jobs):
+            if number % 2:
+                job[at["result"]] = job[at["end"]] = job[at["high"]] = job[at["medium"]] = job[at["low"]] = None
+            else:
+                job[at["high"]], job[at["medium"]], job[at["low"]] = 14, 44, 58
+
+    patch_breakdown(page, crowd)
+    open_insights(page)
+    click(page, '.lb[data-s="k:Review"]')
+    head = page.locator(f"{WORK} .i-a")
+    expect(head).to_have_text(re.compile(r"^\d+ serious, \d+ medium, \d+ minor, \d+ jobs have no result$"))
+    assert head.evaluate("e => e.scrollWidth <= e.clientWidth")
+
+
+def test_what_a_finished_job_cost_is_said_from_the_keyboard(page):
+    open_insights(page)
+    pick_metric(page, "cost")
+    price = page.locator(f"{WORK} .rs[data-s='k:Build'] .pj")
+    figure, (done, failed) = price.inner_text(), re.search(r"(\d+) finished, (\d+) not", price.get_attribute("data-tip")).groups()
+    build = page.locator(f"{WORK} .lb[data-s='k:Build']")
+    expect(build).to_have_attribute("aria-label", re.compile(re.escape(f"{figure} per finished job, {done} finished, {failed} not")))
+    page.locator(f"{WORK} [data-s][tabindex='0']").first.focus()
+    for _ in range(40):
+        if build.evaluate("e => e === document.activeElement"):
+            break
+        page.keyboard.press("ArrowDown")
+    expect(build).to_be_focused()
+    expect(page.locator(f"{TIP_BOX} .t2")).to_contain_text(f"{done} of {int(done) + int(failed)} finished")
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+
+
+@pytest.mark.parametrize("note", ("thinking", "breaks", "open-jobs"))
+def test_a_note_keeps_focus_when_its_figures_move(page, note):
+    from fixture_server import breakdown
+
+    grown = []
+
+    def answer(route):
+        data = breakdown(parse_qs(urlsplit(route.request.url).query)["range"][0], "noresult")
+        if grown:
+            at = {name: i for i, name in enumerate(data["columns"])}
+            for row in data["rows"]:
+                row[at["thinkTok"]] = round(row[at["thinkTok"]] / 2)
+                row[at["thinkOf"]] = round(row[at["thinkOf"]] * .9)
+            for row in data["breaks"]["rows"]:
+                row[-1] += 1
+                row[-2] = None if row[-2] is None else row[-2] * 2
+            column = data["jobColumns"].index("end")
+            next(job for job in data["jobs"] if job[column] and job[3] == data["kinds"].index("build"))[column] = None
+        route.fulfill(json=data)
+
+    page.route("**/api/ledger/breakdown?*", answer)
+    open_insights(page)
+    spot = page.locator(f"{ui.INSIGHTS} [data-i={note}]")
+    before = spot.inner_text() + spot.get_attribute("data-tip")
+    spot.focus()
+    # A repaint of the same data, then new data with other words in the note.
+    page.evaluate("""() => { const d = window.TokenTrackerDashboard;
+      d.state.breakdown.value.coverage.lastIngestedAt = '2026-01-01T10:07:00Z'; d.state.renderKey = ''; d.render(); }""")
+    expect(page.locator(f"{ui.INSIGHTS} .i-hist")).to_contain_text("Jan 1")
+    expect(spot).to_be_focused()
+    grown.append(True)
+    page.locator("#dashboard-refresh").dispatch_event("click")
+    page.wait_for_function("([q, old]) => { const e = document.querySelector(q); return e.innerText + e.dataset.tip !== old; }",
+                           arg=[f"{ui.INSIGHTS} [data-i={note}]", before])
+    expect(spot).to_be_focused()
+
+
+def test_the_longest_chat_on_an_unpriced_model_is_not_dimmed_in_cost(page):
+    def unprice(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        peaks = {}
+        for row in data["rows"]:
+            peaks[row[at["chat"]]] = max(peaks.get(row[at["chat"]], 0), row[at["peak"]] or 0)
+        longest = max(peaks, key=peaks.get)
+        for row in data["rows"]:
+            if row[at["chat"]] == longest:
+                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
+
+    patch_breakdown(page, unprice)
+    open_insights(page)
+    pick_metric(page, "cost")
+    page.locator(f"{ui.INSIGHTS} [data-i=longest]").click()
+    rows = page.locator(f"{ui.INSIGHTS} [data-id=chats] .li")
+    expect(rows).to_have_count(5)
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
+    # A part of the answer changes no size.
+    names = rows.all_inner_texts()
+    click(page, '.i-px [data-s="x:1"]')
+    assert rows.all_inner_texts() == names
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
+    click(page, '.i-px [data-s="x:1"]')
+    assert rows.first.locator("u i").nth(2).evaluate("e => e.getBoundingClientRect().width") > 0
+    click(page, '.i-pv [data-s="p:Codex"]')
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li:not(.no)")).to_have_count(0)
+
+
+def test_an_older_payload_shows_none_of_the_newer_figures(page):
+    def older(data):
+        for name, rows, keep in (("columns", "rows", 13), ("jobColumns", "jobs", 9)):
+            data[name] = data[name][:keep]
+            data[rows] = [row[:keep] for row in data[rows]]
+        del data["breaks"]
+
+    patch_breakdown(page, older)
+    open_insights(page)
+    expect(page.locator(UNDER)).to_have_count(0)
+    assert not "".join(page.locator(f"{WORK} .pj").all_text_contents()).strip()
+    assert page.locator(f"{WORK} .rs b").count(), "how jobs ended still shows"
+    page.locator(f"{ui.INSIGHTS} [data-i=longest]").click()
+    expect(page.locator(PAGE)).to_be_visible()
+
+
+def test_the_longest_chats_are_one_key_away_and_keep_the_selection(page):
+    open_insights(page)
+    click(page, '.i-pv [data-s="p:Claude"]')
+    chats, longest = page.locator(TABS).nth(0), page.locator(TABS).nth(1)
+    expect(chats).to_have_attribute("aria-pressed", "true")
+    chats.focus()
+    page.keyboard.press("Tab")
+    expect(longest).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(longest).to_have_attribute("aria-pressed", "true")
+    expect(longest).to_be_focused()
+    unknown = page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")
+    expect(unknown).to_have_text("")  # every Claude chat has a size
+    sizes = [int(text.rstrip("K")) for text in page.locator(f"{ui.INSIGHTS} [data-id=chats] .li b").all_inner_texts()]
+    assert sizes and sizes == sorted(sizes, reverse=True), sizes
+    expect(page.locator(f"{ui.INSIGHTS} .i-hl .nm")).to_have_text("Claude")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Space")
+    expect(chats).to_have_attribute("aria-pressed", "true")
+    longest.click()
+    click(page, '.i-pv [data-s="p:Claude"]')
+    expect(unknown).to_have_text(re.compile(r"^\d+ unknown$"))  # Codex records none
+
+
+@pytest.mark.parametrize("width", (720, 360))
+def test_the_notes_under_the_parts_fit_and_explain_themselves(page, width):
+    if width == 360:
+        page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+    open_insights(page)
+    pick_metric(page, "cost")
+    notes = page.locator(UNDER)
+    expect(notes).to_have_count(2)
+    expect(notes.nth(0)).to_have_text(re.compile(r"^\d+% thinking$"))
+    expect(notes.nth(1)).to_have_text(re.compile(r"^\$[\d,.]+\+? after breaks over 1 hour$"))
+    box = page.evaluate("""() => { const b = q => document.querySelector('#dashboard-insights ' + q).getBoundingClientRect();
+      const n = [...document.querySelectorAll('#dashboard-insights .i-under span')].map(e => e.getBoundingClientRect()), bar = b('.i-sp2'), hero = b('.i-hero');
+      return {gap: n[1].left - n[0].right, below: n[0].top - bar.bottom, right: hero.right - n[1].right, wide: bar.width / hero.width}; }""")
+    assert box["gap"] >= 8 and box["below"] >= 0 and box["right"] >= 0, box
+    assert box["wide"] > (.8 if width == 360 else .4), "the parts bar keeps its width"
+    for index, text in enumerate(("Output spent thinking", "Old text re-sent")):
+        notes.nth(index).hover()
+        expect(page.locator(f"{TIP_BOX} .tn")).to_contain_text(text)
+        assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+    pick_metric(page, "tokens")
+    expect(notes.nth(1)).to_have_text(re.compile(r"^[\d.]+[KMB]\+? after breaks over 1 hour$"))
+    # Codex has no break data, so its own view leaves the note out.
+    click(page, '.i-pv [data-s="p:Codex"]')
+    expect(page.locator(UNDER).filter(has_text="after breaks")).to_have_count(0)

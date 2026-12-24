@@ -126,13 +126,13 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 ## Insights
 
-Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and the split between **Output** (what the models wrote), **New input** (text sent the first time) and **Cached input** (old text sent again). A part past half the bar is drawn short, with a break mark.
+Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and the split between **Output** (what the models wrote), **New input** (text sent the first time) and **Cached input** (old text sent again). A part past half the bar is drawn short, with a break mark. Two notes can sit under that bar: how much of the output was thinking, and what was sent again after breaks over 1 hour.
 
 Below it are three panels:
 
 - **Each day** (or **Each hour** for 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit.
-- **Chats** lists your five largest chats and how much each spent past 100,000 prompt tokens. Codex doesn't record that size.
-- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended: **Done**, **To fix** or **Blocked**. The line above them counts the serious problems that review agents reported in the range you picked.
+- **Chats** lists your five largest chats and how much each spent past 100,000 prompt tokens. **Longest** ranks them by the biggest context each one reached, without its agents, and the pale end of a bar is the part past 100,000. Codex doesn't record that size.
+- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended, **Done**, **To fix** or **Blocked**, and one shows the cost (or tokens) per finished job. The line above them counts the serious problems that review agents reported in the range you picked, and the jobs with no result when there are many.
 
 Click a day, time of day, provider, chat, model or kind of work to filter the page. **Replay** plays the range hour by hour. With filters on, it plays only the time and work you picked, and keeps your filters when it ends.
 
@@ -145,6 +145,10 @@ How to use it:
 - Point at anything for its numbers. **Replay** builds the period up again.
 - More than five models fold into **Other models**; click it to list them.
 - Cost is an estimate at API prices, not a bill. A `+` marks a cost that could only partly be priced, so it is at least that much. Prices for other vendors' models used through Claude Code come from each vendor's own page, last checked on 2026-12-22; off-peak rates can differ. Gemini 3.6 Flash and 3.8 Flash use the launch discount that ends on 2026-12-31, so their cost is marked the same way.
+- **Per finished job** adds up the jobs of one kind that finished or failed and divides by the ones that finished, so failed tries count towards the price. A review that asks for changes has finished; `partial` and `blocked` have not. Jobs with no result, including ones still running, are left out. When they are more than a fifth of a kind its figure is dimmed and the panel counts them, even for a kind where nothing has finished yet. Lead jobs never report a result, so they aren't counted as missing one. A job counts whole, under its main model and the time it started, and doesn't include what its lead chat spent on it.
+- **Thinking** is known for Codex, and for Claude where its log records it.
+- **After breaks over 1 hour** is old text a Claude chat or agent had to send again at full price because nothing was sent for more than an hour. It is part of **New input**. Shorter waits aren't counted, even though an agent's cache can run out after 5 minutes. Codex isn't covered. A `+` means less than 80% of the Claude requests in the range could be checked, or some couldn't be priced.
+- After an update, Branchglance fills in thinking and breaks for older Claude use from logs changed in the last 31 days. It works slowly in the background, only while usage history has nothing newer to read, so these two figures can grow for a few hours of running time.
 - **Plan value** is the last 30 days' cost at API prices over what you pay. It says "at least" when history or prices are missing. Set the price in Settings.
 
 Use it to see what is eating your allowance: a long chat re-reading itself, a model you didn't mean to use, or a heavy day.
