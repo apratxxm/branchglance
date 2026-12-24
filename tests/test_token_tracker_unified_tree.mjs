@@ -637,5 +637,10 @@ console.log("unified agent tree contract checks passed");
   assert.match(T.paceHTML(view(10,2.5*hour),'fiveHour'),/aria-label="Slow/);
   assert.equal(T.paceHTML(view(3,4.9*hour),'fiveHour'),'','no verdict in the first minutes of a window');
   for(const extra of [{hasValue:false},{lastKnown:true},{blocked:true},{expired:true}])assert.equal(T.paceHTML(view(80,2.5*hour,extra),'fiveHour'),'');
+  assert.equal(T.windowGone(view(80,2*hour),'fiveHour'),60,'the tick marks the share of the window gone, whatever is used');
+  assert.equal(T.windowGone(view(10,42*hour),'weekly'),75);
+  assert.equal(T.windowGone(view(3,5*hour),'fiveHour'),0,'a new window starts the tick at the left');
+  for(const [left,extra] of [[-1,{}],[6*hour,{}],[2*hour,{hasValue:false}],[2*hour,{lastKnown:true}],[2*hour,{blocked:true}],[2*hour,{expired:true}],[0,{resetTarget:null}]])
+    assert.equal(T.windowGone(view(80,left,extra),'fiveHour'),null,'no tick without a live reading and a reset time');
 }
 console.log("card tree, lamp and pace checks passed");

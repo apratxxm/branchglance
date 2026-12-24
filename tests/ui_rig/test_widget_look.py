@@ -72,11 +72,12 @@ def test_the_open_list_has_the_same_gap_above_between_and_below(page, count, lim
     opened(page)
     page.evaluate("() => { const list = document.querySelector('#chat-list'); list.scrollTop = 0; }")
     places = page.evaluate(PLACES)
+    # From the icons: 4px of toolbar under them, then the same 4px gap as between chats.
     assert places["top"] == pytest.approx(8, abs=0.6)
     if count > 1:
-        assert places["between"] == pytest.approx(8, abs=0.6)
+        assert places["between"] == pytest.approx(4, abs=0.6)
     page.evaluate("() => { const list = document.querySelector('#chat-list'); list.scrollTop = list.scrollHeight; }")
-    assert page.evaluate(PLACES)["bottom"] == pytest.approx(8, abs=0.6)
+    assert page.evaluate(PLACES)["bottom"] == pytest.approx(4, abs=0.6)
 
 
 @pytest.mark.parametrize("limits", (1, 2))
@@ -221,6 +222,18 @@ def test_a_forty_character_branch_shows_whole_inside_its_card(page):
     assert places["text"] == branch
     assert places["overflow"] <= 1
     assert places["inside"]
+
+
+def test_the_expected_use_tick_sits_at_the_share_of_the_window_gone(page):
+    closed(page, 3, 2)
+    opened(page)
+    ticks = page.evaluate("""() => [...document.querySelectorAll('.rr .meter.has-expected')].map(m => {
+      const tick = getComputedStyle(m, '::after'), wide = m.clientWidth;
+      return {at: 100 * (parseFloat(tick.left) + 1) / wide, gone: parseFloat(m.style.getPropertyValue('--gone')), step: 100 / wide};
+    })""")
+    assert ticks
+    for tick in ticks:
+        assert tick["at"] == pytest.approx(tick["gone"], abs=2 * tick["step"])
 
 
 def test_the_meter_sits_as_high_in_the_weekly_row_as_in_the_five_hour_row(page):

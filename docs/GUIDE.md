@@ -115,6 +115,7 @@ Clear the query, or press Escape, to go back to the tree.
 Each provider has a **5-hour** band and a **weekly** band. Both show percent used, from 0 to 100%. Turning amber above 50% and red above 80%, they give you time to plan before you hit a limit.
 
 - An arrow shows your pace: the share of the limit used against the share of the window gone. It reads **Too fast**, **On pace** or **Slow, room to spare**, and is hidden for the first 5% of a window.
+- The white tick on each bar is where your use would be by now at an even pace. A bar past the tick is ahead of pace; a bar short of it has room to spare.
 - The countdown shows when the provider said the limit resets. Zero on the countdown does not mean the limit has reset. Branchglance waits for a real sample that shows the reset.
 - A Claude figure can go down before its reset time, for example after you use a limit reset. The newest reading tied to your account wins.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.

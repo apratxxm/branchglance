@@ -76,6 +76,18 @@ def chat_under(page, x, y):
     return page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.closest('#chat-list > .chat')?.dataset.key ?? null", [x, y])
 
 
+def test_a_folded_pile_ends_before_the_next_chat(page):
+    prepare(page)
+    # The room under each chat, measured from the lowest thing drawn: the pile's edge, or the card without agents.
+    gaps = page.evaluate("""() => [...document.querySelectorAll('#chat-list > .chat')].slice(0, -1).map(c => {
+      const pile = getComputedStyle(c, '::after'), folded = c.matches('.has-agents.is-folded');
+      const end = folded ? c.getBoundingClientRect().top + parseFloat(pile.top) + parseFloat(pile.height)
+        : c.querySelector(':scope > .row').getBoundingClientRect().bottom;
+      return Math.round((c.nextElementSibling.getBoundingClientRect().top - end) * 10) / 10;
+    })""")
+    assert gaps == [4] * 5
+
+
 def test_resting_opens_and_leaving_closes_after_the_delay(page):
     prepare(page)
     rest(page, A, 180)
@@ -397,11 +409,12 @@ def test_the_pop_up_closing_its_tree_does_not_collapse_a_resting_pointer(page):
     born(page, "b2", "b")
     assert opened(page) == [B]
     settle(page, 1500)  # the window has finished growing for the tree
-    page.clock.run_for(1400)
+    page.clock.run_for(400)  # just short of the pop-up's end, so the tree is still open when the card is measured
+    assert opened(page) == [B]
     x, y = card(page, F)
     assert bottom(page) > y
     page.mouse.move(x, y)
-    # The pop-up's three seconds end before the pointer's own 200 ms would close the tree.
+    # The pop-up's two seconds end before the pointer's own 200 ms would close the tree.
     page.clock.run_for(120)
     assert opened(page) == []
     settle(page)
