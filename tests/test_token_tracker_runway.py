@@ -157,22 +157,22 @@ def test_compact_profile_sizes_modes_and_validates_before_mutating(native_notch,
     assert app._compact_notch_mode == "controls", "new compact profiles start with persistent toolbar controls"
     assert widget.COMPACT_NOTCH_TRANSITION_SECONDS == 0.2
     assert widget.COMPACT_NOTCH_CLOSE_TRANSITION_SECONDS == 0.16
-    assert app.initial_bounds() == (450, 94, 735, 0)
-    assert rect == [735, 0, 450, 94]
-    assert rect[0] + rect[2] / 2 == 960
+    assert app.initial_bounds() == (405, 94, 757, 0)
+    assert rect == [757, 0, 405, 94]
+    assert abs(rect[0] + rect[2] / 2 - 960) <= 0.5  # 405 is odd: the centre can be half a pixel off
 
-    for mode, expected in (("idle", (450, 75)), ("rest", (450, 75)),
-                           ("controls", (450, 94)), ("inspect", (450, 86))):
+    for mode, expected in (("idle", (405, 75)), ("rest", (405, 75)),
+                           ("controls", (405, 94)), ("inspect", (405, 86))):
         app.set_notch(False, None, False, mode)
         assert (rect[2], rect[3]) == expected
     app.set_notch(True, 80, False, "inspect")
-    assert (rect[2], rect[3]) == (450, 86)
-    assert rect[0] + rect[2] / 2 == 960
+    assert (rect[2], rect[3]) == (405, 86)
+    assert abs(rect[0] + rect[2] / 2 - 960) <= 0.5
     app.set_notch(True, 500, False, "inspect")
-    assert (rect[2], rect[3]) == (450, 375)
+    assert (rect[2], rect[3]) == (405, 375)
     assert app.select_monitor("display-two")[1]["selected"] is True
     app.set_notch(True, 200, False, "inspect")
-    assert rect == [-1561, 40, 562, 188]
+    assert rect == [-1533, 40, 506, 188]
 
     before = (app.compact_profile, app._compact_notch_mode, app.notch_expanded,
               app.notch_height, tuple(rect))
@@ -193,18 +193,18 @@ def test_compact_profile_sizes_modes_and_validates_before_mutating(native_notch,
 def test_the_list_grows_to_the_monitors_usable_height_and_shrinks_back(native_notch):
     app, monitors, rect, _calls = native_notch
     sizes = lambda *heights: [app.set_notch(True, height, False, "inspect") or rect[:] for height in heights]
-    assert sizes(200, 900, 5000, 114) == [[735, 0, 450, 150], [735, 0, 450, 675], [735, 0, 450, 1080], [735, 0, 450, 86]]
+    assert sizes(200, 900, 5000, 114) == [[757, 0, 405, 150], [757, 0, 405, 675], [757, 0, 405, 1080], [757, 0, 405, 86]]
 
     # Scaled monitor: 1400 px of usable height below a taskbar at the top.
     app.select_monitor("display-two")
-    assert sizes(5000, 400) == [[-1561, 40, 562, 1400], [-1561, 40, 562, 375]]
+    assert sizes(5000, 400) == [[-1533, 40, 506, 1400], [-1533, 40, 506, 375]]
 
     # Small monitor: 600 px of usable height at 150 percent.
     monitors[0].update(area=(0, 0, 1366, 600), scale=1.5)
     app.select_monitor("display-one")
-    assert sizes(380, 900, 120) == [[345, 0, 675, 428], [345, 0, 675, 600], [345, 0, 675, 135]]
+    assert sizes(380, 900, 120) == [[379, 0, 608, 428], [379, 0, 608, 600], [379, 0, 608, 135]]
     app.set_notch(False, None, False, "controls")
-    assert rect == [345, 0, 675, 142], "the dock is as wide as the list and in the same place"
+    assert rect == [379, 0, 608, 142], "the dock is as wide as the list and in the same place"
 
 
 @pytest.mark.parametrize("locked", [False, True])
@@ -214,19 +214,19 @@ def test_a_tall_list_moves_up_only_while_it_needs_the_room(native_notch, locked)
     app._notch_manual_position, app._notch_position, app._notch_reference_width = True, (500, 700), 328  # saved by a version with a narrow bar
     app.set_widget_lock(locked, False)
     app.set_notch(False, None, False, "controls")
-    assert rect == [439, 700, 450, 94]
+    assert rect == [462, 700, 405, 94]
     app.set_notch(True, 300, False, "inspect")
-    assert rect == [439, 700, 450, 225]
+    assert rect == [462, 700, 405, 225]
     app.set_notch(True, 900, False, "inspect")
-    assert rect == [439, 405, 450, 675]
+    assert rect == [462, 405, 405, 675]
     assert app._notch_position == (500, 700), "the saved place is kept"
     app.set_notch(True, 300, False, "inspect")
-    assert rect == [439, 700, 450, 225]
+    assert rect == [462, 700, 405, 225]
     app.set_notch(False, None, False, "controls")
-    assert rect == [439, 700, 450, 94]
+    assert rect == [462, 700, 405, 94]
     app.set_notch(True, 900, False, "inspect")
     app.recenter()
-    assert rect == [735, 0, 450, 675]
+    assert rect == [757, 0, 405, 675]
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
@@ -236,13 +236,13 @@ def test_compact_mode_clamps_rendered_frame_without_moving_saved_anchor(native_n
     app._notch_manual_position = True
     app._notch_position = anchor
     app.set_notch(True, 300, False, "inspect")
-    assert rect == [1470, 855, 450, 225]
+    assert rect == [1515, 855, 405, 225]
     assert app._notch_position == anchor
 
     app.set_widget_lock(True, False)
     assert app._notch_position == anchor
     app.set_notch(True, 420, True, "inspect")
-    assert rect == [1470, 765, 450, 315]
+    assert rect == [1515, 765, 405, 315]
     assert app.notch_expanded is True
     assert app._notch_position == anchor
     assert app.select_monitor("display-two")[0]["selected"] is True
@@ -261,19 +261,19 @@ def test_compact_mode_clamps_rendered_frame_without_moving_saved_anchor(native_n
 def test_compact_lock_keeps_inspect_measurement_when_legacy_presentation_args_change(native_notch):
     app, _monitors, rect, _calls = native_notch
     app.set_notch(True, 114, False, "inspect")
-    assert rect[2:] == [450, 86]
+    assert rect[2:] == [405, 86]
     api = widget.WindowApi(None, None, None, on_lock=app.set_widget_lock,
                            on_get_lock=app.get_widget_lock,
                            on_compact_profile=lambda: app.compact_profile)
 
     locked = api.set_widget_lock(True, False, 420, expected_revision=0)
     assert locked["locked"] is True
-    assert rect[2:] == [450, 86]
+    assert rect[2:] == [405, 86]
     assert app.notch_expanded is True
     assert app.notch_height == 114
     unlocked = api.set_widget_lock(False, False, 420, expected_revision=1)
     assert unlocked["locked"] is False
-    assert rect[2:] == [450, 86]
+    assert rect[2:] == [405, 86]
     assert app.notch_expanded is True
     assert app.notch_height == 114
 
@@ -289,10 +289,10 @@ def test_compact_stable_anchor_returns_when_work_area_widens(native_notch):
     app._notch_position = (1800, 160)
 
     monitors[0]["area"] = (0, 0, 1600, 1080)
-    assert app._notch_target() == (450, 75, 1150, 160)
+    assert app._notch_target() == (405, 75, 1195, 160)
     assert app._notch_position == (1800, 160)
     monitors[0]["area"] = (0, 0, 1920, 1080)
-    assert app._notch_target() == (450, 75, 1470, 160)
+    assert app._notch_target() == (405, 75, 1515, 160)
     assert app._notch_position == (1800, 160)
 
 
@@ -303,31 +303,31 @@ def test_compact_typed_anchor_centers_expansion_and_drag_saves_actual_width(nati
     app._notch_manual_position = True
     app._notch_position = (1200, 100)  # Old untyped anchors retain their left-edge meaning.
     app._notch_reference_width = None
-    assert app._notch_target() == (450, 75, 1200, 100)
+    assert app._notch_target() == (405, 75, 1200, 100)
     app._compact_notch_mode = "inspect"
     app.notch_height = 180
-    assert app._notch_target() == (450, 135, 1200, 100)
+    assert app._notch_target() == (405, 135, 1200, 100)
 
     app._notch_manual_position = False
     app._notch_position = None
     app.set_notch(True, 180, False, "inspect")
-    assert rect[2] == 450
+    assert rect[2] == 405
     _drag_compact_notch(app, rect, 400, 100, monkeypatch)
     assert app._notch_position == (400, 100)
-    assert app._notch_reference_width == 450
+    assert app._notch_reference_width == 405
     app.save_bounds()
-    assert widget._load_notch_placement(app.window_state_path)["reference_width"] == 450
+    assert widget._load_notch_placement(app.window_state_path)["reference_width"] == 405
     app._on_notch_drag_begin()
     rect[:2] = [460, 130]
     app.on_moved(*rect[:2])
     app._finish_notch_drag(False)
     assert app._notch_position == (400, 100)
-    assert app._notch_reference_width == 450
+    assert app._notch_reference_width == 405
 
     app.set_notch(False, None, False, "idle")
-    assert rect == [400, 100, 450, 75]
+    assert rect == [400, 100, 405, 75]
     app.set_notch(True, 180, False, "inspect")
-    assert rect == [400, 100, 450, 135]
+    assert rect == [400, 100, 405, 135]
     assert app._notch_position == (400, 100)
 
 
@@ -360,7 +360,7 @@ def test_settings_mode_is_smaller_and_fits_its_content(native_notch):
     app, _monitors, rect, calls = native_notch
     for asked, height in ((430, 322), (100, 180), (2000, 507), (None, 352)):  # 0.75 of the page height
         app.set_notch(True, asked, True, "settings", 7)
-        assert rect == [735, 0, 450, height]
+        assert rect == [757, 0, 405, height]
         assert calls[-1] == 'window.tokenTrackerNotchSettled?.("settings", true, 7)'
 
 
@@ -372,7 +372,7 @@ def test_opening_settings_from_the_widget_keeps_its_x_and_width(native_notch, mo
     app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)  # keep the worker dormant
     app.set_notch(True, 500, False, "settings")
     start, target = app._notch_transition[:2]
-    assert (start[0], start[2]) == (target[0], target[2]) == (450, 735)
+    assert (start[0], start[2]) == (target[0], target[2]) == (405, 757)
 
 
 def test_frames_stay_centred_and_end_on_the_target():
@@ -405,7 +405,7 @@ def test_page_is_told_the_size_the_window_is_heading_for(native_notch):
     app._page_size = app._wanted_page_size()
     assert app._page_size == (630, 1080)
     app.set_notch(True, 500, True, "inspect")
-    _drag_until(lambda: "window.tokenTrackerPageBox?.(450,375,0)" in calls)
+    _drag_until(lambda: "window.tokenTrackerPageBox?.(405,375,0)" in calls)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows-only: reads the window's DPI")
@@ -497,13 +497,13 @@ def test_compact_drag_reference_width_uses_physical_dpi_geometry(native_notch, m
     app, _monitors, rect, _calls = native_notch
     app.select_monitor("display-two")
     app.set_notch(True, 180, False, "inspect")
-    assert rect[2] == 562  # 600 logical pixels at 125% DPI, times the 0.75 page scale.
+    assert rect[2] == 506  # 540 logical pixels at 125% DPI, times the 0.75 page scale.
     _drag_compact_notch(app, rect, -2100, 300, monkeypatch)
-    assert app._notch_reference_width == 562
+    assert app._notch_reference_width == 506
 
     app.set_notch(False, None, False, "rest")
-    assert rect[2] == 562
-    saved_center = -2100 + 562 / 2
+    assert rect[2] == 506
+    saved_center = -2100 + 506 / 2
     rendered_center = rect[0] + rect[2] / 2
     assert abs(saved_center - rendered_center) <= 0.5
 
@@ -526,11 +526,11 @@ def test_notch_reference_width_loads_only_positive_integer_values(tmp_path):
 def test_initial_position_lock_capture_records_actual_inspect_width(native_notch):
     app, _monitors, rect, _calls = native_notch
     app.set_notch(True, 180, False, "inspect")
-    assert rect[2] == 450
+    assert rect[2] == 405
     assert app._notch_manual_position is False
     app.set_widget_lock(True, False)
     assert app._notch_manual_position is True
-    assert app._notch_reference_width == 450
+    assert app._notch_reference_width == 405
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
@@ -563,7 +563,7 @@ def test_compact_drag_is_refused_while_locked_and_updates_physical_anchor_once_u
     button_down = False
     assert app.end_drag(generation, True) is True
     assert app._notch_position == (-2300, 900)
-    assert app._notch_reference_width == 450
+    assert app._notch_reference_width == 405
     assert app.selected_monitor_id == "display-two"
     assert app.widget_locked is False
     assert app.end_drag(generation, True) is False
@@ -700,7 +700,7 @@ def test_compact_release_watchdog_commits_without_bridge_mouseup(native_notch, m
     app._watch_compact_drag_release(generation)
     assert app._active_compact_drag_generation is None
     assert app._notch_position == (1400, 800)
-    assert app._notch_reference_width == 450
+    assert app._notch_reference_width == 405
     assert app.widget_locked is False
 
 
@@ -765,12 +765,12 @@ def test_locked_compact_edge_transition_ignores_intermediate_callbacks(native_no
     app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)
 
     app.set_notch(True, 300, False, "inspect")
-    expected = (450, 225, 1470, 855)
+    expected = (405, 225, 1515, 855)
     assert app._widget_lock_render_position == expected[2:]
-    rect[:] = [1380, 790, 450, 225]
+    rect[:] = [1380, 790, 405, 225]
     app.on_moved(1380, 790)
     assert app._notch_transition is not None
-    assert rect == [1380, 790, 450, 225]
+    assert rect == [1380, 790, 405, 225]
     assert app._notch_position == anchor
 
     app._notch_transition = None
@@ -778,7 +778,7 @@ def test_locked_compact_edge_transition_ignores_intermediate_callbacks(native_no
     app._notch_native_frames.clear()
     rect[:2] = [100, 50]
     app.on_moved(100, 50)
-    assert rect == [1470, 855, 450, 225]
+    assert rect == [1515, 855, 405, 225]
     assert app._notch_position == anchor
 
 
@@ -813,7 +813,7 @@ def test_compact_reduced_motion_applies_mode_bounds_immediately(native_notch, mo
     monkeypatch.setattr(widget, "_notch_animation_enabled", lambda: True)
     api = widget.WindowApi(None, None, None, on_notch=app.set_notch)
     api.set_notch(True, 200, True, "inspect")
-    assert rect == [735, 0, 450, 150]
+    assert rect == [757, 0, 405, 150]
     assert app._notch_transition is None
     assert app._notch_thread is None
 
@@ -864,7 +864,7 @@ def test_startup_recenter_is_opt_in_and_preserves_lock_and_keep_open(tmp_path, m
         if recenter_on_start:
             assert app._notch_manual_position is False
             assert app._notch_reference_width is None
-            assert app.initial_bounds() == (450, 94, 735, 0)
+            assert app.initial_bounds() == (405, 94, 757, 0)
 
             rect = list(app.initial_bounds())
             app.window = SimpleNamespace(evaluate_js=lambda _script: None,
@@ -883,14 +883,14 @@ def test_startup_recenter_is_opt_in_and_preserves_lock_and_keep_open(tmp_path, m
             assert app.widget_locked is True
             assert app.keep_open is True
             assert app._widget_lock_revision == 0
-            assert app.initial_bounds() == (450, 94, 735, 0)
+            assert app.initial_bounds() == (405, 94, 757, 0)
             saved = json.loads(path.read_text(encoding="utf-8"))
             assert saved["widget_locked"] is True and saved["keep_open"] is True
             assert saved["notch"] == {"monitor_id": "display-one", "manual": False}
         else:
             assert app._notch_manual_position is True
             assert app._notch_reference_width == 600
-            assert app.initial_bounds() == (450, 94, 975, 300)
+            assert app.initial_bounds() == (405, 94, 998, 300)
     finally:
         if app._bounds_timer:
             app._bounds_timer.cancel()
@@ -1167,7 +1167,7 @@ def test_manual_drag_survives_hover_refresh_show_and_restart(native_notch):
     app.save_bounds()
     restarted = widget.WidgetApp()
     try:
-        assert restarted.initial_bounds() == (450, 94, 235, 170)
+        assert restarted.initial_bounds() == (405, 94, 258, 170)
         assert restarted._notch_manual_position is True
         assert widget._load_notch_placement(app.window_state_path) == {
             "monitor_id": "display-one", "manual": True, "x": 120, "y": 170,
@@ -1286,7 +1286,7 @@ def test_widget_lock_persists_without_overwriting_state_and_recenter_unlocks(nat
 
         monkeypatch.setattr(restarted, "_place", place_startup)
         restarted.restore_saved_placement()
-        assert startup_rect == [735, 0, 450, 94]
+        assert startup_rect == [758, 0, 405, 94]
         assert restarted.notch_expanded is True
     finally:
         if restarted._bounds_timer:
@@ -1362,18 +1362,18 @@ def test_programmatic_animation_frames_never_replace_manual_anchor(native_notch,
     monkeypatch.setattr(widget, "_notch_animation_enabled", lambda: True)
     frame_waiting = threading.Event()
     release_worker = threading.Event()
-    original_wait = app._notch_wake.wait
+    original_wait = app._wait_notch_frame
     first_wait = True
 
-    def wait_for_retarget(timeout=None):
+    def wait_for_retarget(seconds):
         nonlocal first_wait
         if first_wait:
             first_wait = False
             frame_waiting.set()
             release_worker.wait(timeout=2)
-        return original_wait(timeout)
+        return original_wait(seconds)
 
-    monkeypatch.setattr(app._notch_wake, "wait", wait_for_retarget)
+    monkeypatch.setattr(app, "_wait_notch_frame", wait_for_retarget)
     worker = None
     try:
         app.set_notch(True, 900)
@@ -2014,12 +2014,12 @@ def test_inspect_request_matching_a_stale_rect_ends_behind_queued_controls_frame
     monkeypatch.setattr(app, "_place", place)
     monkeypatch.setattr(widget, "_notch_animation_enabled", lambda: True)
     app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)  # drive the animation inline
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1000.0)
     app.set_notch(False, None, False, "controls")
     assert app._notch_transition is not None
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1001.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1001.0)
     app._animate_notch()
-    assert queued and tuple(queued[-1][2:]) == (450, 94), "the controls frame is queued, not applied"
+    assert queued and tuple(queued[-1][2:]) == (405, 94), "the controls frame is queued, not applied"
     assert tuple(rect) == inspect_rect, "GetWindowRect still reports the inspect rectangle"
 
     app.set_notch(True, 170, False, "inspect")
@@ -2028,9 +2028,9 @@ def test_inspect_request_matching_a_stale_rect_ends_behind_queued_controls_frame
 
     # A failed corrective post leaves the request eligible: the next identical request repairs it.
     app._notch_thread = SimpleNamespace(join=lambda timeout=None: None)
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1002.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1002.0)
     app.set_notch(False, None, False, "controls")
-    monkeypatch.setattr(widget.time, "monotonic", lambda: 1003.0)
+    monkeypatch.setattr(widget.time, "perf_counter", lambda: 1003.0)
     app._animate_notch()
     fails.append(False)
     app.set_notch(True, 170, False, "inspect")
@@ -2041,16 +2041,16 @@ def test_inspect_request_matching_a_stale_rect_ends_behind_queued_controls_frame
 
 def test_one_limit_column_makes_the_small_widget_a_row_shorter():
     for mode, full in (("idle", 100), ("rest", 100), ("controls", 126)):
-        assert widget._compact_notch_dimensions(mode) == (600, full)
-        assert widget._compact_notch_dimensions(mode, full - 42) == (600, full - 42)
-        assert widget._compact_notch_dimensions(mode, 1) == (600, full - 42)
-        assert widget._compact_notch_dimensions(mode, 900) == (600, full)
+        assert widget._compact_notch_dimensions(mode) == (540, full)
+        assert widget._compact_notch_dimensions(mode, full - 42) == (540, full - 42)
+        assert widget._compact_notch_dimensions(mode, 1) == (540, full - 42)
+        assert widget._compact_notch_dimensions(mode, 900) == (540, full)
 
 
-SCALED_SIZES = {1.0: ((450, 75), (450, 315), (604, 507), (450, 352)),
-                1.25: ((562, 94), (562, 394), (756, 634), (562, 441)),
-                1.5: ((675, 112), (675, 472), (907, 760), (675, 529)),
-                1.75: ((788, 131), (788, 551), (1058, 887), (788, 617))}
+SCALED_SIZES = {1.0: ((405, 75), (405, 315), (604, 507), (405, 352)),
+                1.25: ((506, 94), (506, 394), (756, 634), (506, 441)),
+                1.5: ((608, 112), (608, 472), (907, 760), (608, 529)),
+                1.75: ((709, 131), (709, 551), (1058, 887), (709, 617))}
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
@@ -2121,11 +2121,11 @@ def test_a_web_view_that_will_not_zoom_keeps_page_and_window_at_full_size(native
     app.restore_saved_placement()
     if fails:
         assert app.ui_scale == 1.0 and control.ZoomFactor == 1.0
-        assert rect[2] == 600
+        assert rect[2] == 540
         assert app.get_monitors()[0]["scale"] == 1.0
     else:
         assert app.ui_scale == 0.75 and control.ZoomFactor == 0.75
-        assert rect[2] == 450
+        assert rect[2] == 405
         assert control.CoreWebView2.Settings.IsZoomControlEnabled is False
         assert control.CoreWebView2.Settings.IsPinchZoomEnabled is False
 
@@ -2156,7 +2156,7 @@ def _restarted(app):
 
 
 @pytest.mark.parametrize("native_notch", [True], indirect=True)
-@pytest.mark.parametrize("saved_x,expected_x", ((600, 675), (0, 0), (1320, 1470), (1, 0), (2, 77)))
+@pytest.mark.parametrize("saved_x,expected_x", ((600, 698), (0, 0), (1320, 1515), (1, 0), (2, 100)))
 @pytest.mark.parametrize("reference", (600,))
 def test_a_position_saved_by_the_wider_widget_keeps_its_centre_or_its_edge(native_notch, saved_x, expected_x, reference):
     app, monitors, _rect, _calls = native_notch
@@ -2167,3 +2167,17 @@ def test_a_position_saved_by_the_wider_widget_keeps_its_centre_or_its_edge(nativ
     assert app._notch_position == (saved_x, 200) and app._notch_reference_width == reference
     assert _restarted(app) == first
     assert app._notch_target() == first
+
+
+def test_the_page_can_ask_whether_the_cursor_is_over_the_window():
+    app = widget.WidgetApp.__new__(widget.WidgetApp)
+    app.visible, app.minimized = True, False
+    app._native_rect = lambda: (100, 50, 200, 80)
+    for cursor, expected in (((100, 50), True), ((299, 129), True), ((300, 60), False), ((150, 130), False),
+                             ((99, 60), False), (None, None)):
+        app._cursor_position = lambda cursor=cursor: cursor
+        assert app.pointer_over() is expected
+    app._cursor_position, app._native_rect = lambda: (1, 1), lambda: None
+    assert app.pointer_over() is None
+    app.visible = False
+    assert app.pointer_over() is False, "a hidden window stops the page asking"

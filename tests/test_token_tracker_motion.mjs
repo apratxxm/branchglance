@@ -9,7 +9,7 @@ const dashboardCss=readCss(new URL("../token_tracker/static/dashboard.css",impor
 const refined=readCss(new URL("../token_tracker/static/runway_refined.css",import.meta.url));
 const widgetPage=fs.readFileSync(new URL("../token_tracker/static/runway.html",import.meta.url),"utf8");
 
-assert.match(refined,/width:var\(--runway-inspect-layout-width,596px\)/,"inspect wrapping uses the frozen logical width before native expansion");
+assert.match(refined,/width:var\(--runway-inspect-layout-width,536px\)/,"inspect wrapping uses the frozen logical width before native expansion");
 assert.doesNotMatch(refined,/scrollbar-gutter:stable/);
 assert.match(refined,/scrollbar-width:none!important;-ms-overflow-style:none;scrollbar-gutter:auto!important/);
 assert.match(refined,/::-webkit-scrollbar\{[^}]*display:none!important[^}]*\}/);
@@ -87,14 +87,14 @@ assert.doesNotMatch(T.policyWarningHTML(),/managed policy overrides/);
 T.applyIdentityPayload({policyWarnings:["managed policy overrides some settings."]});
 assert.match(T.watcherPopoverHTML("Codex"),/managed policy overrides some settings\./,"policy warnings appear in the settings popover");
 const monitor=(id,scale,width,selected=false)=>({id,scale,selected,workArea:{x:0,y:0,width,height:900}});
-assert.equal(T.predictedInspectLayoutWidth(monitor("fractional",1.25,1000)),596,"600 logical pixels at 125% scale, less the 4px inset");
+assert.equal(T.predictedInspectLayoutWidth(monitor("fractional",1.25,1000)),536,"540 logical pixels at 125% scale, less the 4px inset");
 assert.equal(T.predictedInspectLayoutWidth(monitor("narrow",.8,320)),396,"narrow work areas cap physical width before scale conversion");
 assert.equal(T.predictedInspectLayoutWidth(monitor("invalid",0,1000)),null,"invalid DPI metadata is rejected");
 
 const before=T.getInspectWidthState();
 const first=monitor("display-a",1.25,1000,true),second=monitor("display-b",1.25,600,true);
 assert.equal(T.applyMonitorResult([first],0),true);
-assert.equal(root.style["--runway-inspect-layout-width"],"596px");
+assert.equal(root.style["--runway-inspect-layout-width"],"536px");
 const pending=[],deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});pending.push(resolve);return promise;};
 const stale=deferred(),current=deferred();let reads=0;
 context.window.pywebview={api:{get_monitors:()=>++reads===1?stale:current}};
@@ -120,10 +120,10 @@ T.widgetLock.locked=false;
 
 context.window.pywebview.api.get_monitors=async()=>[{id:"bad-metadata",scale:0,workArea:{x:0,y:0,width:1000,height:900}}];
 await T.syncMonitors();
-assert.equal(root.style["--runway-inspect-layout-width"],"596px","missing or invalid metadata uses the bounded temporary 600px fallback");
+assert.equal(root.style["--runway-inspect-layout-width"],"536px","missing or invalid metadata uses the bounded temporary 536px fallback");
 context.window.pywebview.api.get_monitors=async()=>[first];
 await T.syncMonitors();
-assert.equal(root.style["--runway-inspect-layout-width"],"596px","late valid metadata converges back to the monitor prediction");
+assert.equal(root.style["--runway-inspect-layout-width"],"536px","late valid metadata converges back to the monitor prediction");
 
 const advanceFakeTime=milliseconds=>{
   fakeNow+=milliseconds;
@@ -132,12 +132,12 @@ const advanceFakeTime=milliseconds=>{
 assert.equal(before.correctedWidths.size,0);
 let finishSizing;
 context.window.pywebview.api.set_notch=()=>new Promise(resolve=>{finishSizing=resolve;});
-root.clientWidth=540;T.notch.mode="controls";T.notch.manual=true;T.notch.inspecting=true;
+root.clientWidth=580;T.notch.mode="controls";T.notch.manual=true;T.notch.inspecting=true;
 T.setNotch(true,true);
 assert.equal(T.notch.mode,"inspect");
 assert.equal(T.getInspectWidthState().bridgeBusy,true);
 advanceFakeTime(200);
-assert.equal(root.style["--runway-inspect-layout-width"],"596px","an unresolved native sizing promise cannot start the 180ms correction clock");
+assert.equal(root.style["--runway-inspect-layout-width"],"536px","an unresolved native sizing promise cannot start the 180ms correction clock");
 assert.equal(T.getInspectWidthState().correctionUsed,false);
 finishSizing(true);
 for(let i=0;i<12;i++)await Promise.resolve();
@@ -145,10 +145,10 @@ let settle=[...timers].find(([,timer])=>timer.delay===180);
 assert.ok(settle,"the quiet interval begins only after the matching bridge acknowledgement");
 assert.equal(T.getInspectWidthState().appliedSignature,T.getInspectWidthState().expectedSignature);
 advanceFakeTime(180);
-assert.equal(root.style["--runway-inspect-layout-width"],"536px","the post-ack correction uses settled clientWidth minus the inset");
+assert.equal(root.style["--runway-inspect-layout-width"],"576px","the post-ack correction uses settled clientWidth minus the inset");
 assert.equal(T.getInspectWidthState().correctionUsed,true);
 await T.syncMonitors();
-assert.equal(root.style["--runway-inspect-layout-width"],"536px","unchanged monitor replies reuse the corrected width instead of oscillating");
+assert.equal(root.style["--runway-inspect-layout-width"],"576px","unchanged monitor replies reuse the corrected width instead of oscillating");
 
 const physicalSignature=T.getInspectWidthState().signature,oldCacheKey=T.getInspectWidthState().cacheKey,oldGeneration=T.getInspectWidthState().generation;
 context.window.devicePixelRatio=1.5;
@@ -158,7 +158,7 @@ assert.notEqual(T.getInspectWidthState().cacheKey,oldCacheKey);
 assert.ok(T.getInspectWidthState().generation>oldGeneration);
 assert.equal(T.getInspectWidthState().correctedWidths.size,0,"a real CSS scale change invalidates the previous correction cache");
 assert.equal(T.getInspectWidthState().correctionUsed,false,"a changed CSS scale permits one fresh settled correction");
-assert.equal(root.style["--runway-inspect-layout-width"],"596px","the frozen width returns to the current monitor prediction before remeasurement");
+assert.equal(root.style["--runway-inspect-layout-width"],"536px","the frozen width returns to the current monitor prediction before remeasurement");
 context.window.pywebview.api.set_notch=async()=>true;
 root.clientWidth=540;T.setNotch(true,true);
 for(let i=0;i<12;i++)await Promise.resolve();
@@ -254,7 +254,7 @@ assert.equal(root.style["--runway-inspect-layout-width"],"536px");
   for(const order of [['metric','range'],['range','metric']]){
     state.range='30d';state.metric='tokens';state.insights=priced;state.resultRange='30d';state.resultValue=null;state.version++;values.clear();
     for(const action of order)action==='metric'?api.setMetric('cost'):api.setRange('7d');
-    assert.equal(pending.size,1,'range and metric requests retain one shared fade timer');finish();
+    assert.equal([...pending.values()].filter(item=>item.delay===90).length,1,'range and metric requests retain one shared fade timer');finish();
     assert.equal(state.range,'7d',`${order.join(' then ')} commits the latest range`);assert.equal(state.metric,'cost',`${order.join(' then ')} commits the latest metric`);
     assert.equal(values.get('branchglanceInsightsMetric'),'cost');assert.equal(values.get('branchglanceInsightsRange'),'7d');
   }

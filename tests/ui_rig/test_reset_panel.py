@@ -60,7 +60,7 @@ def resume_row():
 def prepare(page, banked=None, *, open_list=False, **replies):
     page.clock.install()
     page.clock.pause_at(dt.datetime.now() + dt.timedelta(seconds=2))
-    page.set_viewport_size({"width": 600, "height": 900})
+    page.set_viewport_size({"width": 540, "height": 900})
     page.evaluate(FAKE)
     page.evaluate("replies => Object.assign(window.__reset.replies, replies)",
                   {"reset_offer": [ready()], "reset_use": [reply("reset", "Limit reset used.")], **replies})
@@ -118,7 +118,7 @@ def test_the_button_moves_nothing_and_has_a_target_of_32_page_pixels(page):
     centre = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     for dx, dy in ((0, -15), (0, 15), (-15, 0), (15, 0)):
         hit = page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.dataset.provider", [centre[0] + dx, centre[1] + dy])
-        assert hit == "claude", (dx, dy)
+        assert hit == "claude", (dx, dy, box, centre, hit)
 
 
 @pytest.mark.parametrize("open_list", [False, True])
@@ -138,7 +138,7 @@ def test_the_panel_opens_from_the_closed_and_the_open_widget_and_holds_it(page, 
         expect(page.locator(".layout")).to_be_hidden()
         # The window has no upper limit for this mode, so it can grow past the closed height.
         assert page.evaluate(sent)[-1][1] == grown and page.evaluate(sent)[-1][3] == "inspect"
-    page.set_viewport_size({"width": 600, "height": int(grown)})
+    page.set_viewport_size({"width": 540, "height": int(grown)})
     assert page.locator(PANEL).evaluate("n => n.scrollHeight - n.clientHeight") == 0
     assert page.locator("#weekly-resets").bounding_box()["y"] + 30 < page.locator(PANEL).bounding_box()["y"]
     # Leaving and waiting changes nothing while the question is up.

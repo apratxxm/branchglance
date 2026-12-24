@@ -256,7 +256,7 @@ def test_recent_standalone_failure_is_visible_with_muted_age(page):
     expect(row.locator('.runway-refined-elapsed')).not_to_be_empty()
 
 
-def test_child_timer_takes_the_status_column_in_the_dot_tone(page):
+def test_child_timer_shares_the_parents_time_column_in_the_dot_tone(page):
     for width in (720, 560, 328):
         page.set_viewport_size({"width": width, "height": 478})
         page.evaluate("""() => {
@@ -267,14 +267,15 @@ def test_child_timer_takes_the_status_column_in_the_dot_tone(page):
         }""")
         cells = page.locator("#chat-list .runway-refined-status").evaluate_all("""els => els.map(el => {
           const r=el.getBoundingClientRect(), row=el.closest('.runway-refined-row'), timer=row.querySelector('.runway-refined-elapsed'), t=timer.getBoundingClientRect(), a=row.querySelector('.runway-activity').getBoundingClientRect();
-          return {left:r.left, right:r.right, color:getComputedStyle(el).color, timerColor:getComputedStyle(timer).color, timerLeft:t.left, timerRight:t.right, timerBottom:t.bottom, activityTop:a.top, inStatus:el.contains(timer)};
+          return {left:r.left, right:r.right, color:getComputedStyle(el).color, timerColor:getComputedStyle(timer).color, timerLeft:t.left, timerRight:t.right, timerTop:t.top, timerBottom:t.bottom, activityLeft:a.left, activityTop:a.top, activityBottom:a.bottom, inStatus:el.contains(timer)};
         })""")
         assert len(cells) == 2, (width, cells)
         parent, child = cells
-        # The child's timer sits in the parent's status column, above its activity, in the status dot's tone.
-        assert abs(parent["left"] - child["left"]) <= 1 and abs(parent["right"] - child["right"]) <= 1, (width, cells)
+        # Parent and child times share one centre line; the child's activity follows its time on the same line.
+        assert abs(parent["timerLeft"] + parent["timerRight"] - child["timerLeft"] - child["timerRight"]) <= 2, (width, cells)
         assert child["inStatus"] and child["timerLeft"] >= child["left"] - 1 and child["timerRight"] <= child["right"] + 1, (width, cells)
-        assert child["timerBottom"] <= child["activityTop"] + 1, (width, cells)
+        assert child["timerRight"] <= child["activityLeft"] + 1, (width, cells)
+        assert child["activityTop"] < child["timerBottom"] and child["timerTop"] < child["activityBottom"], (width, cells)
         assert child["timerColor"] == child["color"], (width, cells)
         assert child["color"] != parent["color"], (width, cells)
 

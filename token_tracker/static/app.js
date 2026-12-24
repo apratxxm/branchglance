@@ -61,7 +61,7 @@ function trackerSnippet(text) {
     return value;
   }catch{return null;}
 }
-const notch={oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
+const notch={revealedAt:-Infinity,oneLimit:false,quietProviders:new Set(),active:0,expanded:false,mode:'idle',manual:false,keyboardInspecting:false,inspecting:false,hover:false,hoverSuppressed:false,contentHover:false,pressed:false,timer:null,inspectTimer:null,exitTimer:null,leftWhileHeld:false,pointerTimer:null,autoTimer:null,autoExpanded:false,autoClosePending:false,sent:null,activeKeys:null,workStates:new Map(),pointerX:null,pointerY:null,globalPointerX:null,globalPointerY:null,restY:null,sentHeight:null,held:false};
 const widgetLock={known:Boolean(window.__TOKEN_TRACKER_TEST__),locked:false,expanded:false,revision:-1,pending:false};
 const keepOpenState={known:false,value:false,revision:-1,pending:false,loading:false,error:false};
 const compactBridge={busy:false,pending:null,inFlightSignature:null,appliedSignature:null};
@@ -106,6 +106,8 @@ async function setKeepOpen(value) {
 async function toggleKeepOpen(){if(keepOpenState.pending||keepOpenState.loading)return false;return setKeepOpen(!keepOpenState.value);}
 function compactHasFocus(){
   const widget=$('.widget'),active=document.activeElement;if(!widget?.contains?.(active))return false;
+  // The page remembers its focused element after another window takes over; that is not someone using it.
+  if(document.hasFocus?.()===false)return false;
   const tag=String(active?.tagName||'').toUpperCase(),editable=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||Boolean(active?.isContentEditable);
   return editable||Boolean(active?.closest?.('.popover,.ch-search'))||compactInputModality==='keyboard';
 }
@@ -332,8 +334,11 @@ function attr(el,name,value){if(el&&el.getAttribute?.(name)!==value)el.setAttrib
 // The compact widget has no tooltips: what a hover would have said is read out instead.
 function describe(el,text){if(text)attr(el,'aria-description',text);else el?.removeAttribute?.('aria-description');}
 function cls(el,name,on){on=Boolean(on);if(el?.classList&&el.classList.contains?.(name)!==on)el.classList.toggle(name,on);}
+const heldOpen=()=>keepOpenState.value||state.searchOpen||Boolean(state.popover)||resetPanel.open;
 function setNotch(expanded, treeSynced=false) {
   if(dashboardState.closing)return;
+  // The pointer left while something held the widget open, and that has since closed: nobody is looking any more.
+  if(notch.leftWhileHeld&&!notch.hover&&!notch.keyboardInspecting&&!heldOpen()&&!compactHasFocus()){notch.leftWhileHeld=notch.inspecting=notch.manual=false;notch.revealedAt=Date.now();}
   const mode=compactModeForState();
   if(mode==='dashboard')document.documentElement?.style?.removeProperty?.('--runway-inspect-layout-width');
   if(mode==='inspect'){
@@ -368,13 +373,17 @@ function setNotch(expanded, treeSynced=false) {
   if(api&&widgetLock.known){if(mode==='inspect')noteInspectRequest(signature);sendCompactNotch(api,transitionId==null?[notch.expanded,height,reduced,hostMode]:[true,height,reduced,hostMode,transitionId],signature);}
   if(dashboardState.restoreMode===mode&&(mode!=='inspect'||treeSynced))dashboardState.restoreMode=null;
 }
-function expandForNewWork() {
-  if(notch.autoTimer!=null){notch.autoExpanded=true;setNotch(true);return;}
+// An agent starting or finishing shows the list briefly, at most once per REVEAL_GAP_MS, counted from the
+// last time it was shown or looked at. A question always shows it, for longer.
+const REVEAL_MS=2000,QUESTION_REVEAL_MS=3000,REVEAL_GAP_MS=60000;
+function expandForNewWork(asked=false) {
+  if(notch.autoTimer!=null&&!asked){notch.autoExpanded=true;setNotch(true);return;}
+  clearTimeout(notch.autoTimer);
   notch.autoExpanded=true;setNotch(true);notch.autoClosePending=false;
   notch.autoTimer=setTimeout(()=>{notch.autoTimer=null;if(state.popover){notch.autoClosePending=true;return;}notch.autoExpanded=false;
     // The list may stay up (kept open, or looked at); a tree only the pop-up opened still closes with it.
     if(state.activityTree&&treeHover.zone!==state.openTree){cancelTreeHover();setTree(null);}
-    setNotch(false);},3000);
+    setNotch(false);},asked?QUESTION_REVEAL_MS:REVEAL_MS);
 }
 // Reveal only on subagent lifecycle (started, finished, back after finishing) and on new questions;
 // messages, turns, token updates and silence never pop the widget. A status flap shorter than
@@ -382,7 +391,7 @@ function expandForNewWork() {
 const LIFECYCLE_SETTLE_MS=8000;
 const newRun=(was,item)=>Boolean(was?.runStartedAt&&item.runStartedAt&&was.runStartedAt!==item.runStartedAt);
 function lifecycleStates(current,now=Date.now()) {
-  const next=new Map();let changed=false;const changedItems=[];
+  const next=new Map();let changed=false,anyAsked=false;const changedItems=[];
   const baseline=notch.activeKeys===null;
   const keys=new Set([...current.keys(),...notch.workStates.keys()]);
   for(const key of keys){
@@ -391,7 +400,7 @@ function lifecycleStates(current,now=Date.now()) {
       const born=!baseline&&!previous&&item.subagent,back=Boolean(item.subagent&&previous&&!previous.active&&(previous.finished||!previous.wasActive||newRun(previous,item)&&!previous.ended));
       const asked=Boolean(item.waiting&&(!previous?.waiting||previous.questionToken!==item.questionToken));
       item.wasActive=true;item.finished=false;item.ended=false;item.inactiveSince=0;
-      if(!baseline&&(born||back||asked)){changed=true;changedItems.push(item);}
+      if(!baseline&&(born||back||asked)){changed=true;anyAsked=anyAsked||asked;changedItems.push(item);}
     }else{
       item.wasActive=Boolean(previous?.wasActive||previous?.active);item.finished=Boolean(previous?.finished);
       // Silence, a missing row or lost evidence proves nothing: only a recorded ending starts the clock.
@@ -403,7 +412,7 @@ function lifecycleStates(current,now=Date.now()) {
     item.runStartedAt=item.runStartedAt||previous?.runStartedAt||0;
     next.set(key,item);
   }
-  return {next,changed,changedItems};
+  return {next,changed,changedItems,asked:anyAsked};
 }
 function syncCompactNotch(count,items) {
   const fresh=runwayCurrentEvidenceFresh(),current=fresh?new Map(items.map(item=>typeof item==="string"?[item,{key:item,active:true}]:[item.key,item])):new Map();
@@ -428,6 +437,7 @@ function syncCompactNotch(count,items) {
   const started=previousActive===null?[]:[...current.values()].filter(item=>item.active&&!previousActive.has(item.key)&&!resumed(item));
   notch.workStates=nextStates;notch.activeKeys=activeKeys;notch.active=fresh?count:0;if(!fresh)notch.quiet=notch.cold=0;
   if(!fresh){
+    if(notch.exitTimer!=null&&!notch.hover&&(heldOpen()||compactHasFocus()))notch.leftWhileHeld=notch.inspecting||notch.manual;
     clearTimeout(notch.inspectTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.timer);
     notch.inspectTimer=notch.exitTimer=notch.autoTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;
     if(!notch.manual&&!notch.keyboardInspecting&&!state.popover&&!(notch.hover&&!notch.hoverSuppressed))notch.inspecting=false;
@@ -438,6 +448,7 @@ function syncCompactNotch(count,items) {
   // The source still follows any chat that starts, even when that start doesn't reveal the widget.
   if(newWork||started.length)selectSourceForNewWork(newWork?newWorkItems:started);
   if(!notch.active&&!notch.quiet&&!notch.cold){
+    if(notch.exitTimer!=null&&!notch.hover&&(heldOpen()||compactHasFocus()))notch.leftWhileHeld=notch.inspecting||notch.manual;
     clearTimeout(notch.inspectTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.timer);
     notch.inspectTimer=notch.exitTimer=notch.autoTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;
     if(!notch.manual&&!notch.keyboardInspecting&&!state.popover&&!(notch.hover&&!notch.hoverSuppressed))notch.inspecting=false;
@@ -446,8 +457,9 @@ function syncCompactNotch(count,items) {
   }
   // Quiet chats and chats about to go cold keep the list reachable, but only active ones may open it.
   // What was already running when the page loaded is not an event; only a later one opens its chat's tree.
-  if(newWork&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
-  if(newWork&&notch.active)expandForNewWork();else setNotch(false);
+  const asked=lifecycle.asked,tooSoon=previousActive!==null&&!asked&&!notch.expanded&&notch.autoTimer==null&&Date.now()-notch.revealedAt<REVEAL_GAP_MS;
+  if(newWork&&!tooSoon&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
+  if(newWork&&!tooSoon&&notch.active){notch.revealedAt=Date.now();expandForNewWork(asked);}else setNotch(false);
 }
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
@@ -579,12 +591,33 @@ function setupNotch() {
   };
   const scheduleInspect=()=>{if(notch.inspectTimer!=null||!state.runwaySnapshotPainted)return;notch.inspectTimer=setTimeout(()=>{notch.inspectTimer=null;if(notch.pressed){scheduleInspect();return;}if(notch.hover&&!notch.hoverSuppressed&&state.runwaySnapshotPainted){notch.inspecting=true;setNotch(true);}},60);};
   const leave=()=>{clearTimeout(notch.exitTimer);notch.exitTimer=setTimeout(()=>{
-    const held=keepOpenState.value||state.searchOpen||Boolean(state.popover)||resetPanel.open;
-    if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!held){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;if(wasInspecting){clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
+    notch.exitTimer=null;notch.leftWhileHeld=!notch.hover&&(notch.inspecting||notch.manual);
+    if(!notch.hover&&!compactHasFocus()&&!notch.keyboardInspecting&&!heldOpen()){const wasInspecting=notch.inspecting||notch.manual;notch.inspecting=false;notch.manual=false;notch.leftWhileHeld=false;if(wasInspecting){notch.revealedAt=Date.now();clearTimeout(notch.autoTimer);notch.autoTimer=null;notch.autoExpanded=false;}}
     setNotch(false);
   },110);};
-  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry)scheduleInspect();setNotch(false);});
+  // The browser can miss the pointer leaving a window that is changing size, which would hold the list open.
+  // While a mouse is believed to be here, ask Windows; two answers in a row that it is not count as leaving.
+  const watchPointer=event=>{
+    clearTimeout(notch.pointerTimer);notch.pointerTimer=null;
+    if(event.pointerType!=='mouse'||typeof window.pywebview?.api?.pointer_over!=='function')return;
+    let away=0;
+    const check=async()=>{
+      let over=null;
+      try{over=await waitForBridge(window.pywebview.api.pointer_over(),2000,"Pointer check timed out.");}catch{}
+      if(notch.pointerTimer!==timer)return;
+      away=over===false&&!notch.pressed?away+1:0;
+      if(away>=2){notch.pointerTimer=null;widget.dispatchEvent(new Event('pointerleave'));return;}
+      timer=notch.pointerTimer=setTimeout(check,400);
+    };
+    let timer=notch.pointerTimer=setTimeout(check,400);
+  };
+  widget.addEventListener('pointerenter',watchPointer);
+  widget.addEventListener('pointerleave',()=>{clearTimeout(notch.pointerTimer);notch.pointerTimer=null;});
+  // The window opening by itself under a resting pointer reports an entry too; only a real move then counts as looking.
+  widget.addEventListener('pointerenter',event=>{const point=pointerPoint(event),deliberateEntry=notch.globalPointerX!=null&&notch.globalPointerY!=null&&Math.hypot(point.x-notch.globalPointerX,point.y-notch.globalPointerY)>=4;notch.hover=true;notch.leftWhileHeld=false;notch.restY=event.clientY;notch.contentHover=!inHeader(event);notch.pointerX=point.x;notch.pointerY=point.y;clearTimeout(notch.exitTimer);notch.exitTimer=null;clearTimeout(notch.timer);if(!notch.hoverSuppressed&&deliberateEntry&&!notch.autoExpanded)scheduleInspect();setNotch(false);});
   widget.addEventListener('pointermove',event=>{
+    // Back after a leave only Windows noticed: the browser never saw it, so it reports no entry.
+    if(!notch.hover&&event.pointerType==='mouse'){notch.hover=true;notch.leftWhileHeld=false;clearTimeout(notch.exitTimer);notch.exitTimer=null;glow.inside=true;wakeGlow();watchPointer(event);}
     const point=pointerPoint(event),moved=notch.pointerX!=null&&Math.hypot(point.x-notch.pointerX,point.y-notch.pointerY)>=4;
     if(moved||notch.inspecting){notch.pointerX=point.x;notch.pointerY=point.y;}
     notch.restY=event.clientY;notch.contentHover=notch.hover&&!inHeader(event);
@@ -639,7 +672,7 @@ function pageView(){
   return rect?{left:rect.left,top:rect.top,width:rect.width,height:rect.height}:{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
 }
 window.tokenTrackerPageView=pageView;
-const INSPECT_TARGET_WIDTH=600,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
+const INSPECT_TARGET_WIDTH=540,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
 let monitorState={known:false,pending:false,error:false,monitors:[],selected:null,current:null,signature:null};
 let monitorRequestGeneration=0,monitorSelectionGeneration=0,monitorSelectionPending=false;
 let inspectMonitorSignature='fallback',inspectLayoutWidth=INSPECT_FALLBACK_WIDTH,inspectLayoutGeneration=0;
@@ -1942,18 +1975,18 @@ function runwayActivityMarkup(label,fullText=label) {
   return '<span data-runway-slot="activity" class="runway-workspace runway-activity" aria-label="'+esc(fullText)+'">'+esc(label)+'</span>';
 }
 function runwayActivityHTML(chat) {
-  const evidence=runwayActivityEvidence(chat),labels={searching:'Searching files',reading:'Reading file',editing:'Editing file',testing:'Running checks',running_command:'Running command',running_code:'Running code',inspecting:'Inspecting page',coordinating:'Messaging agent',checking_data:'Checking data',using_tool:'Using tool',waiting:'Waiting for result',reading_output:'Checking output',searching_web:'Searching web',thinking:'Reasoning'};
+  const evidence=runwayActivityEvidence(chat),labels={searching:'Searching',reading:'Reading',editing:'Editing',testing:'Testing',running_command:'In terminal',running_code:'Running code',inspecting:'In browser',coordinating:'Messaging',checking_data:'Checking data',using_tool:'Using a tool',waiting:'Tool running',reading_output:'Reading output',searching_web:'Searching web',thinking:'Thinking'};
   const activeChild=(chat.descendants||[]).some(child=>['running','compacting','waiting'].includes(runwayActivityEvidence(child).status));
   if(evidence.status==='running'&&evidence.activity){
     const {kind}=evidence.activity;let label=labels[kind];
     if(!label)return '';
     const paths=['reading','editing','searching'].includes(kind)&&Array.isArray(evidence.activity.files)?evidence.activity.files.filter(path=>typeof path==='string'&&path.trim()):[];
-    if(paths.length){const names=paths.map(path=>path.replace(/\\/g,'/').split('/').filter(Boolean).at(-1)).filter(Boolean);if(names.length)label=(kind==='reading'?'Reading ':kind==='editing'?'Editing ':'Searching ')+names.join(', ');return runwayActivityMarkup(label,label+' · '+paths.join('\n'));}
+    if(paths.length){const names=paths.map(path=>path.replace(/\\/g,'/').split('/').filter(Boolean).at(-1)).filter(Boolean);return runwayActivityMarkup(label,(names.length?label+' '+names.join(', '):label)+' · '+paths.join('\n'));}
     return runwayActivityMarkup(label);
   }
   if(evidence.status==='running')return '';
   if(evidence.status==='compacting')return runwayActivityMarkup('Compacting');
-  if(evidence.status==='waiting'||(runwayCurrentEvidenceFresh()&&runwayWaiting(chat)))return runwayActivityMarkup('Waiting for input');
+  if(evidence.status==='waiting'||(runwayCurrentEvidenceFresh()&&runwayWaiting(chat)))return runwayActivityMarkup('Needs you','Waiting for input');
   if(['idle','failed','inactive'].includes(evidence.status)&&activeChild)return runwayActivityMarkup('Agents running');
   return '';
 }
@@ -2050,7 +2083,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const leaf=runwayScratch(chat,workspacePath)?'scratch':workspaceLeaf;
     // The branch says which work this is; the folder is the fallback, and a screen reader hears both.
     const branch=typeof chat.branch==='string'?chat.branch.trim():'';
-    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc((isCodexChat(chat)?'Branch when this session started: ':'Branch: ')+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
+    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc((isCodexChat(chat)?'Branch when this session started: ':'Branch: ')+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch).replace(/[\/_.]/g,'$&<wbr>')+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
     const contextValue=context?'<span data-runway-slot="context" class="runway-refined-context">'+context+'</span>':'';
     // Without a token count the cache share has nothing to be a share of.
     // A coloured token count says why in the same colour: the cost warning, else how full the window is.
@@ -2062,7 +2095,9 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const overValue=!over||!context?'':'<span data-runway-slot="cache" class="runway-refined-cache t-err'+(warning?' is-over-cost':'')+'" role="img" aria-label="'+esc('Over this model\u2019s context limit.'+(warning?' '+warning.title:''))+'">'+(warning?'Over \u00b7 <span class="runway-context-cost t-'+warning.tone+'">'+esc(warning.text)+'</span>':'Over limit')+'</span>';
     const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" role="img" aria-label="'+esc(warning.text+'. '+warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'"'+(cachePercent==null?'':' role="img" aria-label="'+full+'% full. Cache '+cachePercent+'%"')+'>'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
-    const visibleActivityHTML=!timerMode&&status&&['Compacting','Waiting for input','Agents running'].some(label=>activityHTML===runwayActivityMarkup(label))?'':activityHTML;
+    const visibleActivityHTML=!timerMode&&status&&[['Compacting'],['Needs you','Waiting for input'],['Agents running']].some(words=>activityHTML===runwayActivityMarkup(...words))?'':activityHTML;
+    // With no start time there is no timer, and both words would land in one cell. The activity already says it runs.
+    const rootState=status==='Running'&&visibleActivityHTML?'<span class="sr-only">'+stateContent+'</span>':stateContent;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
     const awaitingSample=!contextValue&&!cacheValue&&ownCurrent&&currentEvidence&&!chat.telemetryUnavailable;
     const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" role="img" aria-label="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';
@@ -2070,7 +2105,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const provider=chat.provider==='Claude'?'cl':'cx';
     const lit=runwayWaiting(chat)?' is-live is-wait':['live','info','attn'].includes(tone)?' is-live':'';
     const lamps=['wash','edge'].map(kind=>'<i data-runway-slot="'+kind+'" class="runway-lamp runway-'+kind+' '+provider+lit+'" style="'+glowStyle(chat.key)+'" aria-hidden="true"><b></b></i>').join('');
-     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:stateContent)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
+     return '<div class="runway-refined-row" data-runway-slot="row">'+treeAnchor+'<span class="runway-refined-title">'+titleHTML+modelHTML+'</span>'+(timerMode?'':'<span data-runway-slot="timing" class="runway-refined-timing"><span data-runway-slot="elapsed" class="runway-refined-elapsed"'+(failed&&elapsed&&elapsed!=='—'?' data-ago="true"':'')+'>'+esc(elapsed||'')+'</span></span>')+'<span data-runway-slot="status" class="runway-refined-status t-'+tone+'" data-own-waiting="'+runwayWaiting(chat)+'" data-failed="'+failed+'">'+(timerMode?agentStateContent:rootState)+'</span><span data-runway-slot="activity-column" class="runway-refined-activity">'+visibleActivityHTML+'</span><span data-runway-slot="path-column" class="runway-refined-path">'+(agent?'':cleanPath)+'</span><span data-runway-slot="tokens" class="runway-refined-tokens">'+contextValue+cacheValue+tokenPlaceholder+'</span>'+lamps+'</div>';
   }
 }
 

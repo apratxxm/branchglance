@@ -4,7 +4,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-24
+## [0.6.0] - 2026-12-25
 
 ### Added
 
@@ -19,11 +19,15 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Insights is rebuilt as three panels on one screen, replacing the three graphs you switched between. The ranges are 24h, 7d and 30d; All is gone.
 - Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
 - A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
-- The widget is a quarter smaller, open and closed. At 100% scaling it is 450 px wide, closed or open, so opening it never moves it sideways. Settings is 450 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
+- The open widget is over a quarter narrower, and everything in it is drawn a quarter smaller. At 100% scaling it is 405 px wide, closed or open, so opening it never moves it sideways. Settings is 405 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
 - On Windows the widget has no background panel: the desktop shows between the limit rows, the toolbar and the chat cards. Clicks in those gaps stay on the widget. If Windows refuses, it looks as before.
 - Insights text is larger: at 100% scaling, names and figures are at least 11 px on screen and notes at least 10.
 - Settings text is larger too: at 100% scaling, labels are at least 11 px on screen and descriptions at least 10.
 - The Insights window ends right under its last panel.
+- Chat and agent rows are easier to scan: the time sits over the context size on one line, what the chat is doing is one or two short words over the window size, and a long branch wraps to three lines. File names no longer show in the row; screen readers still get them.
+- The widget opens, closes and grows in smaller, more even steps on Windows. Insights no longer draws itself twice while it opens, and a new range fades in with its own numbers instead of over the old ones.
+- The light on the bars rests 10 seconds after the pointer leaves, like the ones on the cards, so a widget left alone uses less processor time.
+- A running chat with no known start time no longer shows two words on top of each other.
 - The limit rows show only the time left; the small "resets in" line under **5-hour** and **Weekly** is gone.
 - The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Tooltips are two short lines at most, on a near-black background, and only in Insights and Settings. The compact widget, closed and open, has none; screen readers still get the full names and details.
@@ -40,6 +44,9 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Agents are nested under the agent that started them, and a chat over its context limit says so.
 - A running T3 Code agent is linked to its parent sooner.
 - A chat and its agents stay running through one long tool call. An interrupted chat no longer keeps its agents running.
+- The open list closes when the pointer has left. It could stay open after a question or the reset panel closed, after using the keyboard in it, when it had opened by itself under a resting pointer, or when Windows did not report the pointer leaving.
+- An agent starting or finishing opens the list for 2 seconds instead of 3, and at most once a minute, counted from the last time it was open. Questions still open it at once, for 3 seconds.
+- Chat and agent cards have the same black background as the toolbar.
 - The list no longer sits off to the side when the widget is opened just as the app starts.
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.

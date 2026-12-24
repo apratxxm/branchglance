@@ -334,7 +334,7 @@ def _explicit_external_url(value):
 _MAIN_BRIDGE_OPERATIONS = frozenset({
     "begin_drag", "close", "end_drag", "fit", "get_inspection_hotkey", "get_keep_open",
     "get_monitors", "get_widget_lock", "minimize", "open_reset_actions", "open_thread",
-    "queue_message", "recenter", "reset_manage", "reset_offer", "reset_use",
+    "pointer_over", "queue_message", "recenter", "reset_manage", "reset_offer", "reset_use",
     "resize", "resize_start", "select_monitor",
     "set_inspection_hotkey", "set_keep_open", "set_monitor_name", "set_notch",
     "set_widget_lock", "toggle_maximize",
@@ -706,9 +706,9 @@ NOTCH_WIDTH = 680
 NOTCH_COLLAPSED_HEIGHT = 148
 NOTCH_MIN_HEIGHT, NOTCH_DEFAULT_HEIGHT = NOTCH_COLLAPSED_HEIGHT, 560
 COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard", "settings"}
-COMPACT_NOTCH_SIZES = {"idle": (600, 100), "rest": (600, 100),
-                       "controls": (600, 126), "inspect": (600, 114),
-                       "dashboard": (806, 676), "settings": (600, 470)}
+COMPACT_NOTCH_SIZES = {"idle": (540, 100), "rest": (540, 100),
+                       "controls": (540, 126), "inspect": (540, 114),
+                       "dashboard": (806, 676), "settings": (540, 470)}
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
 COMPACT_SETTINGS_HEIGHTS = (240, 676)
 # The page lives in a browser control this wide, whatever the window's size, so
@@ -1226,7 +1226,7 @@ class WindowApi:
                  on_keep_open=None, on_get_keep_open=None, on_compact_profile=None,
                  on_set_monitor_name=None, on_get_inspection_hotkey=None, on_set_inspection_hotkey=None,
                  on_queue_message=None, on_open_thread=None, on_reset_offer=None, on_reset_use=None,
-                 on_reset_manage=None) -> None:
+                 on_reset_manage=None, on_pointer_over=None) -> None:
         self._minimize = on_minimize
         self._toggle_maximize = on_toggle_maximize
         self._close = on_close
@@ -1244,6 +1244,7 @@ class WindowApi:
         self._open_reset_actions = on_reset_actions
         self._set_keep_open = on_keep_open
         self._get_keep_open = on_get_keep_open
+        self._pointer_over = on_pointer_over
         self._is_compact_profile = on_compact_profile
         self._set_monitor_name = on_set_monitor_name
         self._get_inspection_hotkey = on_get_inspection_hotkey
@@ -1335,6 +1336,10 @@ class WindowApi:
                 return self._set_widget_lock(locked, expanded, height)
             return self._set_widget_lock(locked, expanded, height, expected_revision)
         return self.get_widget_lock()
+
+    def pointer_over(self):
+        """Whether the cursor is over this window; None when that cannot be told."""
+        return self._pointer_over() if self._pointer_over else None
 
     def get_keep_open(self):
         return self._get_keep_open() if self._get_keep_open else {"keepOpen": False, "keepOpenRevision": 0}
@@ -1439,7 +1444,6 @@ class WidgetApp:
         self.notch_expanded = False
         self.notch_height = NOTCH_DEFAULT_HEIGHT
         self._notch_lock = threading.RLock()
-        self._notch_wake = threading.Event()
         self._notch_transition = None
         self._notch_thread = None
         self.maximized = False
@@ -1842,6 +1846,18 @@ class WidgetApp:
             return point[0], point[1]
         except (AttributeError, OSError, ctypes.ArgumentError):
             return None
+
+    @_physical_coordinates()
+    def pointer_over(self) -> bool | None:
+        """Whether the cursor is over the window. The browser sometimes misses the pointer leaving a window
+        that is changing size, so the page asks while it believes it is hovered. None when unknown."""
+        if not self.visible or self.minimized:
+            return False
+        cursor, rect = self._cursor_position(), self._native_rect()
+        if cursor is None or rect is None:
+            return None
+        left, top, width, height = rect
+        return left <= cursor[0] < left + width and top <= cursor[1] < top + height
 
     @_physical_coordinates()
     def _move_window(self, x, y) -> bool:
@@ -3089,7 +3105,6 @@ class WidgetApp:
     def _cancel_notch_transition(self) -> None:
         with self._notch_lock:
             self._notch_transition = None
-            self._notch_wake.set()
 
     def _notify_notch_settled(self, window, mode, expanded, transition_id) -> None:
         if window and mode and not self.quitting and self.window is window:
@@ -3130,9 +3145,8 @@ class WidgetApp:
                         if not self._place(*native_target, asynchronous=True):
                             self._notch_last_frame = last_frame
                     return notice
-                self._notch_transition = (start, native_target, time.monotonic(), duration)
+                self._notch_transition = (start, native_target, time.perf_counter(), duration)
                 self._notch_transition_notice = notice
-                self._notch_wake.set()
                 if self._notch_thread is None:
                     self._notch_thread = threading.Thread(target=self._animate_notch, daemon=True)
                     self._notch_thread.start()
@@ -3275,6 +3289,13 @@ class WidgetApp:
             with suppress(Exception):
                 self.window.evaluate_js("window.tokenTrackerPageBox?.(%d,%d,%d)" % box)
 
+    @staticmethod
+    def _wait_notch_frame(seconds) -> None:
+        # On Windows Event.wait and time.monotonic only move every 15.6 ms, half the frames asked for. sleep()
+        # and perf_counter are precise, and one frame is short enough that a new request need not interrupt it.
+        if seconds > 0:
+            time.sleep(seconds)
+
     def _animate_notch(self) -> None:
         transition = None
         sampled_transition = None
@@ -3283,7 +3304,6 @@ class WidgetApp:
         try:
             while True:
                 with self._notch_lock:
-                    self._notch_wake.clear()
                     transition = self._notch_transition
                     if not transition or self.quitting or not self.notch_mode or not self.visible or self.minimized:
                         self._notch_transition = None
@@ -3297,7 +3317,7 @@ class WidgetApp:
                         sampled_transition = transition
                         last_frame = start
                         next_sample_deadline = started + NOTCH_FRAME_INTERVAL
-                    progress = min(1.0, max(0.0, (time.monotonic() - started) / duration))
+                    progress = min(1.0, max(0.0, (time.perf_counter() - started) / duration))
                     frame = target if progress >= 1 else _notch_transition_frame(start, target, progress)
                     if frame != last_frame or progress >= 1:
                         self._record_notch_frame(frame)
@@ -3311,12 +3331,12 @@ class WidgetApp:
                             return
                         notice = getattr(self, "_notch_transition_notice", None)
                         break
-                    after_placement = time.monotonic()
+                    after_placement = time.perf_counter()
                     next_sample_deadline = _advance_notch_deadline(
                         next_sample_deadline, after_placement)
                     final_deadline = started + duration
                     wait_seconds = max(0.0, min(next_sample_deadline, final_deadline) - after_placement)
-                self._notch_wake.wait(wait_seconds)
+                self._wait_notch_frame(wait_seconds)
             if notice:
                 self._notify_notch_settled(*notice)
         except Exception:
@@ -4370,6 +4390,7 @@ class WidgetApp:
                              self.begin_drag, self.end_drag, on_lock=self.set_widget_lock,
                              on_get_lock=self.get_widget_lock, on_reset_actions=self._open_reset_actions_from_bridge,
                              on_keep_open=self.set_keep_open, on_get_keep_open=self.get_keep_open,
+                             on_pointer_over=self.pointer_over,
                              on_compact_profile=lambda: self.compact_profile,
                              on_set_monitor_name=self.set_monitor_name,
                              on_get_inspection_hotkey=self.get_inspection_hotkey,

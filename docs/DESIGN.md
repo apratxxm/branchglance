@@ -40,6 +40,7 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 - A page is as tall as what is on it. Settings is short; Insights folds long lists so it stays on one screen.
 - The compact widget and Settings are drawn at three quarters of their page size (`UI_SCALE` in `widget.py`, `uiScale` on macOS). Write sizes in page pixels. In the widget, names and limit figures are at least 15 page px (11 on screen) and other text at least 13.5 (10 on screen). The phone page is not scaled.
+- A chat or agent row reads left to right: name over model, time over context, what it is doing over the window size, then the branch. The time and the context number share one centre line. The status is one or two quiet words, smaller than the time. A long branch wraps to three lines.
 - On Settings: 20 px page margins, 40 px header, rows of about 42 px, 24 px between sections.
 - Labels on the left, controls on the right, both on the same two edges all the way down.
 - A late or changing status never pushes the layout. It replaces something, or it isn't shown.

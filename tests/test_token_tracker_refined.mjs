@@ -104,7 +104,7 @@ assert.match(T.runwayQuestionPopover(T.state.forest.rows.find(chat => chat.id ==
 const compacting = { ...T.state.forest.rows.find(chat => chat.id === child.id), status: "compacting", compactionStartedAt: stamp(0), stateSince: stamp(0), latestMessageAt: null };
 const compactingHTML = T.rowHTML(compacting);
 assert.equal((compactingHTML.match(/>Compacting</g) || []).length, 1, "Compacting appears once");
-assert.equal((parentHTML.match(/>Waiting for input</g) || []).length, 1, "a timed waiting parent says Waiting for input once, in its activity line, like a subagent");
+assert.equal((parentHTML.match(/>Needs you</g) || []).length, 1, "a timed waiting parent says Needs you once, in its activity line, like a subagent");
 
 const noCache = T.rowHTML({ ...T.state.forest.rows.find(chat => chat.id === child.id), lastRequest: { input: 0, cached: 0 } });
 assert.doesNotMatch(noCache, /Cache \d+%/);
@@ -117,14 +117,14 @@ assert.doesNotMatch(node("#resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-left"/);
 assert.match(node("#weekly-resets").innerHTML, /id="r0-weekly-bar"/);
 assert.match(css, /runway-refined-row \.runway-refined-path>\*\{grid-column:1;min-width:0;max-width:100%/);
-assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:0;z-index:20;[^}]*border-radius:15px;background:linear-gradient\(/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
+assert.match(css, /#chat-list \.chat>\.row\{position:sticky;top:0;z-index:20;[^}]*border-radius:15px;background:#000;/, "the parent is an opaque card face that stays put while its agent sheets scroll under it");
 assert.match(css, /#chat-list \.chat>\.row\.has-question\{position:relative;top:auto/, "a parent holding its own question scrolls with the panel");
 assert.doesNotMatch(css, /runway-tree-connectors|runway-tree-dot/, "cards replace the tree joints and dots");
 assert.doesNotMatch(css, /#chat-list>\.chat:only-child/);
 
 const fireTimer = id => { const timer = timers.get(id); assert.ok(timer, `scheduled timer ${id} exists`); timers.delete(id); timer.callback(); };
 assert.equal(T.notch.mode, "inspect", "the first active lifecycle change gets a transient peek");
-assert.equal(timers.get(T.notch.autoTimer)?.delay, 3000, "the activation peek lasts three seconds");
+assert.equal(timers.get(T.notch.autoTimer)?.delay, 2000, "the activation peek lasts two seconds");
 fireTimer(T.notch.autoTimer);
 assert.equal(T.notch.mode, "controls");
 assert.equal(node("#compact-counts").innerHTML, node("#notch-counts").innerHTML, "rest mode retains the active and waiting counts");
@@ -338,10 +338,10 @@ assert.equal(T.notch.mode, "inspect", "keyboard focus inside the widget holds in
 
 T.notch.qualifiedHover = false; T.notch.hover = false; T.notch.autoExpanded = false; T.notch.inspecting = false;
 T.notch.keyboardInspecting = false; T.notch.manual = false; documentRef.activeElement = null; T.setNotch(false, true);
-T.notch.globalPointerX = 100; T.notch.globalPointerY = 20; T.notch.activeKeys = new Set(); T.notch.workStates.clear();
+T.notch.globalPointerX = 100; T.notch.globalPointerY = 20; T.notch.activeKeys = new Set(); T.notch.workStates.clear(); T.notch.revealedAt = -Infinity;
 T.syncNotch(1, [{ key: "Codex:stationary-pointer", active: true, subagent: true, runStartedAt: new Date(testNow).toISOString() }]);
 const stationaryPeek = T.notch.autoTimer;
-assert.equal(timers.get(stationaryPeek)?.delay, 3000);
+assert.equal(timers.get(stationaryPeek)?.delay, 2000);
 widgetListeners.get("pointerenter")({ target: headerHover, clientX: 100, clientY: 20 });
 assert.equal(T.notch.inspectTimer, null, "a stationary pointer under an automatic reveal is not deliberate hover");
 fireTimer(stationaryPeek);
@@ -351,13 +351,16 @@ widgetListeners.get("pointerleave")();
 const pointerExit = T.notch.exitTimer; if (pointerExit) fireTimer(pointerExit);
 T.notch.hover = false; T.notch.hoverSuppressed = false; T.notch.qualifiedHover = false;
 T.notch.globalPointerX = 95; T.notch.globalPointerY = 20; T.notch.activeKeys = new Set(); T.notch.workStates.clear();
+T.notch.revealedAt = -Infinity;
 T.syncNotch(1, [{ key: "Codex:deliberate-entry", active: true, subagent: true, runStartedAt: new Date(testNow).toISOString() }]);
 const deliberatePeek = T.notch.autoTimer;
 widgetListeners.get("pointerenter")({ target: headerHover, clientX: 102, clientY: 20 });
+assert.equal(T.notch.inspectTimer, null, "an entry during a peek waits for a real move");
+widgetListeners.get("pointermove")({ target: headerHover, clientX: 108, clientY: 20 });
 const dwell = T.notch.inspectTimer;
 assert.equal(timers.get(dwell)?.delay, 60, "qualified hover waits 60ms, including at the toolbar");
 fireTimer(dwell); assert.equal(T.notch.mode, "inspect");
-fireTimer(deliberatePeek); assert.equal(T.notch.mode, "inspect", "qualified hover outlives the three-second peek");
+fireTimer(deliberatePeek); assert.equal(T.notch.mode, "inspect", "qualified hover outlives the peek");
 widgetListeners.get("pointerleave")();
 const exitGrace = T.notch.exitTimer;
 assert.equal(T.notch.mode, "inspect", "inspection remains open before the 110ms exit grace completes");
@@ -589,8 +592,8 @@ assert.equal(rowClasses.has("runway-root-stuck"), false, "nonsticky tall roots c
 delete context.requestAnimationFrame; delete context.cancelAnimationFrame;
 
 // Time, status, activity, workspace, and tokens have shared columns at every depth.
-assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
-assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 112px 124px 72px/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 60px 92px 134px/);
+assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 60px 92px 126px/);
 assert.match(css, /#chat-list \.ag\.runway-agent\{[^}]*margin:-16px 0 0 calc\(var\(--agent-depth,0\)\*18px\)/, "agent sheets slide from under the parent and step in by depth");
 assert.match(css, /\.runway-refined-timing\{grid-column:2/);assert.match(css,/\.runway-refined-status\{grid-column:3/);
 assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.match(css,/\.runway-refined-path\{grid-column:4/);assert.match(css,/\.runway-refined-tokens\{grid-column:5/);
@@ -604,8 +607,8 @@ assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.m
   assert.doesNotMatch(T.rowHTML(asked), /in Codex/, "Claude rows never point at Codex");
 }
 // Each information column has its own centred track instead of sharing or shifting with content.
-assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
-assert.doesNotMatch(css, /\.runway-refined-(?:activity>\.runway-activity|path>\.runway-workspace|path \.runway-path-leaf|status \.runway-state-word)\{[^}]*white-space:normal/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 60px 92px 134px/);
+assert.doesNotMatch(css, /\.runway-refined-(?:activity>\.runway-activity|path>\.runway-workspace|status \.runway-state-word)\{[^}]*white-space:normal/);
 // Timing (58px) holds the longest elapsed text ("12h 59m", "12d 23h"); 44px clipped "1h 06m".
 assert.doesNotMatch(css, /grid-template-columns:minmax\(0,2fr\) (44px 70px|60px 70px)/);
 

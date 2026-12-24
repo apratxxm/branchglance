@@ -142,7 +142,7 @@ async function acceptRunwayLive(sample){
   const rootMarkup=R.rowHTML(root),childMarkup=R.rowHTML(child,true);
   assert.match(rootMarkup,/runway-status-dot[\s\S]*aria-label="Running"/);
   // Rows show fixed activity labels from executionActivity; free-text detail is never rendered.
-  assert.match(rootMarkup,/data-runway-slot="activity"[^>]*>Reading live_telemetry\.py</);
+  assert.match(rootMarkup,/data-runway-slot="activity"[^>]*aria-label="Reading live_telemetry\.py[^"]*"[^>]*>Reading</);
   assert.doesNotMatch(rootMarkup,/Read live telemetry/);
   // A running parent shows its timer in the status cell, like its subagents, and has no separate timing column.
   assert.doesNotMatch(rootMarkup,/class="runway-refined-timing"/);
@@ -157,7 +157,10 @@ async function acceptRunwayLive(sample){
   assert.equal(R.notch.autoTimer,null,"a subagent's question schedules no reveal");
   assert.equal(R.notch.autoExpanded,false,"nor does it expand the compact widget");
 
-  // A genuinely new active identity after recovery still reveals the live tree.
+  // The reveal at startup counts towards the once-a-minute limit too.
+  assert.ok(Number.isFinite(R.notch.revealedAt),"the first reveal starts the minute");
+  // A genuinely new active identity after recovery still reveals the live tree, once that minute has passed.
+  R.notch.revealedAt=-Infinity;
   runwayNow+=100;
   const newWorker={...runwayChats(runwayNow)[1],id:"new-worker",parentId:"run-root",agentName:"/root/new_worker",title:"New worker",status:"running",pendingQuestion:null,activeRunStartedAt:runwayIso(runwayNow),runStartedAt:runwayIso(runwayNow),activityAt:runwayIso(runwayNow),updatedAt:runwayIso(runwayNow)};
   R.state.structuralRefreshAt=runwayNow; // Keep the test on the UI reveal path, without starting stats refresh.

@@ -1,12 +1,14 @@
 """Spacing, clock and card light of the widget, on the fixed page Windows shows."""
 import pytest
 
-ROWS = """([count, limits]) => {
+ROWS = """([count, limits, extra = {}]) => {
   const t = window.__tokenTrackerTest, data = t.state.snapshot, ago = minutes => new Date(Date.now() - minutes * 60000).toISOString();
   const chats = [...Array(count)].map((_, i) => ({id: 'look' + i, key: 'Claude:look' + i, parentKey: null, title: 'Fictional task ' + i,
     model: 'claude-sonnet-5-6', status: 'running', statusSource: 'transcript', executionStatus: 'running', executionSource: 'transcript',
     executionObservedAt: ago(0), executionSince: ago(i + 1), activeRunStartedAt: ago(i + 1), updatedAt: ago(i / 10),
-    executionActivity: {kind: 'thinking', observedAt: ago(0)}, workspace: 'C:/fictional/project', workspaceKind: 'project'}));
+    executionActivity: {kind: 'thinking', observedAt: ago(0)}, workspace: 'C:/fictional/project', workspaceKind: 'project',
+    ...(extra.context ? {contextTokens: 52000, contextWindow: 200000, contextObservedAt: ago(0), contextModel: 'claude-sonnet-5-6'} : {}),
+    ...(extra.branch ? {branch: extra.branch} : {})}));
   data.generatedAt = ago(0);
   data.graph = {revision: (data.graph?.revision || 0) + 1, edges: Object.fromEntries(chats.map(c => [c.key, null]))};
   if (limits === 1) {
@@ -46,21 +48,21 @@ def box(page, width, height):
     page.wait_for_timeout(100)
 
 
-def closed(page, count, limits):
+def closed(page, count, limits, extra=None):
     page.set_viewport_size({"width": 840, "height": 1000})
     page.wait_for_function("window.__tokenTrackerTest.state.snapshot")
-    page.evaluate(ROWS, [count, limits])
+    page.evaluate(ROWS, [count, limits, extra or {}])
     page.wait_for_function("document.body.dataset.notchMode === 'controls'")
     page.wait_for_timeout(500)
-    box(page, 600, page.evaluate("window.__tokenTrackerTest.notchHeight('controls')"))
+    box(page, 540, page.evaluate("window.__tokenTrackerTest.notchHeight('controls')"))
 
 
 def opened(page):
-    box(page, 600, 500)
+    box(page, 540, 500)
     page.evaluate("window.tokenTrackerInspect()")
     page.wait_for_function("document.body.dataset.notchMode === 'inspect'")
     page.wait_for_timeout(500)
-    box(page, 600, page.evaluate("window.__tokenTrackerTest.notchHeight('inspect')"))
+    box(page, 540, page.evaluate("window.__tokenTrackerTest.notchHeight('inspect')"))
 
 
 @pytest.mark.parametrize("limits", (1, 2))
@@ -176,3 +178,53 @@ def test_nothing_in_the_header_moves_when_the_list_opens(page):
     above = [key for key, box in before.items() if box[1] < bar["y"] + bar["height"]]
     assert len(above) > 10
     assert {key: after[key] for key in above} == {key: before[key] for key in above}
+
+
+CONTEXT_AND_TIME = """() => {
+  const time = document.querySelector('#chat-list .runway-refined-elapsed'), context = document.querySelector('#chat-list .runway-context-used');
+  const counts = {elapsed: document.querySelectorAll('#chat-list .runway-refined-elapsed').length, used: document.querySelectorAll('#chat-list .runway-context-used').length};
+  if (!time || !context) return {missing: counts};
+  const t = time.getBoundingClientRect(), c = context.getBoundingClientRect();
+  return {timeCentre: t.left + t.width / 2, contextCentre: c.left + c.width / 2, timeBottom: t.bottom, contextTop: c.top};
+}"""
+
+BRANCH_FIT = """() => {
+  const leaf = document.querySelector('#chat-list .runway-path-leaf'), card = document.querySelector('#chat-list > .chat > .row');
+  const r = leaf.getBoundingClientRect(), c = card.getBoundingClientRect();
+  return {
+    text: leaf.textContent, overflow: leaf.scrollHeight - leaf.clientHeight,
+    inside: r.left >= c.left - 0.6 && r.right <= c.right + 0.6 && r.top >= c.top - 0.6 && r.bottom <= c.bottom + 0.6,
+  };
+}"""
+
+LIMIT_ROW_METER = """() => {
+  const offset = id => { const meter = document.querySelector(id + ' .meter'), row = meter.closest('.rr'); return meter.getBoundingClientRect().top - row.getBoundingClientRect().top; };
+  return {fiveHour: offset('#resets'), weekly: offset('.weekly-resets')};
+}"""
+
+
+def test_the_time_and_the_context_share_a_centre_with_the_context_below(page):
+    closed(page, 1, 1, {"context": True})
+    opened(page)
+    places = page.evaluate(CONTEXT_AND_TIME)
+    assert "missing" not in places, places
+    assert places["timeCentre"] == pytest.approx(places["contextCentre"], abs=0.6)
+    assert places["contextTop"] >= places["timeBottom"] - 0.6
+
+
+def test_a_forty_character_branch_shows_whole_inside_its_card(page):
+    branch = "feature/agent_rows.branch-names-wrapping"
+    assert len(branch) == 40
+    closed(page, 1, 1, {"branch": branch})
+    opened(page)
+    places = page.evaluate(BRANCH_FIT)
+    assert places["text"] == branch
+    assert places["overflow"] <= 1
+    assert places["inside"]
+
+
+def test_the_meter_sits_as_high_in_the_weekly_row_as_in_the_five_hour_row(page):
+    closed(page, 3, 2)
+    opened(page)
+    places = page.evaluate(LIMIT_ROW_METER)
+    assert places["weekly"] == pytest.approx(places["fiveHour"], abs=0.6)

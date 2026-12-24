@@ -1,17 +1,18 @@
 # Branchglance 0.6.0 (alpha)
 
-The widget is a quarter smaller, chats are cards with their agents tucked under them, and you can use a banked limit reset without leaving it.
+The widget is smaller, chats are cards with their agents tucked under them, and you can use a banked limit reset without leaving it.
 
 ## Highlights
 
 - **Use a limit reset.** Click the reset icon beside the weekly limit, pick one and confirm. It works for Claude and Codex, on Windows. Nothing is used until you confirm.
-- **Smaller.** The widget is 25% narrower and shorter, open and closed. On Windows the desktop shows between the cards, and the list has no scroll bar.
+- **Smaller.** The open widget is over a quarter narrower, and everything in it is drawn a quarter smaller. On Windows the desktop shows between the cards, and the list has no scroll bar.
 - **Yellow means you.** A chat turns yellow only for its own question, not for one its subagent asked.
 - **No tooltips over your chats.** The widget has none. The ones in Insights are two short lines.
 - **Chat cards.** Rest the pointer on a chat to see its agents. A soft light circles cards that are working.
 - **New Insights.** Days, chats, and models with their work and results sit side by side. Click one to filter the rest, or press Replay to watch that time build up with your filters on. Ranges are 24h, 7d and 30d.
 - **Pace arrows.** Each limit shows whether you are using it too fast, on pace or slowly.
-- **Steadier widget.** Closed and open are the same width, so opening it no longer moves it sideways.
+- **Steadier widget.** Closed and open are the same width, so opening it no longer moves it sideways. It moves in smaller, more even steps, closes when the pointer has left, and opens itself less often.
+- **Clearer rows.** Time sits over context size, status is a word or two, and long branches wrap.
 - **Less disk reading.** Branchglance reads its own history and T3 Code's database less often. A new agent link or a renamed chat can take up to 10 seconds to show.
 
 **Moved:** Refresh is in the tray menu, and Lock is now **Hold position** in Settings. The All range in Insights is gone.
