@@ -288,7 +288,7 @@ def test_overflowing_job_list_stays_keyboard_scrollable_without_a_more_cue(page)
     }""")
     content = page.locator("#chat-list")
     assert content.evaluate("el => el.scrollHeight > el.clientHeight")
-    assert content.evaluate("el => getComputedStyle(el).scrollbarWidth === 'thin'")
+    assert content.evaluate("el => getComputedStyle(el).scrollbarWidth === 'none'")
     assert content.get_attribute("tabindex") == "0"
     content.focus()
     content.press("ArrowDown")

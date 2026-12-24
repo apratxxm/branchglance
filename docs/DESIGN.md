@@ -7,6 +7,7 @@ How Branchglance looks and behaves. Read this before changing anything on screen
 A quiet, near-black surface with light text. It sits on top of someone's work all day, so it should be read in a glance and then ignored.
 
 - **Dark.** Panels run from `#0b0e15` to `#07090e`. Anything floating, like the chart readout, is darker than the page: `#05070b`.
+- **No panel behind the widget on Windows.** The limit rows, the toolbar and the chat cards are solid and the desktop shows between them. Anything with text on it keeps its own solid backing. Settings and Insights are solid pages. Where Windows can't do this, and on macOS, the widget keeps one dark panel.
 - **Colour means something.** Violet is Codex and orange is Claude, everywhere. Green is running, yellow is waiting, red is wrong. A work result uses soft blue for done, white for "to fix" and red for blocked, so green keeps meaning running. Everything else is white or grey, including kinds of work.
 - **Cards for chats and Insights panels.** Each chat is a near-black card, with its subagents as darker sheets under it, so it is clear whose agents are whose. Insights is three cards, one per question. Settings has no cards: its rows are separated by thin lines.
 - **Glow is soft, moving and limited.** A light circles the edge of each working card, so work shows without reading. On Insights a light follows the pointer and runs along the flows, to show where you are and what is linked. The selected control and the provider bars also glow. Nothing else does.
@@ -30,6 +31,7 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 ## Layout
 
 - A page is as tall as what is on it. Settings is short; Insights folds long lists so it stays on one screen.
+- The compact widget and Settings are drawn at three quarters of their page size (`UI_SCALE` in `widget.py`, `uiScale` on macOS). Write sizes in page pixels. In the widget, names and limit figures are at least 15 page px (11 on screen) and other text at least 13.5 (10 on screen). The phone page is not scaled.
 - On Settings: 20 px page margins, 40 px header, rows of about 42 px, 24 px between sections.
 - Labels on the left, controls on the right, both on the same two edges all the way down.
 - A late or changing status never pushes the layout. It replaces something, or it isn't shown.
