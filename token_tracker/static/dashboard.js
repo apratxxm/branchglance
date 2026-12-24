@@ -320,8 +320,10 @@ const InsightsPage=(()=>{
   // In cost view a group made only of unpriced rows has no known amount; it is never shown as $0.
   const unpriced=rows=>cost&&rows.length>0&&rows.every(f=>f.usd==null);
   // Partly priced: the figure is only a floor. A group with no price at all shows no figure.
-  const TIP="At least this much. Some usage could not be fully priced.";
   const floor=rows=>{if(!cost||unpriced(rows))return false;const t=C.totals(rows,true);return t.missing||t.atLeast;};
+  // Every tooltip has at most two lines: a name and its figure, then up to two facts (already escaped).
+  const tipMarkup=(name,figure="",facts=[])=>`<span class="t1"><span class="tn">${esc(name)}</span>${figure?`<b>${esc(figure)}</b>`:""}</span>${facts.length?`<span class="t2">${facts.join(", ")}</span>`:""}`;
+  const textTip=text=>{const [first,second]=text.split("\n");return tipMarkup(first,"",second?[esc(second)]:[]);};
   // A row's label replaces its contents for a screen reader, so a floor is said there too.
   const describe=(e,money,more,count="")=>e.setAttribute("aria-label",label(e.dataset.s)+(count?`, ${count}`:"")+(more?`, at least ${money}. Some usage could not be fully priced.`:""));
   const modelKeyOf=f=>folded.m?.has(f.m)?"~":f.m,kindKeyOf=f=>folded.k?.has(f.k)?"~":f.k;
@@ -408,7 +410,7 @@ const InsightsPage=(()=>{
     }
     const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
     const busy=busiest==null?"":QUARTER[busiest]+"s busiest";
-    const limitNote=hit?`<span class="red" title="Days Branchglance recorded a limit, earlier ones may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}</span>`:"";
+    const limitNote=hit?`<span class="red" tabindex="0" data-tip="Seen by Branchglance&#10;earlier limits may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`:"";
     return {
       title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis,w,H),
       say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?', <span class="red">limit recorded</span>':"",
@@ -435,12 +437,12 @@ const InsightsPage=(()=>{
     const all=C.rank(C.group(facts,f=>f.c,value)),max=all[0]?.[1]||1,whole=new Map(all),long=C.group(facts.filter(longRow),f=>f.c,value),verb=()=>cost?"spent":"used";
     return {
       title:"Chats",cols:1,html:"",id:null,
-      say(s){
+      say(s,short){
         const key=arg(s);
-        if(chatProvider(key)==="Codex")return "Size not recorded";
+        if(chatProvider(key)==="Codex")return short?"size not recorded":"Size not recorded";
         // The same rows and selections as the chat's figure.
         const o=own(s),g=narrowedBy(o.sels),mine=weight(s),past=o.rows.filter(longRow).reduce((a,f)=>a+value(f)*mine(f)*g(f),0);
-        return `<span class="pe">${C.pct(past/(o.v||1))} ${verb()} past 100K</span>`;
+        return `<span class="pe">${C.pct(past/(o.v||1))} ${short?"":verb()+" "}past 100K</span>`;
       },
       paint(g){
         const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g);
@@ -496,7 +498,7 @@ const InsightsPage=(()=>{
     const open=unfolded&&Boolean(others.m),modelRows=mo.length+(open?1:0),size=list=>list===mo?modelRows:list.length;
     const rcol=results&&!nar,rows=Math.max(modelRows,ko.length),H=nar?rows*40:open?Math.max(CAP,rows)*27:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
-    const cw=m.agents&&!nar?72:0;
+    const cw=m.agents&&!nar?84:0;
     const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?76:0,x1=w-kw-(rw?rw+18:0);
     // The shorter side sits centred against the longer one.
     const top=(list,n)=>(H-size(list)*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
@@ -540,10 +542,17 @@ const InsightsPage=(()=>{
     const counts=a=>[[a[0],"grn","done"],[a[1],"yel","to fix"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
     return {
       title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
-      say(s){
+      say(s,short){
         const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
         const other=matches(own(s).sels),mine=weight(s),on=j=>other(j)&&mine(j)>0;
         const v=found(on),ended=t==="k"?counts(count(arg(s),other)):"";
+        // The tooltip has room for one: the worst finding, or the worst way a job ended.
+        if(short){
+          if(arg(s).split("|").pop()==="Review"&&tot(v)){const i=v.findIndex(Boolean);return `<span${i?"":' class="red"'}>${v[i]} ${["high","medium","low"][i]}</span> found`;}
+          if(t!=="k")return "";
+          const n=count(arg(s),other),i=[2,1,0].find(x=>n[x]);
+          return i===undefined?"":`<span class="${["grn","yel","red"][i]}">${n[i]} ${["done","to fix","blocked"][i]}</span>`;
+        }
         return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} high</span>, ${v[1]} medium, ${v[2]} low`:ended&&", "+ended;
       },
       paint(g,kept){
@@ -637,14 +646,24 @@ const InsightsPage=(()=>{
   }
 
   // ---- hero line
-  // The history line has its own tooltip (the empty page has none, so there it is a title), and says it to a screen reader.
-  const noteHTML=n=>n.fail?`<span class="dash-fail">${esc(n.text)}</span>${n.detail?`<span class="dash-fail-time">${esc(n.detail)}</span>`:""}`
-    :n.tip?`<span class="i-hist" tabindex="0" data-tip="${esc(n.tip.join("\n"))}" title="${panels.days?"":esc(n.tip.join(" "))}">${esc(n.text)}<span class="sr-only">. ${esc(n.tip.join(", "))}</span></span>`:esc(n.text);
-  function note(){
-    if(!view.notes.length)return "";
-    const title=view.notes.filter(n=>!n.tip).map(n=>n.title||n.text).join(" ");
-    return `<span class="i-note"${title?` title="${esc(title)}"`:""}>${view.notes.map(noteHTML).join(", ")}</span>`;
-  }
+  // What is missing from the history, two causes to a line. A provider that is not collected has its own note.
+  const historyTip=list=>{
+    const all=list.slice(1),kept=all.length>2?all.filter(c=>!c.endsWith(" not collected")):all;
+    if(!kept.length)return ["Read up to this time"];
+    const short=kept.map(c=>c.replace(/records? left out/,"left out").replace("read failure","read error"));
+    if(short.length<3)return short.length<2?["Not counted exactly",short[0]]:short;
+    // The longest cause has a line to itself.
+    const long=short.reduce((a,c)=>c.length>a.length?c:a);
+    return [long,short.filter(c=>c!==long).join(", ")];
+  };
+  // A note's tooltip is the short form; a screen reader is told the whole of it.
+  const noteHTML=n=>{
+    const lines=n.tip?historyTip(n.tip):n.short,full=n.tip?n.tip.join(", "):n.title;
+    const hint=lines?` tabindex="0" data-tip="${esc(lines.filter(Boolean).join("\n"))}"`:"",said=full?`<span class="sr-only">. ${esc(full)}</span>`:"";
+    if(n.fail)return `<span class="dash-fail"${hint}>${esc(n.text)}${said}</span>${n.detail?`<span class="dash-fail-time">${esc(n.detail)}</span>`:""}`;
+    return lines?`<span class="i-hist"${hint}>${esc(n.text)}${said}</span>`:esc(n.text)+said;
+  };
+  const note=()=>view.notes.length?`<span class="i-note">${view.notes.map(noteHTML).join(", ")}</span>`:"";
   function planHTML(){
     if(!cost||view.mode!=="full")return "";
     const month=C.planMultiple(M(),view.prices);
@@ -717,14 +736,14 @@ const InsightsPage=(()=>{
     $$(".i-pv b",root).forEach((e,i)=>{const p=providers[i],rows=mine.filter(f=>f.p===p);e.textContent=unpriced(rows)?"unpriced":!shownValues[i]?"none":i&&both?C.usd(Math.round(v)-Math.round(shownValues[0])):fmt(shownValues[i]);});
     const hl=$(".i-hl",root);
     const left=kept?facts.filter(f=>w(f)>0):facts,empty=kept&&!left.length,unknown=kept&&unpriced(left),more=!empty&&!unknown&&floor(mine);
-    const part=kept&&more?`<span class="i-part" title="${TIP}">${esc(unit(mine))}</span>`:"",share=empty?"":`<span class="share">${C.pct(total?v/total:0)}</span>`;
+    const part=kept&&more?`<span class="i-part">${esc(unit(mine))}</span>`:"",share=empty?"":`<span class="share">${C.pct(total?v/total:0)}</span>`;
     const name=kept?`<span class="nm">${chosen()}</span>`:"";
     const clear=kept&&!play?'<button type="button" class="i-clear" data-i="all">Clear</button>':"";
     const tail=kept
       // A narrow line has no room for the names beside the total, so they and the note go under it.
       ?`${share}${narrow?`<span class="i-sel">${name}${part}</span>`:part+name}${clear}`
       :`<span>${esc(unit(facts))}</span>${note()}${planHTML()}`;
-    hl.innerHTML=`<b${more?` title="${TIP}"`:""}>${empty?"No match":unknown?"unpriced":fmt(v)+(more?"+":"")}</b>`+(empty?'<span>No usage has all of these</span>':"")+tail;
+    hl.innerHTML=`<b>${empty?"No match":unknown?"unpriced":fmt(v)+(more?"+":"")}</b>`+(empty?'<span>No usage has all of these</span>':"")+tail;
     if(empty){cancelAnimationFrame(countFrame);countFrame=0;shown=0;}else if(!unknown)count(v,more?"+":"");
     if(hovered)hovered.isConnected?tipShow():over(null);
   }
@@ -742,23 +761,38 @@ const InsightsPage=(()=>{
   const head=(id,html)=>{const el=panels[id]?.el,a=el&&$(".i-a",el);if(!a)return;a.innerHTML=html??panels[id].a??"";if(a.scrollWidth>a.clientWidth)$(".i-busy",a)?.remove();};
   // The pointer or keyboard preview of one item: its own figures in one small tooltip. Nothing else changes.
   let tipAt=null;
-  function tipHTML(s,id){
-    const o=own(s),{money,more}=figure(o),extra=(panels[id]?.say?.(s)||"").replace(/^, /,""),known=money!=="unpriced"&&money!=="none";
-    const agents=agentsOf(s,o);
-    return `<b>${esc(label(s))}</b><span>${money}${more?"+":""}${known?`, ${C.pct(total?o.v/total:0)} of total`:""}</span>${agents?`<span>${agents}</span>`:""}${extra?`<span>${extra}</span>`:""}${s==="m:~"?"<span>Click to list them</span>":""}${more?`<span class="fl">${TIP}</span>`:""}`;
+  function tipHTML(item){
+    const s=item.dataset.s,o=own(s),{money,more}=figure(o),known=money!=="unpriced"&&money!=="none",part=kindOfSel(s)==="x";
+    const extra=(panels[item.closest(".i-p")?.dataset.id]?.say?.(s,true)||"").replace(/^, /,"");
+    // A count already beside the row is not said again, and a part of an answer shows its own share.
+    const agents=item.classList.contains("rs")||$(".ct",item)?.textContent?"":agentsOf(s,o);
+    const name=label(s),figureText=money+(more?"+":""),facts=[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",agents,extra].filter(Boolean).slice(0,2);
+    // A tooltip that only says what the item already shows is left out.
+    if(!facts.length&&item.textContent.includes(name)&&item.textContent.includes(figureText))return "";
+    return tipMarkup(name,figureText,facts);
   }
   function tipShow(){
     const tip=root&&$(".i-tip",root);if(!tip||!hovered)return;
-    tip.innerHTML=hovered.dataset.tip!=null?hovered.dataset.tip.split("\n").map(line=>`<span>${esc(line)}</span>`).join(""):tipHTML(hovered.dataset.s,hovered.closest(".i-p")?.dataset.id);tip.hidden=false;tipPlace();
+    tip.innerHTML=hovered.dataset.tip!=null?textTip(hovered.dataset.tip):tipHTML(hovered);tip.hidden=!tip.innerHTML;tipPlace();
   }
-  // Above the pointer (or the focused item), below it when there is no room above; never outside the page.
+  // Above the item, else below it, else beside it, so it never covers what it names or leaves the page. A line in
+  // the flow spans half the panel, so there it goes by the pointer.
   function tipPlace(){
     const tip=root&&$(".i-tip",root);if(!tip||tip.hidden||!hovered)return;
     const page=root.getBoundingClientRect(),scale=root.offsetWidth?page.width/root.offsetWidth:1,box=hovered.getBoundingClientRect();
-    const x=((tipAt?tipAt.x:box.left+box.width/2)-page.left)/scale,above=((tipAt?tipAt.y:box.top)-page.top)/scale,below=((tipAt?tipAt.y+12:box.bottom)-page.top)/scale;
-    const w=tip.offsetWidth,h=tip.offsetHeight,fits=above-h-8>=(host.scrollTop||0)-root.offsetTop;
-    tip.style.left=Math.max(0,Math.min(root.offsetWidth-w,x-w/2))+"px";
-    tip.style.top=Math.max(0,fits?above-h-8:Math.min(root.offsetHeight-h,below+8))+"px";
+    const line=tipAt&&hovered.dataset.s?.startsWith("r:"),x=((tipAt?tipAt.x:box.left+box.width/2)-page.left)/scale;
+    const top=((line?tipAt.y:box.top)-page.top)/scale,bottom=((line?tipAt.y+12:box.bottom)-page.top)/scale;
+    const w=tip.offsetWidth,h=tip.offsetHeight,min=(host.scrollTop||0)-root.offsetTop;
+    let left=x-w/2,y=top-h-6;
+    if(y<Math.max(0,min)){
+      y=bottom+6;
+      if(y+h>root.offsetHeight){
+        const right=(box.right-page.left)/scale+6;
+        left=right+w<=root.offsetWidth?right:(box.left-page.left)/scale-w-6;y=Math.min(root.offsetHeight-h,top);
+      }
+    }
+    tip.style.left=Math.max(0,Math.min(root.offsetWidth-w,left))+"px";
+    tip.style.top=Math.max(0,y)+"px";
   }
   function over(el,at=null){
     tipAt=at;
@@ -797,14 +831,18 @@ const InsightsPage=(()=>{
     const controls=document.querySelector?.(".dashboard-controls");
     let button=document.getElementById?.("dashboard-replay");
     if(!button&&controls&&document.createElement){
-      button=document.createElement("button");button.type="button";button.id="dashboard-replay";button.title="Replay this period";
+      button=document.createElement("button");button.type="button";button.id="dashboard-replay";
       button.addEventListener("click",()=>{if(play)stop();else replay();});
       controls.insertBefore(button,controls.firstChild);
     }
     if(!button)return;
     button.hidden=!replayable();
     const on=String(Boolean(play));
-    if(button.dataset.on!==on){button.dataset.on=on;button.innerHTML=(play?STOP:PLAY)+`<span>${play?"Stop":"Replay"}</span>`;}
+    if(button.dataset.on!==on){
+      button.dataset.on=on;button.innerHTML=(play?STOP:PLAY)+`<span>${play?"Stop":"Replay"}</span>`;
+      // A narrow header hides the word, so the tooltip says it there.
+      button.dataset.tip=play?"Stop":"Replay";button.dataset.tipIcon="";button.setAttribute?.("aria-label",play?"Stop replay":"Replay this period");
+    }
   }
   function stop(){
     if(!play)return;
@@ -910,14 +948,14 @@ const InsightsPage=(()=>{
       // Scrubbing swaps the chosen time and leaves the other selections.
       if(!pins.includes(s)&&valid(s)){pins=[...pins.filter(p=>C.dim(p)!=="b"),s];remember();paint();}
     });
-    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&panels.days){over(play?null:event.target.closest("[data-s],[data-tip]"),event.clientX==null?null:{x:event.clientX,y:event.clientY});watch(Boolean(event.target.closest("[data-id=work]")));}});
+    el.addEventListener("pointerover",event=>{if(event.pointerType!=="touch"&&root){over(play?null:event.target.closest("[data-s],[data-tip]"),event.clientX==null?null:{x:event.clientX,y:event.clientY});watch(Boolean(event.target.closest("[data-id=work]")));}});
     el.addEventListener("pointermove",event=>{if(hovered&&event.pointerType!=="touch"){tipAt={x:event.clientX,y:event.clientY};tipPlace();}});
-    el.addEventListener("pointerleave",()=>{if(panels.days){over(null);watch(false);}});
+    el.addEventListener("pointerleave",()=>{if(root){over(null);watch(false);}});
     // Scrolling moves the item away from its tooltip; the browser reports what is under the pointer afterwards.
-    host.addEventListener?.("scroll",()=>{if(panels.days&&hovered)over(null);},{passive:true});
+    host.addEventListener?.("scroll",()=>{if(hovered)over(null);},{passive:true});
     document.addEventListener?.("visibilitychange",()=>{if(document.hidden&&panels.days)rest();});
-    el.addEventListener("focusin",event=>{if(panels.days&&event.target.matches?.("[data-s]:focus-visible,[data-tip]:focus-visible"))over(event.target);});
-    el.addEventListener("focusout",()=>{if(panels.days)over(null);});
+    el.addEventListener("focusin",event=>{if(root&&event.target.matches?.("[data-s]:focus-visible,[data-tip]:focus-visible"))over(event.target);});
+    el.addEventListener("focusout",()=>{if(root)over(null);});
     el.addEventListener("keydown",event=>{
       const fold=event.target.closest("g[data-i=fold]");
       if(fold&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.stopPropagation();expand();return;}
@@ -946,6 +984,7 @@ const InsightsPage=(()=>{
   }
 
   // ---- draw
+  const TIPBOX='<div class="i-tip" role="tooltip" aria-hidden="true" hidden></div>';
   const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h"><span class="t">${esc(p.title)}</span><span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
   function skeleton(){
     const blank=(id,title,full)=>panel(id,{title,html:""},full);
@@ -953,7 +992,7 @@ const InsightsPage=(()=>{
   }
   function draw(how){
     if(!host||!view)return;
-    const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i,onHistory=active?.dataset?.tip!=null;
+    const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i,onHint=active?.dataset?.tip;
     hovered=null;
     const glow=new Map(lights.map(s=>[s.el.dataset?.id,s]));
     drawn={M:view.M,key:keyOf(view),frame:keyOf(view,null)};
@@ -972,7 +1011,7 @@ const InsightsPage=(()=>{
     if(!facts.some(f=>f.t>0)){
       pins=[];
       const more=M().range==="30d"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';
-      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero"><p class="i-empty">No usage in this range.${more}</p>${note()}</div></div>`;
+      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero"><p class="i-empty">No usage in this range.${more}</p>${note()}</div>${TIPBOX}</div>`;
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
@@ -987,7 +1026,7 @@ const InsightsPage=(()=>{
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
       +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART_SHORT[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
       +`</div>`;
-    host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div><div class="i-tip" role="tooltip" aria-hidden="true" hidden></div></div>`;
+    host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div>${TIPBOX}</div>`;
     root=host.firstElementChild;
     if(!root)return;
     for(const id in panels){panels[id].el=$(`[data-id=${id}]`,root);if(panels[id].el)roving(panels[id].el);}
@@ -1008,8 +1047,10 @@ const InsightsPage=(()=>{
     else if(focused==="m:~"&&unfolded)$("[data-i=fold]",root)?.focus();
     else if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
     else if(keptButton)$(`[data-i=${keptButton}]`,root)?.focus();
-    else if(onHistory)$(".i-hist",root)?.focus();
+    else if(onHint!=null)refocusHint(onHint);
   }
+  // The same note after a redraw; the history line's own words move on with every read.
+  const refocusHint=text=>{const all=$$("[data-tip]",root);(all.find(e=>e.dataset.tip===text)||$(".i-hist",root))?.focus();};
   // Everything a drawing depends on besides the decoded model itself.
   const keyOf=(v,notes=v.notes)=>JSON.stringify([v.mode,v.range,v.cost,v.loading,notes,v.prices,v.limits,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
   function render(el,next,how=0){
@@ -1023,9 +1064,9 @@ const InsightsPage=(()=>{
       if(drawn.key===keyOf(next))return;
       // Only the notes moved (the history time does on every read): the hero line is updated where it is.
       if(next.M&&panels.days&&!play&&drawn.frame===keyOf(next,null)){
-        const onHistory=document.activeElement?.dataset?.tip!=null;
+        const onHint=document.activeElement?.dataset?.tip;
         drawn.key=keyOf(next);paint();
-        if(onHistory)$(".i-hist",root)?.focus();
+        if(onHint!=null)refocusHint(onHint);
         return;
       }
     }
@@ -1045,7 +1086,34 @@ const InsightsPage=(()=>{
     cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);countFrame=0;
     pins=[];stamps=new Map();unfolded=false;hovered=null;pointer=null;wave=null;shown=0;
   }
-  return {render,reset,stop,rest};
+  // ---- the header's and Settings' tooltips: the page's own look, under the control (above when there is no room)
+  function chromeTips(view){
+    const tip=view?.querySelector&&$("#dash-tooltip",view);
+    if(!tip||view.dataset.tips||!view.addEventListener)return;
+    view.dataset.tips="1";
+    let on=null;
+    const hide=()=>{on=null;tip.hidden=true;};
+    const show=el=>{
+      if(el===on)return;
+      hide();
+      if(!el||el.closest(".iw"))return;
+      // Not when the control's own word is showing.
+      if(el.dataset.tipIcon!=null&&(el.querySelector("span")?.offsetWidth||0)>2)return;
+      on=el;tip.innerHTML=textTip(el.dataset.tip);tip.hidden=false;
+      const page=view.getBoundingClientRect(),scale=view.offsetWidth?page.width/view.offsetWidth:1,box=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+      const x=(box.left+box.width/2-page.left)/scale,below=(box.bottom-page.top)/scale+6;
+      tip.style.left=Math.max(4,Math.min(view.offsetWidth-w-4,x-w/2))+"px";
+      tip.style.top=Math.max(0,below+h<=view.offsetHeight?below:(box.top-page.top)/scale-h-6)+"px";
+    };
+    view.addEventListener("pointerover",event=>{if(event.pointerType!=="touch")show(event.target.closest?.("[data-tip]")||null);});
+    view.addEventListener("pointerleave",hide);
+    view.addEventListener("focusin",event=>{if(event.target.matches?.(":focus-visible"))show(event.target.closest("[data-tip]"));});
+    view.addEventListener("focusout",hide);
+    view.addEventListener("click",hide);
+    view.addEventListener("scroll",hide,true);
+    view.addEventListener("keydown",event=>{if(event.key==="Escape")hide();});
+  }
+  return {render,reset,stop,rest,chromeTips};
 })();
 /* insights-page:end */
   // Clock-format time of day for a payload stamp ("2:41 PM" or "14:41"); empty when the stamp is missing.
@@ -1069,7 +1137,7 @@ const InsightsPage=(()=>{
   // Failures and fallbacks are notices shown above the content; a plain freshness stamp sits at the end.
   const isNotice=()=>Boolean(state.loadError||state.insightsUnavailable||state.insights?.fallback);
   // The header Refresh button is disabled and busy while Insights loads.
-  function syncRefresh(){const button=$("#dashboard-refresh");if(!button)return;const busy=state.loading===true;button.disabled=busy;button.setAttribute("aria-busy",String(busy));const text=busy?"Refreshing…":"Refresh";if(button.textContent!==text)button.textContent=text;}
+  function syncRefresh(){const button=$("#dashboard-refresh");if(!button)return;const busy=state.loading===true;button.disabled=busy;button.setAttribute("aria-busy",String(busy));const text=busy?"Refreshing…":"Refresh";if(button.dataset)button.dataset.tip=text;if(button.textContent!==text)button.textContent=text;}
   function updateStatusLine(){
     const text=statusLineText(),panel=$("#dashboard-insights");
     if(!panel)return;
@@ -1110,10 +1178,10 @@ const InsightsPage=(()=>{
     const inspectionStatus={unavailable:"In use by another app",pending:"Shortcut registration is pending",stopping:"The previous shortcut could not be stopped",save_failed:"The shortcut choice could not be saved"}[state.inspection?.status]||"";
     const inspectionRow=typeof window.pywebview?.api?.get_inspection_hotkey==="function"&&typeof window.pywebview?.api?.set_inspection_hotkey==="function"?rowHTML("Open with",esc(state.inspectionMessage||inspectionStatus),segment("Open with",[["ctrl_shift_t","Ctrl+Shift+T"],["ctrl_alt_t","Ctrl+Alt+T"],["off","Off"]].map(([value,label])=>`<button type="button" data-inspection-hotkey="${value}" aria-pressed="${state.inspection?.choice===value}" ${!state.inspection?"disabled":""}>${label}</button>`).join(""))):"";
     const widget=`<section class="dash-settings-group"><h2>Widget</h2>${monitorRow}${clockRow}${holdRow}${inspectionRow}${error(state.placementError)}</section>`;
-    const planField=name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<label class="dash-plan-field" title="What you pay ${esc(name)} per month. Insights compares it with your usage."><span>$</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Price" aria-label="${esc(name)} plan price per month in USD" data-dashboard-plan="${esc(name)}"><span>/mo</span></label>`;};
+    const planField=name=>{const price=planPrice(name),value=Object.hasOwn(state.planDraft,name)?state.planDraft[name]:price;return `<label class="dash-plan-field" data-tip="Compared with usage"><span>$</span><input${name==="Codex"?' id="dash-plan-price"':""} type="number" min="0.01" step="any" inputmode="decimal" value="${value==null?"":esc(value)}" placeholder="Price" aria-label="${esc(name)} plan price per month in USD" aria-description="Insights compares it with your usage" data-dashboard-plan="${esc(name)}"><span>/mo</span></label>`;};
     const providerRow=name=>{
       const row=policies.find(item=>item.name===name),on=row?.collect===true&&row?.show===true,shown=window.tokenTrackerProviderDisplay?.(name)||"auto";
-      const choice=on&&typeof window.tokenTrackerSetProviderDisplay==="function"?segment(`Show ${name} in the widget`,[["auto","Auto"],["show","Show"],["hide","Hide"]].map(([value,label])=>`<button type="button" data-dashboard-provider-display="${value}" data-provider-name="${esc(name)}" aria-pressed="${shown===value}"${value==="auto"?' title="Hides limits your plan doesn\'t have"':""}>${label}</button>`).join("")):"";
+      const choice=on&&typeof window.tokenTrackerSetProviderDisplay==="function"?segment(`Show ${name} in the widget`,[["auto","Auto"],["show","Show"],["hide","Hide"]].map(([value,label])=>`<button type="button" data-dashboard-provider-display="${value}" data-provider-name="${esc(name)}" aria-pressed="${shown===value}"${value==="auto"?' data-tip="Hides missing limits" aria-label="Auto, hides limits your plan doesn\'t have"':""}>${label}</button>`).join("")):"";
       return rowHTML(esc(name),row&&!on?"Turned off":shown==="hide"?"Greetings, if on, keep running":"",choice+(PLAN_PROVIDERS.includes(name)?planField(name):""));
     };
     const names=[...new Set([...PLAN_PROVIDERS,...policies.map(row=>row.name)])];
@@ -1187,13 +1255,13 @@ const InsightsPage=(()=>{
   // The notes on usage history: what it is doing now, what it cannot see, and how far it has read.
   function workNotes(work){
     const coverage=work.coverage||{},state=work.service?.state,notes=[];
-    if(state==="error")notes.push({text:"Usage history paused",title:"Usage history hit an error and is retrying; figures are from its last pass."});
-    else if(state==="backfilling"||coverage.status==="catching-up")notes.push({text:"Catching up",title:"Still reading older transcripts; totals will grow."});
-    else if(rechecking(coverage)){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";notes.push({text:"Rechecking",title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`});}
+    if(state==="error")notes.push({text:"Usage history paused",short:["Retrying after an error","figures are from the last pass"],title:"Usage history hit an error and is retrying; figures are from its last pass."});
+    else if(state==="backfilling"||coverage.status==="catching-up")notes.push({text:"Catching up",short:["Still reading history","totals will grow"],title:"Still reading older transcripts; totals will grow."});
+    else if(rechecking(coverage)){const stamp=coverage.lastIngestedAt?new Date(coverage.lastIngestedAt):null,last=stamp&&!Number.isNaN(stamp.getTime())?stamp.toLocaleString():"time unavailable";notes.push({text:"Rechecking",short:["Files await a re-check",`last read ${readAt(coverage.lastIngestedAt)||"time unavailable"}`],title:`Some recent usage is waiting for its file to be re-checked. Last read ${last}.`});}
     const missing=Array.isArray(coverage.providersNotCollected)&&coverage.providersNotCollected.length?`${coverage.providersNotCollected.join(", ")} not collected`:"";
     if(missing)notes.push({text:missing,title:`${missing} in usage history.`});
     const failedAt=coverage.lastReadFailureAt;
-    if(failedAt&&Date.now()-Date.parse(failedAt)<=READ_FAILURE_SHOWN)notes.push({text:"Read failure",title:`Usage history could not read a file at ${readAt(failedAt)}.`});
+    if(failedAt&&Date.now()-Date.parse(failedAt)<=READ_FAILURE_SHOWN)notes.push({text:"Read failure",short:["A file was unreadable",readAt(failedAt)],title:`Usage history could not read a file at ${readAt(failedAt)}.`});
     const counted=[[coverage.gapCount,"gap","gaps"],[coverage.unknownUsageRecords,"turn without usage","turns without usage"],[coverage.omissions,"record left out","records left out"],[coverage.readFailures,"read failure","read failures"]]
       .map(([count,one,many],i)=>({count:finite(count),lasting:i<3,text:`${number(count)} ${count===1?one:many}`})).filter(c=>c.count>0);
     // An old read failure is listed, but it is not a sign that anything is still missing.
@@ -1223,13 +1291,13 @@ const InsightsPage=(()=>{
       if(!M)return state.lastView;
     }
     const notes=[];
-    if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",title:"Use Refresh to retry."});}
+    if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",short:["Use Refresh to retry"],title:"Use Refresh to retry."});}
     if(mode==="full"){
       notes.push(...workNotes(history==="paused"?{...state.breakdown.value,service:{state:"error"}}:state.breakdown.value));
       if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
     }else{
-      notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",title:"These totals come from recent transcripts, not from usage history."});
-      if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
+      notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",short:mode==="starting"?["Not from usage history"]:null,title:"These totals come from recent transcripts, not from usage history."});
+      if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",short:["Only one figure per day"],title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
       if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",title:"The daily fallback has no model totals for a shorter window."});
     }
     const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map();
@@ -1291,6 +1359,7 @@ const InsightsPage=(()=>{
     }
     state.drawnKey=shownKey;
     // With nothing to show yet, the page is loading until a failure says otherwise: the history may still be on its way.
+    InsightsPage.chromeTips?.($("#dashboard-view"));
     InsightsPage.render(panel,view?{...view,cost:state.metric==="cost",clock:clockPref()}:{M:null,loading:state.loading||!state.loadError,cost:state.metric==="cost"},how);
     updateStatusLine();
   }
@@ -1308,7 +1377,9 @@ const InsightsPage=(()=>{
   function syncSegments(){
     document.querySelectorAll("[data-dashboard-range]").forEach(button=>{const active=button.dataset.dashboardRange===state.range;button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));});
     const unpriced=state.insights!=null&&!costAvailable();
-    document.querySelectorAll("[data-dashboard-metric]").forEach(button=>{const metric=button.dataset.dashboardMetric,active=metric===state.metric,blocked=metric==="cost"&&unpriced;button.classList.toggle("is-active",active);button.classList.toggle("is-unavailable",blocked);button.setAttribute("aria-pressed",String(active));button.setAttribute("aria-disabled",String(blocked));button.title=blocked?"No priced usage for the shown providers":"";});
+    document.querySelectorAll("[data-dashboard-metric]").forEach(button=>{const metric=button.dataset.dashboardMetric,active=metric===state.metric,blocked=metric==="cost"&&unpriced;button.classList.toggle("is-active",active);button.classList.toggle("is-unavailable",blocked);button.setAttribute("aria-pressed",String(active));button.setAttribute("aria-disabled",String(blocked));
+      if(blocked){if(button.dataset)button.dataset.tip="No priced usage";button.setAttribute("aria-label","Cost, no priced usage for the shown providers");}
+      else if(button.dataset?.tip!=null){delete button.dataset.tip;button.removeAttribute?.("aria-label");}});
   }
   // The chosen button's highlight slides from where it was.
   const activePills=()=>[...document.querySelectorAll(".dash-segment button.is-active")].map(button=>[button,button.getBoundingClientRect?.()]);

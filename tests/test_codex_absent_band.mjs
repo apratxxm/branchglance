@@ -65,8 +65,8 @@ const sampleFree = (checkedMinutesAgo, extra = {}) => ({
   assert.equal(view.hasValue, false);
   assert.equal(view.absent, true);
   T.renderResets([provider]);
-  assert.equal(node("#r0-fiveHour-left").title, "No 5-hour limit on this plan");
-  assert.doesNotMatch(node("#r0-fiveHour-left").title, /No live reading/);
+  assert.equal(node("#r0-fiveHour-left").getAttribute('aria-description'), "No 5-hour limit on this plan");
+  assert.doesNotMatch(node("#r0-fiveHour-left").getAttribute('aria-description'), /No live reading/);
 }
 
 // 2. A failed read (no absent flag, no percent) keeps the saved last-known value.

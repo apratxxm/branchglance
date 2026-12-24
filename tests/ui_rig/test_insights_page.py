@@ -333,7 +333,7 @@ def test_unpriced_usage_is_never_shown_as_zero(page):
     expect(page.locator(f"{ui.INSIGHTS} .i-hl")).to_contain_text("priced part")
 
 
-TIP = "At least this much. Some usage could not be fully priced."
+TIP = "partly priced"
 
 
 @pytest.mark.parametrize("flag", [1, 2], ids=["unpriced row", "lower bound"])
@@ -358,10 +358,10 @@ def test_a_partly_priced_item_is_marked_as_a_floor(page, flag):
     other = page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']:not([data-s='m:Opus 5.6'])").first
     expect(other.locator(".v")).not_to_contain_text("+")
     other.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(tip).not_to_contain_text("At least")
+    expect(tip).not_to_contain_text(TIP)
     assert page.locator(f"{ui.INSIGHTS} .li[aria-label*='could not be fully priced']").count() >= 1
     expect(page.locator(HERO_VALUE)).to_have_text(re.compile(r"\+$"))
-    expect(page.locator(HERO_VALUE)).to_have_attribute("title", TIP)
+    assert not page.locator(f"{ui.INSIGHTS} [title]").count()
     for text in page.locator(f"{ui.INSIGHTS} .li b").all_inner_texts():
         assert text.startswith("$"), text
 
@@ -441,7 +441,7 @@ def test_untrusted_model_and_chat_names_stay_text(page):
     model = page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']").first
     assert hostile[0] in model.get_attribute("aria-label")
     model.dispatch_event("pointerover", {"pointerType": "mouse"})
-    assert hostile[0] in page.locator(f"{ui.INSIGHTS} .i-tip b").text_content()
+    assert hostile[0] in page.locator(f"{ui.INSIGHTS} .i-tip .tn").text_content()
     assert page.locator(f"{ui.INSIGHTS} img").count() == 0
 
 
@@ -485,7 +485,7 @@ def test_results_split_the_line_and_the_head_counts_them(page):
     rest = head.inner_text()
     lead = page.locator(f"{WORK} .lb[data-s='k:Lead']")
     lead.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(page.locator(f"{ui.INSIGHTS} .i-tip b")).to_have_text("Lead")
+    expect(page.locator(f"{ui.INSIGHTS} .i-tip .tn")).to_have_text("Lead")
     assert head.inner_text() == rest
     expect(row.locator(".hi")).to_contain_text("high")
 
@@ -588,9 +588,8 @@ def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
     })""")
     assert len(shown) == 3
     for label in shown:
-        assert 11 <= label["size"] <= 11.5, shown
+        assert label["size"] == 14, shown
         assert label["hidden"] or label["over"] <= .5, shown
-        assert label["width"] > 110 or label["size"] < 11.2, shown
 
 
 # Everything on the page except the tooltip: what the pointer must leave alone.
@@ -617,7 +616,11 @@ def test_hover_and_focus_change_only_the_tooltip(page, kept):
         item = page.locator(f"{ui.INSIGHTS} {selection}").first
         item.dispatch_event("pointerover", {"pointerType": "mouse"})
         page.wait_for_timeout(120)
-        expect(page.locator(TIPBOX)).to_be_visible()
+        # Filtered to Opus, Codex reads "Codex none", which leaves a tooltip nothing to add.
+        if kept and '"p:"' in selection:
+            expect(page.locator(TIPBOX)).to_be_hidden()
+        else:
+            expect(page.locator(TIPBOX)).to_be_visible()
         assert page.evaluate(PAGE_STATE) == before, selection
     page.locator(f"{ui.INSIGHTS} .i-hero").dispatch_event("pointerover", {"pointerType": "mouse"})
     expect(page.locator(TIPBOX)).to_be_hidden()
@@ -627,7 +630,7 @@ def test_hover_and_focus_change_only_the_tooltip(page, kept):
     before = plain()
     page.keyboard.press("ArrowRight")  # keyboard focus: the same rule as the pointer
     name = page.evaluate("document.activeElement.getAttribute('aria-label')")
-    expect(page.locator(f"{TIPBOX} b")).to_have_text(name)
+    expect(page.locator(f"{TIPBOX} .tn")).to_have_text(name)
     assert plain() == before
     page.keyboard.press("Enter")
     expect(page.locator(CHIPS)).to_have_count(2 if kept else 1)
@@ -788,8 +791,10 @@ def test_each_kind_of_work_says_how_many_agents_did_it(page):
     opus = agents_of(data, "review", lambda model: model == "claude-opus-5-6")
     expect(review.locator(".ct")).to_have_text(opus)
     expect(review).to_have_attribute("aria-label", re.compile(f"^Review, {opus}"))
+    # The row already says the count, so its tooltip does not say it again.
     review.dispatch_event("pointerover", {"pointerType": "mouse"})
-    expect(page.locator(TIPBOX)).to_contain_text(opus)
+    expect(page.locator(TIPBOX)).to_contain_text("Review")
+    expect(page.locator(TIPBOX)).not_to_contain_text("agent")
     # A part of an answer has no count.
     click(page, '.i-px [data-s="x:0"]')
     expect(review.locator(".ct")).to_have_text("")
@@ -855,7 +860,7 @@ def test_a_chats_share_past_100k_follows_the_selections(page):
             before, after = share(chat), share(chat, model)
             if after is None or before == after or page.locator(f"{ui.INSIGHTS} .li[data-s='{selection}']").count() == 0:
                 continue
-            said = re.search(r"(\d+)% spent past 100K", hover_tip(page, selection))
+            said = re.search(r"(\d+)% past 100K", hover_tip(page, selection))
             if said:
                 assert abs(int(said[1]) - after) <= 1, (name, chat, said[1], before, after)
                 checked += 1
@@ -879,7 +884,8 @@ def test_a_title_without_spaces_wraps_inside_the_tooltip(page):
 
 def test_a_kinds_results_follow_a_chosen_line(page):
     settle(page)
-    ended = r"\d+ done.*|\d+ to fix.*|\d+ blocked.*"
+    # The tooltip names one outcome, the worst: review findings by severity, else how jobs ended.
+    ended = r"(\d+) (done|to fix|blocked|high|medium|low)"
     lines = page.locator(f"{WORK} g[data-s^='r:']").evaluate_all("els => els.map(e => e.dataset.s)")
     checked = 0
     for line in lines:
@@ -891,8 +897,8 @@ def test_a_kinds_results_follow_a_chosen_line(page):
         expect(page.locator(CHIPS)).to_have_count(1)
         part, alone = re.search(ended, hover_tip(page, kind)), sum(1 for other in lines if other.endswith("|" + line.split("|")[1])) == 1
         if whole and not alone:
-            assert not part or part[0] != whole[0], (line, whole[0])
-            checked += 1
+            assert not part or part[2] != whole[2] or int(part[1]) <= int(whole[1]), (line, whole[0], part[0])
+            checked += not part or part[0] != whole[0]
         page.locator(CHIPS).first.dispatch_event("click")
         expect(page.locator(CHIPS)).to_have_count(0)
     assert checked

@@ -108,7 +108,7 @@ def test_compact_quota_cells_do_not_overlap_at_328px(page):
     expect(left).to_contain_text("12m ago")
     weekly_countdown = page.locator("#r1-weekly-cd")
     expect(weekly_countdown).to_have_text("")
-    expect(left).to_have_attribute("title", re.compile(r"resets in 6d 23h", re.I))
+    expect(left).to_have_attribute("aria-description", re.compile(r"resets in 6d 23h", re.I))
     assert re.search(r"resets in 6d 23h", left.locator(".sr-only").inner_text(), re.I)
     layout = page.evaluate("""() => {
       const row=document.querySelector('#r1-weekly-row'), left=document.querySelector('#r1-weekly-left'), age=left.querySelector('i');
@@ -305,7 +305,7 @@ def test_locked_widget_dims_recenter_and_explains_why(page):
     page.evaluate("() => window.tokenTrackerSetWidgetLock({locked: true, expanded: true, revision: 1000000})")
     recenter = page.locator("#window-recenter")
     expect(recenter).to_have_attribute("aria-disabled", "true")
-    expect(recenter).to_have_attribute("title", "Position is held. Turn off Hold position in Settings to move the widget.")
+    expect(recenter).to_have_attribute("aria-label", re.compile(r"Position is held; turn off Hold position in Settings"))
     assert recenter.evaluate("el => el.disabled && Number.parseFloat(getComputedStyle(el).opacity) < 1")
 
 

@@ -20,13 +20,21 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 ## Text
 
-- **Three sizes on Insights, Settings and their pages (checked):** 30 px for the one headline number, 14 px for everything you read, 12 px for notes and axis labels.
-- **One exception, 11 px (checked):** panel summaries and the cost-part labels, which are secondary to the figures beside them. Never smaller.
+- **Four sizes on Insights, Settings and their pages (checked):** 30 px for the one headline number, 15 px for the Insights header buttons, 14 px for everything you read, 12 px for notes and axis labels.
+- **On screen at 100% scaling (measured):** Insights names and figures are at least 11 px, secondary text at least 10. The page is drawn at three quarters and Insights zooms 1.12 on top, so 14 px reads as 11.8 and 12 px as 10.1. Header and tooltip text skip that zoom.
 - The widget's chat list has its own sizes.
 - **One weight step:** 600 for values and headings, 400 to 500 for the rest.
 - **No eyebrows (checked).** No small capitals or letter-spaced labels above a heading.
 - **No subtext that repeats the label.** Add a second line only for a consequence someone would not guess. Settings text is short or absent.
 - Numbers use fixed-width digits, so they don't jitter.
+
+## Tooltips
+
+- **None anywhere in the compact widget, closed or open, or in its question sheet (checked).** What can't be shown goes to the screen-reader label or description. A failure the user must act on is a visible line.
+- **Two lines at most:** the name with its figure in bold, then one or two facts. Commas, short words, no sentences that fit in fewer.
+- Near-black, only as wide as its text and at most 200 px. It does not cover what it describes or leave the page.
+- Insights and Settings use the page's own tooltip, never a `title` attribute.
+- Don't repeat what is already on screen.
 
 ## Layout
 
