@@ -320,7 +320,6 @@ const InsightsPage=(()=>{
   // In cost view a group made only of unpriced rows has no known amount; it is never shown as $0.
   const unpriced=rows=>cost&&rows.length>0&&rows.every(f=>f.usd==null);
   // Partly priced: the figure is only a floor. A group with no price at all shows no figure.
-  const TIP="At least this much. Some usage could not be fully priced.";
   const floor=rows=>{if(!cost||unpriced(rows))return false;const t=C.totals(rows,true);return t.missing||t.atLeast;};
   // Every tooltip has at most two lines: a name and its figure, then up to two facts (already escaped).
   const tipMarkup=(name,figure="",facts=[])=>`<span class="t1"><span class="tn">${esc(name)}</span>${figure?`<b>${esc(figure)}</b>`:""}</span>${facts.length?`<span class="t2">${facts.join(", ")}</span>`:""}`;
