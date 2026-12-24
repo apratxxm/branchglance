@@ -1006,16 +1006,14 @@ function jumpToWaiting() {
 }
 function renderRunwayCounts(counts) {
   const nodes=[$('#notch-counts'),...[$('#compact-counts')]].filter(Boolean);if(!nodes.length)return;
-  if(!counts){for(const node of nodes){if(node._runwayCountHTML!==''){node.innerHTML='';node._runwayCountHTML='';}if(node.title)node.title='';if(node.getAttribute?.('aria-label'))node.removeAttribute?.('aria-label');}return;}
+  if(!counts){for(const node of nodes){if(node._runwayCountHTML!==''){node.innerHTML='';node._runwayCountHTML='';}if(node.getAttribute?.('aria-label'))node.removeAttribute?.('aria-label');}return;}
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
   const chatsWord=counts.roots===1?'chat':'chats';
   const label=stale?'Live job status unavailable':counts.roots+' active chat'+(counts.roots===1?'':'s')+', '+counts.total+' active subagent'+(counts.total===1?'':'s')+', '+counts.waiting+' waiting';
-  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'" title="'+value+' '+meaning+(jump?' · click to show':'')+'"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
+  const badge=(slot,value,unit,tone,path,meaning,visible=true)=>{if(unit==='chat'||unit==='chats')meaning=value===1?'active chat':'active chats';const hidden=visible?'':' aria-hidden="true"';const jump=slot==='waiting'&&visible?' data-action="jump-waiting" role="button" tabindex="0"':'';return '<span data-count-slot="'+slot+'" class="runway-count runway-count-'+slot+' t-'+tone+(visible?'':' is-empty')+'"'+hidden+jump+' aria-label="'+value+' '+meaning+(jump?', show the next':'')+'"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="'+path+'"/></svg><span class="count-value">'+(visible?value:'')+'</span><span class="count-unit">'+(visible?unit:'')+'</span></span>';};
   const html=stale?'<span class="runway-jobs-stale">Jobs stale</span>':badge('groups',counts.roots,chatsWord,'mute','M2.5 3.2h11v7.3H8L5 13v-2.5H2.5z',chatsWord,counts.roots>0)+badge('active',counts.total,'active','mute','M3.5 2.5v9h5.3M3.5 5h5.3M9.1 5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0M9.1 11.5a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0',counts.total===1?'active subagent':'active subagents',counts.total>0)+badge('waiting',counts.waiting,'waiting','attn','M2.3 8a5.7 5.7 0 1 0 11.4 0a5.7 5.7 0 1 0-11.4 0M8 5v3.4M8 10.9v.01','waiting',Boolean(counts.waiting));
   for(const node of nodes){
     if(node._runwayCountHTML!==html){node.innerHTML=html;node._runwayCountHTML=html;}
-    // Each badge says its own count; the box only needs to say why there are none.
-    const hint=stale?label:'';if(node.title!==hint)node.title=hint;
     if(node.getAttribute?.('aria-label')!==label)node.setAttribute('aria-label',label);
   }
 }
@@ -2449,7 +2447,6 @@ function renderUpdatedMarker() {
   const stale=dataIsStale(),text=stale?"Updated "+ageShort(state.lastOkAt)+" ago":"";
   if(marker.textContent!==text)marker.textContent=text;
   marker.hidden=!stale;
-  if(marker.title!==(stale?"Elapsed times are frozen":""))marker.title=stale?"Elapsed times are frozen":"";
   document.body?.classList?.toggle("data-stale",stale);
 }
 function renderTitle(providers) {

@@ -15,7 +15,9 @@ pytestmark = pytest.mark.ui_rig
 TITLES = """scope => [...document.querySelectorAll(scope)].flatMap(root =>
   [root, ...root.querySelectorAll('*')].filter(e => e.getAttribute('title') || e.localName === 'title')
     .map(e => e.outerHTML.slice(0, 120)))"""
-OPEN_LIST = "#chats-head, #chat-list, #quiet-line, #popover"
+# The agents view has no tooltip of either kind: the browser's, or the page's own data-tip.
+ANY_TIPS = TITLES.replace("e.getAttribute('title') ||", "e.getAttribute('title') || e.hasAttribute('data-tip') ||")
+OPEN_LIST = "#chats-head, #chat-list, #quiet-line, #popover, #notch-counts, #compact-counts, #updated-marker"
 
 # The tooltip's box against its item, its page and its own two lines.
 TIP = """item => {
@@ -50,19 +52,26 @@ def test_the_open_list_has_no_title_before_or_after_an_update(page):
       Object.assign(by('a1'), {model: 'claude-haiku-5-5', contextTokens: 120000, contextWindow: 200000, agentName: 'An agent with a very long name '.repeat(4)});
       Object.assign(by('b1'), {status: 'needs input', executionStatus: 'waiting', pendingQuestion: 'Which one?', pendingOptions: ['First', 'Second'], pendingQuestionAt: new Date().toISOString()});
       Object.assign(by('c'), {status: 'failed', executionStatus: 'failed'});
+      Object.assign(by('d'), {status: 'compacting', executionStatus: 'compacting', compactionStartedAt: now});
       window.__renderTrees();
     }""")
     page.clock.run_for(1000)
     assert page.locator("#chat-list .runway-context-used").count() and page.locator('#chat-list [data-action="runway-question"]').count()
-    assert page.evaluate(TITLES, OPEN_LIST) == []
+    assert page.locator("#notch-counts .runway-count, #compact-counts .runway-count").count()
+    assert page.evaluate(ANY_TIPS, OPEN_LIST) == []
+    for key in ("Claude:a", "Claude:b", "Claude:d"):
+        page.evaluate("key => window.__tokenTrackerTest.setTree(key)", key)
+        page.clock.run_for(1000)
+        assert page.locator(f'#chat-list > .chat[data-key="{key}"]:not(.is-folded) .ag').count(), key
+        assert page.evaluate(ANY_TIPS, OPEN_LIST) == [], key
     page.locator('#chat-list [data-action="runway-question"]').first.dispatch_event("click")
     expect(page.locator("#popover")).to_be_visible()
-    assert page.evaluate(TITLES, OPEN_LIST) == []
+    assert page.evaluate(ANY_TIPS, OPEN_LIST) == []
     page.evaluate("""() => { const chats = window.__trees.chats;
       for (const c of chats) Object.assign(c, {tokens: 900000, toolCalls: 40, updatedAt: new Date().toISOString()});
       chats.push(window.__trees.chat('late', 'a', 0)); window.__renderTrees(); }""")
     page.clock.run_for(2000)
-    assert page.evaluate(TITLES, OPEN_LIST) == []
+    assert page.evaluate(ANY_TIPS, OPEN_LIST) == []
 
 
 def test_insights_has_no_native_title_and_every_tooltip_fits(page):
@@ -118,7 +127,7 @@ def test_a_long_hostile_name_stays_text_on_one_line(page):
     assert page.locator(f"{ui.INSIGHTS} img").count() == 0 and not page.evaluate("window.__injected || false")
 
 
-def test_an_unpriced_items_tooltip_says_unpriced_and_no_share(page):
+def test_an_unpriced_row_has_no_tooltip_that_only_repeats_it(page):
     def unprice(data):
         at = {column: i for i, column in enumerate(data["columns"])}
         for row in data["rows"]:
@@ -130,7 +139,8 @@ def test_an_unpriced_items_tooltip_says_unpriced_and_no_share(page):
     open_insights(page)
     pick_metric(page, "cost")
     page.locator(f"{ui.INSIGHTS} .lb[data-s='m:Opus 5.6']").dispatch_event("pointerover", {"pointerType": "mouse"})
-    assert page.locator(TIPBOX).inner_text().split() == ["Opus", "5.6", "unpriced"]
+    # The row already says "Opus 5.6 unpriced", so there is nothing to add.
+    expect(page.locator(TIPBOX)).to_be_hidden()
 
 
 def test_a_failed_answer_says_why_in_one_line(page):

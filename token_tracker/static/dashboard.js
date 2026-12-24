@@ -659,9 +659,9 @@ const InsightsPage=(()=>{
   // A note's tooltip is the short form; a screen reader is told the whole of it.
   const noteHTML=n=>{
     const lines=n.tip?historyTip(n.tip):n.short,full=n.tip?n.tip.join(", "):n.title;
-    const hint=lines?` tabindex="0" data-tip="${esc(lines.filter(Boolean).join("\n"))}"`:"",said=lines&&full?`<span class="sr-only">. ${esc(full)}</span>`:"";
+    const hint=lines?` tabindex="0" data-tip="${esc(lines.filter(Boolean).join("\n"))}"`:"",said=full?`<span class="sr-only">. ${esc(full)}</span>`:"";
     if(n.fail)return `<span class="dash-fail"${hint}>${esc(n.text)}${said}</span>${n.detail?`<span class="dash-fail-time">${esc(n.detail)}</span>`:""}`;
-    return lines?`<span class="i-hist"${hint}>${esc(n.text)}${said}</span>`:esc(n.text);
+    return lines?`<span class="i-hist"${hint}>${esc(n.text)}${said}</span>`:esc(n.text)+said;
   };
   const note=()=>view.notes.length?`<span class="i-note">${view.notes.map(noteHTML).join(", ")}</span>`:"";
   function planHTML(){
@@ -766,11 +766,14 @@ const InsightsPage=(()=>{
     const extra=(panels[item.closest(".i-p")?.dataset.id]?.say?.(s,true)||"").replace(/^, /,"");
     // A count already beside the row is not said again, and a part of an answer shows its own share.
     const agents=item.classList.contains("rs")||$(".ct",item)?.textContent?"":agentsOf(s,o);
-    return tipMarkup(label(s),money+(more?"+":""),[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",agents,extra].filter(Boolean).slice(0,2));
+    const name=label(s),figureText=money+(more?"+":""),facts=[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",agents,extra].filter(Boolean).slice(0,2);
+    // A tooltip that only says what the item already shows is left out.
+    if(!facts.length&&item.textContent.includes(name)&&item.textContent.includes(figureText))return "";
+    return tipMarkup(name,figureText,facts);
   }
   function tipShow(){
     const tip=root&&$(".i-tip",root);if(!tip||!hovered)return;
-    tip.innerHTML=hovered.dataset.tip!=null?textTip(hovered.dataset.tip):tipHTML(hovered);tip.hidden=false;tipPlace();
+    tip.innerHTML=hovered.dataset.tip!=null?textTip(hovered.dataset.tip):tipHTML(hovered);tip.hidden=!tip.innerHTML;tipPlace();
   }
   // Above the item, else below it, else beside it, so it never covers what it names or leaves the page. A line in
   // the flow spans half the panel, so there it goes by the pointer.
@@ -1291,11 +1294,11 @@ const InsightsPage=(()=>{
     if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",short:["Use Refresh to retry"],title:"Use Refresh to retry."});}
     if(mode==="full"){
       notes.push(...workNotes(history==="paused"?{...state.breakdown.value,service:{state:"error"}}:state.breakdown.value));
-      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,short:["History starts later"],title:"Usage history starts later than this range."});
+      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
     }else{
-      notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",short:["Not from usage history"],title:"These totals come from recent transcripts, not from usage history."});
+      notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",short:mode==="starting"?["Not from usage history"]:null,title:"These totals come from recent transcripts, not from usage history."});
       if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",short:["Only one figure per day"],title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
-      if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",short:["No shorter model totals"],title:"The daily fallback has no model totals for a shorter window."});
+      if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",title:"The daily fallback has no model totals for a shorter window."});
     }
     const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map();
     return state.lastView={M,mode,range,limits,notes,cost:state.metric==="cost",prices:planPrices()};

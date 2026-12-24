@@ -617,7 +617,11 @@ def test_hover_and_focus_change_only_the_tooltip(page, kept):
         item = page.locator(f"{ui.INSIGHTS} {selection}").first
         item.dispatch_event("pointerover", {"pointerType": "mouse"})
         page.wait_for_timeout(120)
-        expect(page.locator(TIPBOX)).to_be_visible()
+        # Filtered to Opus, Codex reads "Codex none", which leaves a tooltip nothing to add.
+        if kept and '"p:"' in selection:
+            expect(page.locator(TIPBOX)).to_be_hidden()
+        else:
+            expect(page.locator(TIPBOX)).to_be_visible()
         assert page.evaluate(PAGE_STATE) == before, selection
     page.locator(f"{ui.INSIGHTS} .i-hero").dispatch_event("pointerover", {"pointerType": "mouse"})
     expect(page.locator(TIPBOX)).to_be_hidden()
