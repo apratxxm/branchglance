@@ -4,14 +4,6 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
-### Changed
-
-- On Windows the widget has no background panel: the desktop shows between the limit rows, the toolbar and the chat cards. Clicks in those gaps stay on the widget. If Windows refuses, it looks as before.
-
-### Fixed
-
-- Closing a long list of agents under a resting pointer no longer leaves an empty panel between the last chat and the weekly limits.
-
 ## [0.6.0] - 2026-12-24
 
 ### Added
@@ -27,6 +19,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Each chat is a card, with its agents as darker sheets under it. A soft light circles cards that are working, and rests 10 seconds after the pointer leaves.
 - A chat's agents open when the pointer rests on it, one chat at a time. Keyboard focus opens them at once, and a search shows them all.
 - The widget is a quarter smaller, open and closed. At 100% scaling it is 450 px wide, closed or open, so opening it never moves it sideways. Settings is 450 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
+- On Windows the widget has no background panel: the desktop shows between the limit rows, the toolbar and the chat cards. Clicks in those gaps stay on the widget. If Windows refuses, it looks as before.
 - The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Refresh and Lock left the toolbar. Refresh stays in the tray menu, and Lock is now **Hold position** in Settings.
 - A partly priced cost is marked with `+`. A plan value that can only be a floor says "at least", and names the plan when another has no price.
@@ -36,6 +29,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- Closing a long list of agents under a resting pointer no longer leaves an empty panel between the last chat and the weekly limits.
 - Agents are nested under the agent that started them, and a chat over its context limit says so.
 - A running T3 Code agent is linked to its parent sooner.
 - A chat and its agents stay running through one long tool call. An interrupted chat no longer keeps its agents running.
