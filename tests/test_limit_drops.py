@@ -96,3 +96,70 @@ def test_the_meter_the_keepalive_and_the_reset_watcher_all_see_the_drop(tmp_path
     assert lr.claude_limit_sample().weekly_percent == 1
     service = lr.LimitResetService(sources={}, senders={}, state_path=tmp_path / "state.json", policies=POLICIES)
     assert service._claude_account_sample("org-a", now).weekly_percent == 1
+
+
+def payload(used, reset=None, limits=None):
+    window = {"utilization": used, "resets_at": reset}
+    body = {"five_hour": window}
+    if limits:
+        body["limits"] = [{"kind": "session", "percent": used, "resets_at": reset}]
+    return body
+
+
+def test_only_zero_is_usable_without_a_reset_time():
+    for limits in (False, True):
+        window = sl.parse_live_usage(payload(0, limits=limits), observed_at=NOW)["five_hour"]
+        assert window["crossCheckPassed"] and window["resets_at"] is None
+        assert not sl.parse_live_usage(payload(3, limits=limits), observed_at=NOW)["five_hour"]["crossCheckPassed"]
+    contradicted = payload(0)
+    contradicted["limits"] = [{"kind": "session", "percent": 0, "resets_at": iso(NOW + 3600)}]
+    assert not sl.parse_live_usage(contradicted, observed_at=NOW)["five_hour"]["crossCheckPassed"]
+
+
+def five(bound=(), other=(), monkeypatch=None):
+    files = [{"five_hour": item} for item in other]
+    if monkeypatch is not None:
+        monkeypatch.setattr(sl, "read", lambda path, **kw: files[path] if isinstance(path, int) else {})
+    empty = {"fiveHour": None, "weekly": None, "fiveHourPercent": None, "weeklyPercent": None, "observedAt": None}
+    usage = sl.merge_usage(empty, paths=list(range(len(files))), now=NOW, identity_fingerprint="a" * 64,
+                           extra_samples=[{"five_hour": item} for item in bound])
+    return usage["fiveHourPercent"], usage["fiveHour"]
+
+
+def test_a_newer_zero_without_a_reset_time_clears_the_older_window(monkeypatch):
+    old, cleared = reading(100, NOW - 300, NOW + 3600), reading(0, NOW - 30, None)
+    assert five([old, cleared]) == (0, None)
+    sl._BOUND_SEEN.clear()
+    assert five([cleared, old]) == (0, None)
+    # Neither an older reading nor an idle session repeating the old window brings it back.
+    assert five([old]) == (0, None)
+    assert five(other=[reading(100, NOW - 5, NOW + 3600)], monkeypatch=monkeypatch) == (0, None)
+    # A later window, and then the account's next figure, take over.
+    assert five([cleared], [reading(4, NOW - 5, NOW + 17000)], monkeypatch=monkeypatch) == (4, NOW + 17000)
+    assert five([reading(7, NOW - 2, NOW + 17000)], monkeypatch=monkeypatch) == (7, NOW + 17000)
+    assert five([cleared], monkeypatch=monkeypatch) == (7, NOW + 17000)
+
+
+def test_an_older_zero_does_not_clear_a_newer_figure():
+    assert five([reading(0, NOW - 300, None), reading(20, NOW - 30, NOW + 3600)]) == (20, NOW + 3600)
+
+
+def test_a_cleared_window_reaches_the_meter_and_is_not_restored_from_the_remembered_one(tmp_path, monkeypatch):
+    import time
+    from token_tracker import server
+    now = time.time()
+    reset_scenario(tmp_path, monkeypatch, now)
+    config = Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+    document = json.loads(config.read_text(encoding="utf-8"))
+    document["cachedUsageUtilization"]["utilization"] = {"seven_day": {"utilization": 0, "resets_at": None}}
+    config.write_text(json.dumps(document), encoding="utf-8")
+    weekly = providers.ClaudeLimitsProvider(str(tmp_path)).snapshot()["weekly"]
+    assert (weekly["percent"], weekly["resetAt"], weekly["reset"]) == (0, None, "available now")
+    service = lr.LimitResetService(sources={}, senders={}, state_path=tmp_path / "state.json", policies=POLICIES)
+    assert service._claude_account_sample("org-a", now).weekly_percent == 0
+    # The server's remembered 100% goes, so it cannot come back once the 0% reading ages out.
+    fast = server.FastClaudeLimits()
+    fast._remember_locked({"weekly": {"percent": 100, "resetAt": int(now) + 86400}, "limitsUpdatedAt": iso(now - 300)})
+    assert "weekly" in fast.retained
+    fast._remember_locked({"weekly": weekly, "limitsUpdatedAt": iso(now - 30)})
+    assert "weekly" not in fast.retained

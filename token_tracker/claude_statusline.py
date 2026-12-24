@@ -188,14 +188,18 @@ def parse_live_usage(payload, *, observed_at):
         reset = _reset(raw_reset) if isinstance(raw_reset, str) else None
         if raw_reset is not None and (reset is None or not observed_at - SKEW <= reset <= observed_at + DURATIONS[name] + SKEW):
             continue
-        usable = used is not None and reset is not None and not malformed_limits
+        # 0% with no reset time is a window that has not started (as after a reset); any other
+        # figure without one is unusable.
+        unstarted = used == 0 and raw_reset is None
+        usable = used is not None and (reset is not None or unstarted) and not malformed_limits
         for limit in limits if isinstance(limits, list) else ():
             if not isinstance(limit, dict) or limit.get("kind") != kind:
                 continue
             limit_used, limit_reset = limit.get("percent"), limit.get("resets_at")
             checked_reset = _reset(limit_reset) if isinstance(limit_reset, str) else None
-            if (not _number(limit_used) or used is None or limit_used != used
-                    or checked_reset is None or reset is None or abs(checked_reset - reset) > 60):
+            agrees = (limit_reset is None if unstarted else
+                      checked_reset is not None and reset is not None and abs(checked_reset - reset) <= 60)
+            if not _number(limit_used) or used is None or limit_used != used or not agrees:
                 usable = False
         result[name] = {"used_percentage": used, "resets_at": reset,
                         "receivedAt": observed_at, "source": "claude-live-usage",
@@ -421,15 +425,31 @@ def select(name, other, bound, now, account=None):
     API): in one window the newest observation wins, even when it is lower. The other sources
     (status line, greeting output) carry no trustworthy server time, so they can only raise it,
     and only when observed later. Without a bound reading the higher usage wins, as in choose().
+    A bound reading with no reset time (0%, window not started) clears every older reading.
     """
-    samples = [sample for sample in (*other, *bound) if sample]
-    if not samples:
-        return None
-    window = max(sample["resets_at"] for sample in samples)
-    def same(sample):
-        return bool(sample) and abs(window - sample["resets_at"]) <= 60 and sample["used_percentage"] is not None
     with _BOUND_LOCK:
-        trusted = [sample for sample in (*bound, _BOUND_SEEN.get((account, name))) if same(sample)]
+        seen = _BOUND_SEEN.get((account, name))
+        clear = max((s for s in (*bound, seen) if s and s["resets_at"] is None), key=lambda s: s["receivedAt"], default=None)
+        if clear:
+            # The windows it cleared stay cleared, even when an idle session reports one again later.
+            cleared = set(clear.get("cleared", ()))
+            cleared.update(s["resets_at"] for s in (*other, *bound, seen)
+                           if s and s["resets_at"] is not None and s["receivedAt"] < clear["receivedAt"])
+            def newer(s):
+                return bool(s) and s["resets_at"] is not None and s["receivedAt"] >= clear["receivedAt"]
+            other = [s for s in other if newer(s) and not any(abs(s["resets_at"] - r) <= 60 for r in cleared)]
+            bound = [s for s in bound if newer(s)]
+            seen = seen if newer(seen) else None
+            clear = {**clear, "cleared": tuple(cleared)}
+            if account and not seen:
+                _BOUND_SEEN[(account, name)] = clear
+        samples = [sample for sample in (*other, *bound) if sample]
+        if not samples and not seen:
+            return clear
+        window = max(sample["resets_at"] for sample in (*samples, seen) if sample)
+        def same(sample):
+            return bool(sample) and abs(window - sample["resets_at"]) <= 60 and sample["used_percentage"] is not None
+        trusted = [sample for sample in (*bound, seen) if same(sample)]
         anchor = max(trusted, key=lambda s: (s["receivedAt"], s["used_percentage"]), default=None)
         if anchor and account:
             _BOUND_SEEN[(account, name)] = dict(anchor)
@@ -464,10 +484,13 @@ def merge_usage(desktop, paths=None, now=None, max_age=600, *, org_id=None, cli_
                       [sample.get(name) for sample in bound], now, identity_fingerprint)
         if best:
             result["_" + key + "Selected"] = True
-            result[key] = best["resets_at"] if best["resets_at"] > now else None
-            result[key + "Percent"] = (best["used_percentage"] if best["used_percentage"] is not None and best["resets_at"] > now
+            open_window = best["resets_at"] is None or best["resets_at"] > now
+            result[key] = best["resets_at"] if open_window else None
+            result[key + "Percent"] = (best["used_percentage"] if best["used_percentage"] is not None and open_window
                                         and now - best["receivedAt"] <= max_age else None)
-            if best["resets_at"] <= now:
+            if best["resets_at"] is None:
+                result.pop("lastKnown" + key[0].upper() + key[1:], None)
+            elif not open_window:
                 result["lastKnown" + key[0].upper() + key[1:]] = best["resets_at"]
             if result[key + "Percent"] is not None:
                 selected_times.append(best["receivedAt"])
