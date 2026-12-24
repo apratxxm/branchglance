@@ -1289,7 +1289,8 @@ class LimitResetService:
             return window if unstarted or (_epoch_seconds(window.get("resets_at")) or 0) > now else None
         best_weekly = claude_statusline.select("seven_day", [unexpired(cli)], [unexpired(code), unexpired(live)],
                                                now, identity.fingerprint)
-        weekly = best_weekly["used_percentage"] if best_weekly else None
+        # select() also remembers readings; a remembered window that has ended says nothing about this week.
+        weekly = best_weekly["used_percentage"] if best_weekly and unexpired({"seven_day": best_weekly}) else None
         current = claude_identity.current_identity()
         if not current or current.generation != generation:
             return LimitSample(None, None, now)

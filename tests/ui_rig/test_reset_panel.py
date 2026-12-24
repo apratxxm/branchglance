@@ -159,7 +159,7 @@ def test_rows_show_each_kind_usage_and_the_chats_that_continue(page):
     expect(panel.locator(".rp-title")).to_have_text("Use a Claude reset?")
     expect(panel.locator(".rp-row")).to_have_count(2)
     expect(panel.locator(".rp-row").first).to_contain_text("2 left, expires")
-    expect(panel.locator(".rp-quiet")).to_have_text("5-hour 43%, weekly 12%. This will also continue 3 chats")
+    expect(panel.locator(".rp-quiet")).to_have_text("5-hour 43%, weekly 12% used. This will also continue 3 chats")
     assert page.evaluate("document.querySelectorAll('.widget [title]').length") == 0
     use(page, 1)
     assert calls(page, "reset_use") == ["t2"]

@@ -478,9 +478,13 @@ class CodexAppServer:
         with self._persistent_lock:
             if timeout is not None:
                 self.timeout = timeout
-            self._ensure_persistent()
-            self._initialize_persistent()
-            return self._persistent_request(method, params or {})
+            try:
+                self._ensure_persistent()
+                self._initialize_persistent()
+                return self._persistent_request(method, params or {})
+            except Exception:
+                self._discard_persistent()
+                raise
 
     def read_thread(self, thread_id: str, *, include_turns: bool = False) -> dict[str, Any]:
         """Read one thread's current runtime status, without hydrating history by default."""

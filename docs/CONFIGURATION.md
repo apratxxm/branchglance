@@ -20,7 +20,7 @@ A provider sometimes grants a reset that refills a usage limit early. With Claud
 
 A reset is used only when you confirm it, and it can't be returned. Another app can still spend the same reset at the same moment. Using one is available in the Windows widget; macOS shows the count only.
 
-Before sending, Branchglance saves the request in its state folder (`limit-reset-claude.json` or `limit-reset-codex.json`): a hashed account key, the reset's id, the request id, its kind, expiry and count, and the time. It stays until the result is known. If a reply is lost, you can only repeat that same request, or stop retrying it after a warning.
+Before sending, Branchglance saves the request in its state folder (`limit-reset-claude.json` or `limit-reset-codex.json`): a hashed account key, the reset's id, the request id, its kind, title, description, expiry and count, and the time. It stays until the result is known. If a reply is lost, you can only repeat that same request, or stop retrying it after a warning.
 
 ## Claude status line helper
 

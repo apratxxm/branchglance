@@ -2769,7 +2769,7 @@ function resetButton(label,className,act,{armed=false,disabled=false}={}) {
 function resetUsageLine(offer) {
   const usage=offer.usage||{},parts=[['5-hour',usage.fiveHour],['weekly',usage.weekly]].filter(([,value])=>safeNumber(value)!=null).map(([label,value])=>label+' '+Math.round(value)+'%');
   const chats=safeNumber(offer.continues)||0;
-  return [parts.join(', '),chats>0?'This will also continue '+chats+(chats===1?' chat':' chats'):''].filter(Boolean).join('. ');
+  return [parts.length?parts.join(', ')+' used':'',chats>0?'This will also continue '+chats+(chats===1?' chat':' chats'):''].filter(Boolean).join('. ');
 }
 function resetRow(provider,row,locked) {
   const at=safeNumber(row.expiresAt),left=safeNumber(row.left);
@@ -2785,7 +2785,8 @@ function renderResetPanel() {
   const provider=resetPanel.provider,flow=resetFlow(provider),view=flow.view,locked=flow.flying;
   const inside=node.contains?.(document.activeElement);
   node.textContent='';node.hidden=false;node.className='reset-panel provider-'+provider;
-  const title=resetNode('h2','rp-title','Use a ',resetNode('span','rp-provider',resetName(provider)),' reset?');
+  const asks=view.type!=='message'||(view.offer?.resets||[]).length>0;
+  const title=resetNode('h2','rp-title',asks?'Use a ':'',resetNode('span','rp-provider',resetName(provider)),asks?' reset?':' reset');
   title.id='reset-title';node.append(title);
   const note=text=>{if(text)node.append(resetNode('p','rp-note',String(text)));};
   const offer=view.offer,rows=offer?.resets||[],close=()=>closeResetPanel({restoreFocus:true});

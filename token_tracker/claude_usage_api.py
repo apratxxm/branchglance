@@ -457,6 +457,14 @@ class ClaudeUsageRefresher:
                 return {}
             return {key: dict(value) for key, value in self._sample.items()}
 
+    def needs_sign_in(self):
+        """True when Claude Code's saved sign-in is missing, expired, too narrow or was refused."""
+        credentials = _credentials()
+        with self._lock:
+            fingerprint = self._observe(credentials)
+            return bool(not credentials or not fingerprint or credentials[1] <= (self.clock() + 60) * 1000
+                        or "user:profile" not in credentials[2] or self._rejected == fingerprint)
+
     def read_resets(self, identity):
         """(block, read_at) of the last well-bound reset list, ids included, or None.
 

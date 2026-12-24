@@ -42,7 +42,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - The list no longer sits off to the side when the widget is opened just as the app starts.
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.
-- A Claude limit that drops before its reset time, such as after a used limit reset, shows at once instead of keeping the old figure.
+- A Claude limit that drops before its reset time, such as after a used limit reset, shows as soon as Claude Code or live usage reports it, instead of keeping the old figure.
 - The line beside a nested subagent is drawn only when another card at that level follows.
 - Usage history: a finished Codex file no longer holds back its chat's next file, and setting the clock back no longer stalls checks.
 
