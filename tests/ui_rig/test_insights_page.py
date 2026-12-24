@@ -927,18 +927,30 @@ def test_the_multiple_names_the_plan_it_counted_when_another_has_no_price(page):
 
 def test_a_chosen_midnight_hour_never_turns_into_its_day(browser, server):
     from conftest import _rig_context
-    # A zone on the whole hour, so midnight starts both an hour and a day.
-    context, page, errors = _rig_context(browser, server, {"width": 720, "height": 608}, timezone_id="Etc/GMT+7")
-    try:
+    used = f"{ui.INSIGHTS} [data-id=days] g[data-s^='b:']:has(.gh rect:not([height='0']))"
+
+    def last_24_hours(zone):
+        context, page, errors = _rig_context(browser, server, {"width": 720, "height": 608}, timezone_id=zone)
         page.goto(server + "/runway.html?review=1&capture=tree")
         page.wait_for_function("window.__tokenTrackerTest && document.querySelector('#dashboard-open')")
         page.evaluate("() => { const t = window.__tokenTrackerTest; document.addEventListener('click', t.handleClick); document.addEventListener('keydown', t.handleKey); }")
         settle(page)
         pick_range(page, "24h")
-        bars = page.locator(f"{ui.INSIGHTS} [data-id=days] g[data-s^='b:']")
-        midnight = [s for s, name in bars.evaluate_all("els => els.map(e => [e.dataset.s, e.getAttribute('aria-label') || ''])") if name.startswith("12 AM")]
-        if not midnight:
-            pytest.skip("no usage in the midnight hour of the sample data")
+        return context, page, errors
+
+    # Midnight starts both an hour and a day, but which hours have usage depends on the time of day. So
+    # find an hour with usage in UTC, then use the whole-hour zone where that hour is midnight.
+    context, page, _ = last_24_hours("UTC")
+    try:
+        clock, half = page.locator(used).first.get_attribute("aria-label").split()[:2]
+    finally:
+        context.close()
+    hour = int(clock) % 12 + (12 if half.startswith("PM") else 0)
+    zone = "UTC" if not hour else f"Etc/GMT+{hour}" if hour <= 12 else f"Etc/GMT-{24 - hour}"
+    context, page, errors = last_24_hours(zone)
+    try:
+        midnight = [s for s, name in page.locator(used).evaluate_all("els => els.map(e => [e.dataset.s, e.getAttribute('aria-label') || ''])") if name.startswith("12 AM")]
+        assert midnight, zone
         page.locator(f"{ui.INSIGHTS} g[data-s='{midnight[0]}']").first.dispatch_event("click")
         expect(page.locator(CHIPS)).to_have_count(1)
         pick_range(page, "7d")
