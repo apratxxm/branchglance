@@ -34,7 +34,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 ### Collapsed
 
-On Windows, the collapsed widget is 450 px wide at 100% scaling, the same width as when open. It is a thin card with:
+On Windows, the collapsed widget is 450 px wide at 100% scaling, the same width as when open. It has no panel behind it on Windows, so the desktop shows between its three strips:
 
 - the local time (12- or 24-hour, set in Settings)
 - live chat counts
@@ -44,7 +44,7 @@ On macOS, the widget collapses into the notch instead. See the [macOS guide](../
 
 <p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="600"></p>
 
-Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on.
+Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on. The chats open as separate cards. The gaps between them are still part of the widget: a click there does not reach the window behind.
 
 ### Expanded
 

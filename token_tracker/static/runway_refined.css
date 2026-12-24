@@ -893,3 +893,18 @@ body.runway-refined.runway-compact[data-notch-mode="rest"]:not(.phone) .widget .
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list :is(.runway-context-used,.runway-context-total,.runway-refined-cache,.runway-context-cost,.runway-workspace,.runway-path-leaf,.runway-activity,.runway-refined-elapsed){font-size:13.5px}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row .runway-workspace.runway-activity{font-size:13.5px}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-banked.rr-banked:not([hidden]){font-size:13.5px}
+
+/* A list shorter than the window (held under a resting pointer) ends where its cards do; the weekly row follows. */
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .widget>.layout{flex:0 1 auto}
+
+/* See-through window (the Windows app adds the class): no panel behind the widget, so the desktop shows between
+   the quota rows, the toolbar and the cards. Each of those, and any note in the list, has its own solid backing. */
+html:has(>body.see-through){background:transparent}
+body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) :is(.widget,.layout){background:transparent;box-shadow:none;border-radius:0}
+body.runway-refined.runway-compact.see-through:not(.phone) .widget>:is(.resets,.weekly-resets){background:#000;border-radius:5px}
+body.runway-refined.runway-compact.see-through:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .titlebar.compact-toolbar{border-radius:5px;box-shadow:inset 0 1px 0 rgb(81 65 118),inset 1px 0 0 rgb(57 54 77),inset -1px 0 0 rgb(52 64 92),inset 0 -1px 0 rgb(57 54 77)}
+/* The open toolbar no longer runs into the list: its last 4px are a gap. Its height stays, so the sizing does. */
+body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) .widget .titlebar.compact-toolbar{border-bottom:4px solid transparent;background-clip:padding-box;border-radius:5px/5px 5px 9px 9px}
+body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) :is(#chat-list>:not(.chat),.chats-head.searching,.quiet-line){background:#000;border-radius:14px}
+body.runway-refined.runway-compact.see-through[data-notch-mode="inspect"]:not(.phone) #chat-list>:not(.chat){margin:0 8px 8px}
+body.runway-refined.runway-compact.see-through[data-notch-mode="dashboard"]:not(.phone) .widget{border-radius:8px}

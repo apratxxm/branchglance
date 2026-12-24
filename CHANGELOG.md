@@ -4,6 +4,14 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On Windows the widget has no background panel: the desktop shows between the limit rows, the toolbar and the chat cards. Clicks in those gaps stay on the widget. If Windows refuses, it looks as before.
+
+### Fixed
+
+- Closing a long list of agents under a resting pointer no longer leaves an empty panel between the last chat and the weekly limits.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added

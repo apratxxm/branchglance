@@ -541,6 +541,8 @@ DWMWA_BORDER_COLOR = 34
 DWMWCP_DONOTROUND = 1
 DWMWCP_ROUND = 2
 DWMWA_COLOR_NONE = 0xFFFFFFFE
+DWM_BB_ENABLE = 0x1
+DWM_BB_BLURREGION = 0x2
 
 
 def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
@@ -551,6 +553,46 @@ def _set_dwm_attribute(dwmapi, hwnd_ptr, attribute: int, value: int) -> bool:
     try:
         return dwmapi.DwmSetWindowAttribute(hwnd_ptr, attribute, ctypes.byref(data), ctypes.sizeof(data)) == 0
     except (AttributeError, OSError, ctypes.ArgumentError):
+        return False
+
+
+class _BlurBehind(ctypes.Structure):
+    _fields_ = [("dwFlags", ctypes.c_uint32), ("fEnable", ctypes.c_int32),
+                ("hRgnBlur", ctypes.c_void_p), ("fTransitionOnMaximized", ctypes.c_int32)]
+
+
+def _enable_see_through(window, hwnd) -> bool:
+    """Let the desktop show wherever the page paints nothing. False leaves the window solid.
+
+    DWM then honors the window's alpha: the web view's background is already transparent, and
+    black painted by the host has none. An empty blur region asks for the alpha alone. The window
+    is not layered (unlike TransparencyKey), so the gaps still take the pointer and clicks, and
+    crossing one does not leave the widget.
+    """
+    if hwnd is None:
+        return False
+    try:
+        native = window.native
+        if native.browser.webview.DefaultBackgroundColor.A != 0:
+            return False
+        from System.Drawing import Color
+
+        gdi32 = ctypes.windll.gdi32
+        region = gdi32.CreateRectRgn(0, 0, -1, -1)
+        if not region:
+            return False
+        try:
+            blur = _BlurBehind(DWM_BB_ENABLE | DWM_BB_BLURREGION, 1, region, 0)
+            result = ctypes.windll.dwmapi.DwmEnableBlurBehindWindow(ctypes.c_void_p(hwnd), ctypes.byref(blur))
+        finally:
+            gdi32.DeleteObject(ctypes.c_void_p(region))
+        if result != 0:
+            return False
+        native.BackColor = Color.Black
+        return True
+    except Exception:
+        logging.getLogger(__name__).warning("Could not make the window see-through; keeping it solid",
+                                            exc_info=True)
         return False
 
 
@@ -2047,6 +2089,18 @@ class WidgetApp:
                 exc_info=True,
             )
 
+    def _see_through_main_window(self, *_args) -> None:
+        # Windows compact widget only; anywhere else the page keeps its solid look.
+        if self.notch_mode and self.compact_profile and os.name == "nt":
+            self._see_through = _enable_see_through(self.window, self._native_window_handle())
+
+    def _mark_see_through(self, *_args) -> None:
+        if getattr(self, "_see_through", False):
+            try:
+                self.window.evaluate_js("document.body.classList.add('see-through')")
+            except Exception:
+                logging.getLogger(__name__).warning("Could not show the see-through look", exc_info=True)
+
     def apply_native_window_region(self, *_args) -> None:
         """Round the native window itself with no outline around it.
 
@@ -2064,6 +2118,12 @@ class WidgetApp:
             gdi32 = ctypes.windll.gdi32
             dwmapi = getattr(ctypes.windll, "dwmapi", None)
             hwnd_ptr = ctypes.c_void_p(hwnd)
+            if getattr(self, "_see_through", False):
+                # Rounding brings a shadow and clipping around a rectangle that is not drawn.
+                user32.SetWindowRgn(hwnd_ptr, None, True)
+                _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)
+                _set_dwm_attribute(dwmapi, hwnd_ptr, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)
+                return
             # IsZoomed reflects native title-bar/double-click maximization too.
             is_maximized = bool(user32.IsZoomed(hwnd_ptr))
             if is_maximized:
@@ -4231,6 +4291,8 @@ class WidgetApp:
         if self.notch_mode:
             self.window.events.before_show += self._scale_main_window
         self.window.events.before_show += self._hold_page_size
+        self.window.events.before_show += self._see_through_main_window
+        self.window.events.loaded += self._mark_see_through
         self.window.events.closing += self.on_closing
         # The native Handle does not exist until the GUI backend has loaded.
         self.window.events.loaded += self.apply_native_window_region
