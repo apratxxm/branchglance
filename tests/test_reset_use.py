@@ -4,6 +4,7 @@ Everything here is faked. The guard below fails any test that opens a socket or
 starts a process.
 """
 import json
+import os
 import socket
 import subprocess
 import threading
@@ -1033,3 +1034,49 @@ def test_continue_count_is_for_an_armed_codex_continue():
     assert app._reset_continues("codex") == 2 and app._reset_continues("claude") == 0
     action["armed"] = False
     assert app._reset_continues("codex") == 0
+
+
+@pytest.mark.parametrize("oauth", [{"expiresAt": 1}, {"scopes": ["user:inference"]}])
+def test_an_unusable_claude_sign_in_says_so_when_the_panel_opens(world, tmp_path, oauth):
+    (tmp_path / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "SENTINEL_TOKEN_abc", "expiresAt": (world.now + 3600) * 1000,
+        "scopes": ["user:profile"], **oauth}}))
+    offer = world.service.offer("claude")
+    assert offer["status"] == "sign_in" and offer["message"] == "Open Claude Code to refresh your sign-in."
+    assert world.calls == [] and world.posts == []
+
+
+def test_a_failed_unlock_does_not_hide_the_outcome(world, monkeypatch):
+    offer = world.service.offer("claude")
+    if os.name == "nt":
+        import msvcrt as module
+        name, unlock = "locking", module.LK_UNLCK
+    else:
+        import fcntl as module
+        name, unlock = "flock", module.LOCK_UN
+    real = getattr(module, name)
+
+    def fail_unlock(handle, mode, *rest):
+        if mode == unlock:
+            raise OSError("unlock failed")
+        return real(handle, mode, *rest)
+
+    monkeypatch.setattr(module, name, fail_unlock)
+    assert world.service.use(offer["resets"][0]["token"])["status"] == "reset"
+    assert len(world.posts) == 1
+
+
+def test_a_failed_raw_codex_request_drops_the_connection(monkeypatch):
+    from token_tracker.codex_client import CodexAppServer
+    server, dropped = CodexAppServer.__new__(CodexAppServer), []
+    server.executable, server.timeout, server._persistent_lock = "codex", 5, threading.Lock()
+
+    def fail():
+        raise RuntimeError("initialize timed out")
+
+    monkeypatch.setattr(server, "_ensure_persistent", lambda: None)
+    monkeypatch.setattr(server, "_initialize_persistent", fail)
+    monkeypatch.setattr(server, "_discard_persistent", lambda: dropped.append(True))
+    with pytest.raises(RuntimeError):
+        server.request("account/read")
+    assert dropped == [True]

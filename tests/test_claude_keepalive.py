@@ -624,3 +624,20 @@ def test_malformed_desktop_usage_with_partial_cli_falls_back(tmp_path, monkeypat
     sl.write({"five_hour": {"used_percentage": 12, "resets_at": now + 600, "receivedAt": now}}, tmp_path, now=now, filename=sl.CLI_FILENAME, source="claude-cli", org_id="org-a", identity_fingerprint=lr.claude_identity.account_fingerprint("account-a", "org-a"))
     result = provider.snapshot()
     assert result["fiveHour"]["percent"] == 12 and result["weekly"]["percent"] is None
+
+
+def test_a_remembered_used_up_week_ends_with_its_window(tmp_path, monkeypatch):
+    from token_tracker import claude_identity, claude_usage_api
+    fingerprint = claude_identity.account_fingerprint("account-a", "org-a")
+    identity = claude_identity.Identity("account-a", "org-a", "epoch-a", "", fingerprint, 0)
+    monkeypatch.setattr(claude_identity, "current_identity", lambda: identity)
+    monkeypatch.setattr(lr.claude_statusline, "_BOUND_SEEN", {})
+    monkeypatch.setattr(lr.claude_statusline, "read", lambda *a, **k: {})
+    monkeypatch.setattr(claude_usage_api, "read", lambda identity: {})
+    monkeypatch.setattr(claude_identity, "read_claude_code_usage", lambda *a, **k: {
+        "five_hour": {"resets_at": NOW + 50, "used_percentage": 20, "receivedAt": NOW},
+        "seven_day": {"resets_at": NOW + 100, "used_percentage": 100, "receivedAt": NOW}})
+    watcher = lr.LimitResetService(sources={}, senders={}, state_path=tmp_path / "state.json",
+                                   log_path=tmp_path / "events.jsonl", enabled=True, policies=POLICIES)
+    assert watcher._claude_account_sample("org-a", NOW).weekly_percent == 100
+    assert watcher._claude_account_sample("org-a", NOW + 200).weekly_percent is None

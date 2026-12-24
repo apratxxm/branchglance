@@ -169,11 +169,13 @@ class Store:
                 try:
                     yield
                 finally:
-                    if os.name == "nt":
-                        stream.seek(0)
-                        msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-                    else:
-                        fcntl.flock(stream, fcntl.LOCK_UN)
+                    # Closing the file releases the lock anyway; a failure here must not hide the outcome.
+                    with contextlib.suppress(OSError):
+                        if os.name == "nt":
+                            stream.seek(0)
+                            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                        else:
+                            fcntl.flock(stream, fcntl.LOCK_UN)
 
 
 # --- Reading what a provider grants ---------------------------------------
@@ -449,7 +451,8 @@ class ResetService:
             if found:
                 rows, count, listed = claude_grants(found[0], self.clock())
                 reading = {"rows": rows, "count": count, "listed": listed, "total": None, "at": found[1]}
-            failure = "cooldown" if retry_at else None if reading else "unavailable"
+            failure = ("cooldown" if retry_at else None if reading
+                       else "sign_in" if self.refresher.needs_sign_in() else "unavailable")
             return identity.fingerprint, reading, failure, retry_at
         session = None
         try:
