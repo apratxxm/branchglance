@@ -431,7 +431,7 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
   assert.equal(IC.thinking(old.facts), null);
   assert.equal(IC.peaks(old.facts).size, 0);
   assert.equal(old.jobs[0].end, null);
-  assert.equal(IC.perJob(old.jobs, true), null);
+  assert.equal(IC.perJob(old.jobs, true).value, null);
 
   p.columns = [...COLS, "peak", "thinkTok", "thinkOf"];
   p.rows = [[...p.rows[0], 150000, 40, 100], [...p.rows[1], 720000, 0, 0], [...p.rows[2], null, 10, 100]];
@@ -452,8 +452,9 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
 // ---- cost per finished job
 {
   const job = (end, usd, t = 100, flags = 0) => ({ end, usd, t, flags });
-  assert.equal(IC.perJob([], true), null);
-  assert.equal(IC.perJob([job("unfinished", 5)], true), null, "nothing finished, so no figure");
+  assert.equal(IC.perJob([], true).value, null);
+  assert.deepEqual(IC.perJob([job("unfinished", 5, 100, 1), job(null, 1)], true),
+    { value: null, done: 0, failed: 1, none: 1, atLeast: false }, "nothing finished, so no figure, but what has no result still counts");
   assert.deepEqual(IC.perJob([job("finished", 2), job("finished", 4), job("unfinished", 6), job(null, 50)], true),
     { value: 6, done: 2, failed: 1, none: 1, atLeast: false }, "a failed try is paid for by the finished ones; no result is left out");
   assert.equal(IC.perJob([job("finished", 2), job("finished", 4), job("unfinished", 6)], false).value, 150);

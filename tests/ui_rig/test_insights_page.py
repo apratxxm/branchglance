@@ -1113,18 +1113,118 @@ def test_a_finished_job_costs_what_its_kind_spent_over_what_it_finished(page):
     assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
 
 
-def test_many_jobs_without_a_result_are_said_without_pointing(page):
+def test_many_jobs_without_a_result_are_said_beside_what_reviews_found(page):
     from fixture_server import breakdown
 
-    page.route("**/api/ledger/breakdown?*", lambda route: route.fulfill(
-        json=breakdown(parse_qs(urlsplit(route.request.url).query)["range"][0], "noresult")))
+    seen = {}
+
+    def answer(route):
+        data = breakdown(parse_qs(urlsplit(route.request.url).query)["range"][0], "noresult")
+        at, kinds = {name: i for i, name in enumerate(data["jobColumns"])}, data["kinds"]
+        # Nothing of this kind has finished yet, and one job is a lead, which never reports a result.
+        research = [job for job in data["jobs"] if job[at["kind"]] == kinds.index("research")]
+        for job in research[1:]:
+            job[at["result"]] = job[at["end"]] = None
+        research[0][at["result"]], research[0][at["end"]] = "bad", "unfinished"
+        extra = list(research[1])
+        extra[at["kind"]] = kinds.index("lead")
+        data["jobs"].append(extra)
+        seen["none"] = sum(job[at["end"]] is None for job in data["jobs"]) - 1
+        seen["research"] = len(research) - 1
+        seen["serious"] = sum(job[at["high"]] or 0 for job in data["jobs"])
+        route.fulfill(json=data)
+
+    page.route("**/api/ledger/breakdown?*", answer)
     open_insights(page)
-    expect(page.locator(f"{WORK} .i-a")).to_have_text(re.compile(r"^\d+ jobs left no result$"))
+    assert seen["research"] and seen["none"] > seen["research"] and seen["serious"], seen
+    head = page.locator(f"{WORK} .i-a")
+    expect(head).to_have_text(f"Reviews found {seen['serious']} serious problem{'s' if seen['serious'] > 1 else ''}, {seen['none']} jobs have no result")
+    assert head.evaluate("e => e.scrollWidth <= e.clientWidth")
     expect(page.locator(f"{WORK} .pj.part")).to_have_count(1)
-    for spot in (f"{WORK} .i-a span", f"{WORK} .pj.part"):
+    expect(page.locator(f"{WORK} .rs[data-s='k:Research'] .pj")).to_have_text("")
+    for spot in (f"{WORK} [data-i=open-jobs]", f"{WORK} .pj.part"):
         page.locator(spot).hover()
         expect(page.locator(f"{TIP_BOX} .t2")).to_be_visible()
         assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE), spot
+    click(page, '.lb[data-s="k:Research"]')
+    expect(head).to_have_text(f"{seen['research']} jobs have no result")
+
+
+def test_what_a_finished_job_cost_is_said_from_the_keyboard(page):
+    open_insights(page)
+    pick_metric(page, "cost")
+    price = page.locator(f"{WORK} .rs[data-s='k:Build'] .pj")
+    figure, (done, failed) = price.inner_text(), re.search(r"(\d+) finished, (\d+) not", price.get_attribute("data-tip")).groups()
+    build = page.locator(f"{WORK} .lb[data-s='k:Build']")
+    expect(build).to_have_attribute("aria-label", re.compile(re.escape(f"{figure} per finished job, {done} finished, {failed} not")))
+    page.locator(f"{WORK} [data-s][tabindex='0']").first.focus()
+    for _ in range(40):
+        if build.evaluate("e => e === document.activeElement"):
+            break
+        page.keyboard.press("ArrowDown")
+    expect(build).to_be_focused()
+    expect(page.locator(f"{TIP_BOX} .t2")).to_contain_text(f"{done} of {int(done) + int(failed)} finished")
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+
+
+@pytest.mark.parametrize("note", ("thinking", "breaks", "open-jobs"))
+def test_a_note_keeps_focus_when_its_figures_move(page, note):
+    from fixture_server import breakdown
+
+    grown = []
+
+    def answer(route):
+        data = breakdown(parse_qs(urlsplit(route.request.url).query)["range"][0], "noresult")
+        if grown:
+            at = {name: i for i, name in enumerate(data["columns"])}
+            for row in data["rows"]:
+                row[at["thinkTok"]] = round(row[at["thinkTok"]] / 2)
+                row[at["thinkOf"]] = round(row[at["thinkOf"]] * .9)
+            for row in data["breaks"]["rows"]:
+                row[-1] += 1
+                row[-2] = None if row[-2] is None else row[-2] * 2
+            column = data["jobColumns"].index("end")
+            next(job for job in data["jobs"] if job[column] and job[3] == data["kinds"].index("build"))[column] = None
+        route.fulfill(json=data)
+
+    page.route("**/api/ledger/breakdown?*", answer)
+    open_insights(page)
+    spot = page.locator(f"{ui.INSIGHTS} [data-i={note}]")
+    before = spot.inner_text() + spot.get_attribute("data-tip")
+    spot.focus()
+    # A repaint of the same data, then new data with other words in the note.
+    page.evaluate("""() => { const d = window.TokenTrackerDashboard;
+      d.state.breakdown.value.coverage.lastIngestedAt = '2026-01-01T10:07:00Z'; d.state.renderKey = ''; d.render(); }""")
+    expect(page.locator(f"{ui.INSIGHTS} .i-hist")).to_contain_text("Jan 1")
+    expect(spot).to_be_focused()
+    grown.append(True)
+    page.locator("#dashboard-refresh").dispatch_event("click")
+    page.wait_for_function("([q, old]) => { const e = document.querySelector(q); return e.innerText + e.dataset.tip !== old; }",
+                           arg=[f"{ui.INSIGHTS} [data-i={note}]", before])
+    expect(spot).to_be_focused()
+
+
+def test_the_longest_chat_on_an_unpriced_model_is_not_dimmed_in_cost(page):
+    def unprice(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        peaks = {}
+        for row in data["rows"]:
+            peaks[row[at["chat"]]] = max(peaks.get(row[at["chat"]], 0), row[at["peak"]] or 0)
+        longest = max(peaks, key=peaks.get)
+        for row in data["rows"]:
+            if row[at["chat"]] == longest:
+                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
+
+    patch_breakdown(page, unprice)
+    open_insights(page)
+    pick_metric(page, "cost")
+    page.locator(f"{ui.INSIGHTS} [data-i=longest]").click()
+    rows = page.locator(f"{ui.INSIGHTS} [data-id=chats] .li")
+    expect(rows).to_have_count(5)
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
+    assert rows.first.locator("u i").nth(2).evaluate("e => e.getBoundingClientRect().width") > 0
+    click(page, '.i-pv [data-s="p:Codex"]')
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li:not(.no)")).to_have_count(0)
 
 
 def test_an_older_payload_shows_none_of_the_newer_figures(page):

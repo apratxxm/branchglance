@@ -6,7 +6,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ### Added
 
-- Insights shows what each finished job cost, by kind of work. Failed tries count towards the price, and jobs that left no result are left out.
+- Insights shows what each finished job cost, by kind of work. Failed tries count towards the price, and jobs with no result are left out.
 - **Longest** in the Chats panel ranks chats by the biggest context each one reached. Claude only.
 - Insights shows how much of your output was thinking, and what Claude sent again after breaks over 1 hour. Older use is filled in slowly from logs of the last 31 days.
 
