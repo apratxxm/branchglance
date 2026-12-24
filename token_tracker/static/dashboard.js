@@ -673,7 +673,7 @@ const InsightsPage=(()=>{
         // The columns already say how jobs ended, so the head says what the reviews found.
         const serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(kindKeyOf))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
         const said=[reviews?reviewText(v,narrow||open>0):serious?`Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
-          open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"No price per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
+          open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"Nothing per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
         if(results)return counts(ended)||"No finished jobs";
         if(!b)return "";
