@@ -187,6 +187,19 @@ def _retier_codex_long_prompts(conn: sqlite3.Connection) -> None:
     meta_set(conn, _LONG_TIERS_KEY, "done")
 
 
+def has_break_reload(conn: sqlite3.Connection) -> bool:
+    return any(row[1] == "break_reload" for row in conn.execute("PRAGMA table_info(facts)"))
+
+
+def _add_break_reload(conn: sqlite3.Connection) -> None:
+    """Old tokens a request sent again after a break: null = not tracked. No times or gap lengths are stored.
+
+    Added without a schema version, so 0.6.0 can still open the ledger after a rollback.
+    """
+    if not has_break_reload(conn):
+        conn.execute("ALTER TABLE facts ADD COLUMN break_reload INTEGER")
+
+
 # A migration step is SQL text or a callable taking the connection (for steps that need Python).
 MIGRATIONS: dict[int, tuple[Any, ...]] = {
     1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: (_clear_codex_ledger,), 4: (_migrate_claude_prompt_tiers,),
@@ -255,6 +268,7 @@ def migrate(conn: sqlite3.Connection) -> int:
                     conn.execute(statement)
             meta_set(conn, "schemaVersion", version)
         _retier_codex_long_prompts(conn)
+        _add_break_reload(conn)
     return target
 
 
@@ -411,7 +425,7 @@ def upsert_fact(conn: sqlite3.Connection, fact: Mapping[str, Any], *, merge: boo
     """
     provider, key = fact["provider"], fact["fact_key"]
     row = conn.execute(
-        "SELECT thread_id, model, price_tier, hour, kind, rule, prompt_peak, " + ", ".join(FACT_COLUMNS)
+        "SELECT thread_id, model, price_tier, hour, kind, rule, prompt_peak, break_reload, " + ", ".join(FACT_COLUMNS)
         + " FROM facts WHERE provider=? AND fact_key=?", (provider, key)).fetchone()
     if row is None:
         kind, rule = effective_class(overrides, provider, fact["thread_id"], fact["kind"], fact["rule"])
@@ -420,31 +434,33 @@ def upsert_fact(conn: sqlite3.Connection, fact: Mapping[str, Any], *, merge: boo
                 if provider == model_mod.CLAUDE else fact["price_tier"])
         conn.execute(
             "INSERT INTO facts(provider, fact_key, thread_id, model, price_tier, hour, kind, rule, slug, "
-            "classification_version, segment_turn, segment_id, prompt_peak, " + ", ".join(FACT_COLUMNS) + ") VALUES ("
-            + ", ".join("?" * (13 + len(FACT_COLUMNS))) + ")",
+            "classification_version, segment_turn, segment_id, prompt_peak, break_reload, "
+            + ", ".join(FACT_COLUMNS) + ") VALUES (" + ", ".join("?" * (14 + len(FACT_COLUMNS))) + ")",
             (provider, key, fact["thread_id"], fact["model"], tier, fact["hour"],
              fact["kind"], fact["rule"], fact.get("slug"), fact["classification_version"],
-             fact.get("segment_turn"), fact.get("segment_id"), prompt_peak,
+             fact.get("segment_turn"), fact.get("segment_id"), prompt_peak, fact.get("break_reload"),
              *(fact["fields"][name] for name in FACT_COLUMNS)))
         _add_rollup(conn, (fact["hour"], provider, fact["model"], tier, kind, rule),
                     vector(fact["fields"]), 1)
         return True
     if not merge:
         return False
-    thread_id, model, old_tier, hour, stored_kind, stored_rule, old_peak = row[:7]
-    old = dict(zip(FACT_COLUMNS, row[7:]))
+    thread_id, model, old_tier, hour, stored_kind, stored_rule, old_peak, old_reload = row[:8]
+    old = dict(zip(FACT_COLUMNS, row[8:]))
+    reload = old_reload if old_reload is not None else fact.get("break_reload")
     new = merge_fields(old, fact["fields"])
     prompt_peak = old_peak
     if provider == model_mod.CLAUDE and fact.get("prompt_evidence") is not None:
         prompt_peak = max(old_peak or 0, fact["prompt_evidence"])
     tier = model_mod.claude_price_tier(model, prompt_peak) if provider == model_mod.CLAUDE else old_tier
     tier_changed = tier != old_tier
-    if all(new[name] == old[name] for name in FACT_COLUMNS) and prompt_peak == old_peak and not tier_changed:
+    if all(new[name] == old[name] for name in FACT_COLUMNS) and prompt_peak == old_peak \
+            and reload == old_reload and not tier_changed:
         return False
     conn.execute(
         "UPDATE facts SET " + ", ".join(f"{name}=?" for name in FACT_COLUMNS)
-        + ", prompt_peak=?, price_tier=?, revisions = revisions + 1 WHERE provider=? AND fact_key=?",
-        (*(new[name] for name in FACT_COLUMNS), prompt_peak, tier, provider, key))
+        + ", prompt_peak=?, price_tier=?, break_reload=?, revisions = revisions + 1 WHERE provider=? AND fact_key=?",
+        (*(new[name] for name in FACT_COLUMNS), prompt_peak, tier, reload, provider, key))
     kind, rule = effective_class(overrides, provider, thread_id, stored_kind, stored_rule)
     before, after = vector(old), vector(new)
     if tier_changed:
@@ -507,7 +523,7 @@ def recompute_globals(conn: sqlite3.Connection) -> None:
 
 # Only normalized accounting attributes are stored; arbitrary input records are never serialized.
 _OBSERVATION_KEYS = ("provider", "fact_key", "thread_id", "model", "price_tier", "prompt_evidence", "hour",
-                     "kind", "rule", "slug", "classification_version", "segment_turn", "segment_id", "merge")
+                     "kind", "rule", "slug", "classification_version", "segment_turn", "segment_id", "merge", "break_reload")
 
 
 def stage_observation(conn: sqlite3.Connection, source_key: str, generation: int, epoch: int,
@@ -525,6 +541,8 @@ def stage_observation(conn: sqlite3.Connection, source_key: str, generation: int
         previous["fields"] = merge_fields(previous["fields"], clean["fields"])
         evidence = (previous.get("prompt_evidence"), clean.get("prompt_evidence"))
         previous["prompt_evidence"] = max((value for value in evidence if value is not None), default=None)
+        if previous.get("break_reload") is None:
+            previous["break_reload"] = fact.get("break_reload")
         clean = previous
     conn.execute("INSERT INTO provisional_facts VALUES (?, ?, ?, ?, ?, ?) "
                  "ON CONFLICT(provider, source_key, generation, epoch, fact_key) "
@@ -747,8 +765,9 @@ def staged_changes(conn: sqlite3.Connection,
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for provider, key, payload in staged:
         groups.setdefault((provider, key), []).append(json.loads(payload))
-    columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "segment_id")
-    query = f"SELECT {', '.join(columns + FACT_COLUMNS)} FROM facts WHERE provider=? AND fact_key=?"
+    columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "segment_id", "break_reload")
+    selected = columns if has_break_reload(conn) else (*columns[:-1], "NULL")
+    query = f"SELECT {', '.join((*selected, *FACT_COLUMNS))} FROM facts WHERE provider=? AND fact_key=?"
 
     for (provider, key), observations in groups.items():
         row = conn.execute(query, (provider, key)).fetchone()
@@ -766,6 +785,8 @@ def staged_changes(conn: sqlite3.Connection,
                 evidence = (effective.get("prompt_peak"), effective.get("prompt_evidence"),
                             observation.get("prompt_evidence"))
                 effective["prompt_peak"] = max((value for value in evidence if value is not None), default=None)
+                if effective.get("break_reload") is None:
+                    effective["break_reload"] = observation.get("break_reload")
         if effective is not None:
             if provider == model_mod.CLAUDE:
                 effective["prompt_peak"] = effective.get("prompt_peak", effective.get("prompt_evidence"))
@@ -811,8 +832,9 @@ def past_flag(provider: str, prompt_peak: int | None) -> int:
 def breakdown_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> sqlite3.Cursor:
     """Confirmed facts grouped by (hour, provider, model, tier, kind, thread, past).
 
-    Each row is those seven, then whether any fact was tagged, the request count and VALUE_COLUMNS
-    (token sums and, per nullable field, how many facts lack it).
+    Each row is those seven, then whether any fact was tagged, the request count, VALUE_COLUMNS
+    (token sums and, per nullable field, how many facts lack it), the output tokens of the requests
+    with a known reasoning count, the requests tracked for breaks and the largest prompt.
     """
     aggregates = {name: f"SUM({name})" for name in ("input_total", "output_total", "total")}
     for name, (value_column, miss_column) in NULLABLE_COLUMNS.items():
@@ -821,20 +843,40 @@ def breakdown_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int) -
     sums = [aggregates[column] for column in VALUE_COLUMNS]
     past = (f"CASE WHEN provider='{model_mod.CLAUDE}' AND prompt_peak IS NOT NULL "
             f"THEN prompt_peak > {PAST_PROMPT_TOKENS} ELSE -1 END")
+    tracked = "COUNT(break_reload)" if has_break_reload(conn) else "0"
+    sums += ["SUM(CASE WHEN reasoning_output IS NOT NULL THEN output_total ELSE 0 END)", tracked, "MAX(prompt_peak)"]
     return conn.execute(
         f"SELECT hour, provider, model, price_tier, kind, thread_id, {past} AS past, MAX(rule='tag'), "
         f"COUNT(*), {', '.join(sums)} FROM facts WHERE hour >= ? AND hour < ? "
         "GROUP BY hour, provider, model, price_tier, kind, thread_id, past", (start_hour, end_hour))
 
 
-def segment_model_totals(conn: sqlite3.Connection, start_hour: int) -> dict[tuple[str, str], dict[str, int]]:
-    """Confirmed tokens per model for each segment with facts from start_hour on."""
-    totals: dict[tuple[str, str], dict[str, int]] = {}
-    for provider, segment_id, model, total in conn.execute(
-            "SELECT provider, segment_id, model, SUM(total) FROM facts WHERE hour >= ? AND segment_id IS NOT NULL "
-            "GROUP BY provider, segment_id, model", (start_hour,)):
-        totals.setdefault((provider, segment_id), {})[model] = int(total)
+def segment_totals(conn: sqlite3.Connection, start_hour: int) -> dict[tuple[str, str], dict[tuple[str, str], list[int]]]:
+    """Confirmed sums for each segment with facts from start_hour on, per (model, tier):
+    [requests, *VALUE_COLUMNS, requests without a prompt size]."""
+    aggregates = {name: f"SUM({name})" for name in ("input_total", "output_total", "total")}
+    for name, (value_column, miss_column) in NULLABLE_COLUMNS.items():
+        aggregates[value_column] = f"SUM(COALESCE({name}, 0))"
+        aggregates[miss_column] = f"SUM({name} IS NULL)"
+    sums = ", ".join(aggregates[column] for column in VALUE_COLUMNS)
+    totals: dict[tuple[str, str], dict[tuple[str, str], list[int]]] = {}
+    for row in conn.execute(
+            f"SELECT provider, segment_id, model, price_tier, COUNT(*), {sums}, SUM(prompt_peak IS NULL) FROM facts "
+            "WHERE hour >= ? AND segment_id IS NOT NULL GROUP BY provider, segment_id, model, price_tier",
+            (start_hour,)):
+        totals.setdefault((row[0], row[1]), {})[(row[2], row[3])] = list(row[4:])
     return totals
+
+
+def break_facts(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> list[dict[str, Any]]:
+    """Confirmed Claude facts that re-sent old text after a break. Empty on a ledger without the column."""
+    if not has_break_reload(conn):
+        return []
+    columns = ("thread_id", "model", "price_tier", "hour", "kind", "prompt_peak", "break_reload")
+    rows = conn.execute(f"SELECT {', '.join((*columns, *FACT_COLUMNS))} FROM facts "
+                        "WHERE hour >= ? AND hour < ? AND provider=? AND break_reload > 0",
+                        (start_hour, end_hour, model_mod.CLAUDE))
+    return [dict(zip(columns, row), fields=dict(zip(FACT_COLUMNS, row[len(columns):]))) for row in rows]
 
 
 def fact_and_rollup_totals(conn: sqlite3.Connection) -> tuple[int, int]:

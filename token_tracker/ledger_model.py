@@ -77,10 +77,13 @@ def claude_usage(usage: Any) -> dict[str, Any] | None:
         cache_5m = cache_1h = cache_unknown = None
     cached = cache_read if count(usage.get("cache_read_input_tokens")) is not None else None
     input_total = input_tokens + (cached or 0) + (cache_5m or 0) + (cache_1h or 0) + (cache_unknown or 0)
+    details = usage.get("output_tokens_details")
+    thinking = count(details.get("thinking_tokens")) if isinstance(details, dict) else None
     fields = {
         "input_total": input_total, "output_total": output_tokens, "total": input_total + output_tokens,
         "cached_read": cached, "cache_write_5m": cache_5m, "cache_write_1h": cache_1h,
-        "cache_write_unknown": cache_unknown, "reasoning_output": None,
+        "cache_write_unknown": cache_unknown,
+        "reasoning_output": thinking if thinking is not None and thinking <= output_tokens else None,
     }
     return fields if fields["total"] > 0 else None
 
