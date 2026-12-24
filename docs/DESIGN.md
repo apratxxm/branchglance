@@ -7,8 +7,8 @@ How Branchglance looks and behaves. Read this before changing anything on screen
 A quiet, near-black surface with light text. It sits on top of someone's work all day, so it should be read in a glance and then ignored.
 
 - **Dark.** Panels run from `#0b0e15` to `#07090e`. Anything floating, like the chart readout, is darker than the page: `#05070b`.
-- **Colour means something.** Violet is Codex and orange is Claude, everywhere. Green is running, yellow is waiting, red is wrong. A work result uses soft blue for done, white for "to fix" and red for blocked, so green keeps meaning running. Everything else is white or grey, including kinds of work.
-- **Cards for chats and Insights panels.** Each chat is a near-black card, with its subagents as darker sheets under it, so it is clear whose agents are whose. Insights is three cards, one per question. Settings has no cards: its rows are separated by thin lines.
+- **Colour means something.** Violet is Codex and orange is Claude, everywhere. Green is running, yellow is waiting, red is wrong. Yellow means you are needed: a parent turns yellow only for its own question, never for a subagent's. A work result uses soft blue for done, white for "to fix" and red for blocked, so green keeps meaning running. Everything else is white or grey, including kinds of work.
+- **Cards for chats and Insights panels.** Each chat is a near-black card, with its subagents as darker sheets under it, so it is clear whose agents are whose. A thin line runs beside a nested sheet only when another sheet at its parent's level follows. Insights is three cards, one per question. Settings has no cards: its rows are separated by thin lines.
 - **Glow is soft, moving and limited.** A light circles the edge of each working card, so work shows without reading. On Insights a light follows the pointer and runs along the flows, to show where you are and what is linked. The selected control and the provider bars also glow. Nothing else does.
 - **Glow rests.** Card lights pause 10 seconds after the pointer leaves the widget, so a widget nobody is using stays calm.
 
