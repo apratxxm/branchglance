@@ -334,7 +334,7 @@ def _explicit_external_url(value):
 _MAIN_BRIDGE_OPERATIONS = frozenset({
     "begin_drag", "close", "end_drag", "fit", "get_inspection_hotkey", "get_keep_open",
     "get_monitors", "get_widget_lock", "minimize", "open_reset_actions", "open_thread",
-    "queue_message", "recenter", "reset_manage", "reset_offer", "reset_use",
+    "pointer_over", "queue_message", "recenter", "reset_manage", "reset_offer", "reset_use",
     "resize", "resize_start", "select_monitor",
     "set_inspection_hotkey", "set_keep_open", "set_monitor_name", "set_notch",
     "set_widget_lock", "toggle_maximize",

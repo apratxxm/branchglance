@@ -1145,7 +1145,9 @@ T.setNotch(false);T.notch.activeKeys=null;T.notch.workStates.clear();T.notch.hov
 T.notch.globalPointerX=100;T.notch.globalPointerY=60;
 T.render(lifecycleSnapshot);const deliberateAutoTimer=T.notch.autoTimer;
 widgetEvents.get('pointerenter')({target:{closest:()=>null},clientX:110,clientY:60});
-const deliberateEntryTimer=T.notch.inspectTimer;assert.ok(deliberateEntryTimer,"pointer entry movement can request inspection during an automatic reveal");
+assert.equal(T.notch.inspectTimer,null,"an entry alone is not: the page's last position is old by then");
+widgetEvents.get('pointermove')({target:{closest:()=>null},clientX:116,clientY:60});
+const deliberateEntryTimer=T.notch.inspectTimer;assert.ok(deliberateEntryTimer,"pointer movement can request inspection during an automatic reveal");
 scheduledTimers.get(deliberateEntryTimer).callback();assert.equal(T.notch.inspecting,true);
 scheduledTimers.get(deliberateAutoTimer).callback();assert.equal(T.notch.expanded,true,"deliberate inspection survives the automatic deadline");
 widgetEvents.get('pointerleave')();scheduledTimers.get(T.notch.exitTimer).callback();assert.equal(T.notch.expanded,false);
@@ -1243,7 +1245,7 @@ nativeLock={locked:true,expanded:false,revision:newerRevision};assert.equal(T.ap
 assert.equal(T.applyWidgetLock({locked:false,expanded:true,revision:newerRevision+0.5}),false,'lock callbacks require a safe integer revision');
 assert.equal(context.window.tokenTrackerInspect(),true,'manual inspection remains available while position is locked');
 notchDocumentEvents.get('keydown')({key:'Escape'});assert.equal(T.notch.expanded,false,'Escape closes deliberate inspection while position remains locked');
-T.setNotch(true);T.syncNotch(1,[{key:'Codex:locked-launch',active:true,subagent:true}]);
+T.notch.revealedAt=-Infinity;T.setNotch(true);T.syncNotch(1,[{key:'Codex:locked-launch',active:true,subagent:true}]);
 assert.equal(T.notch.expanded,true,'new work can reveal the widget while position is locked');assert.notEqual(T.notch.autoTimer,null);
 assert.equal(T.applyWidgetLock({locked:false,expanded:false,revision:newerRevision-1}),false,'older native messages cannot restore stale lock state');
 assert.equal(T.widgetLock.locked,true);

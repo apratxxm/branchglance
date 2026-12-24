@@ -437,6 +437,7 @@ function syncCompactNotch(count,items) {
   const started=previousActive===null?[]:[...current.values()].filter(item=>item.active&&!previousActive.has(item.key)&&!resumed(item));
   notch.workStates=nextStates;notch.activeKeys=activeKeys;notch.active=fresh?count:0;if(!fresh)notch.quiet=notch.cold=0;
   if(!fresh){
+    if(notch.exitTimer!=null&&!notch.hover&&(heldOpen()||compactHasFocus()))notch.leftWhileHeld=notch.inspecting||notch.manual;
     clearTimeout(notch.inspectTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.timer);
     notch.inspectTimer=notch.exitTimer=notch.autoTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;
     if(!notch.manual&&!notch.keyboardInspecting&&!state.popover&&!(notch.hover&&!notch.hoverSuppressed))notch.inspecting=false;
@@ -447,6 +448,7 @@ function syncCompactNotch(count,items) {
   // The source still follows any chat that starts, even when that start doesn't reveal the widget.
   if(newWork||started.length)selectSourceForNewWork(newWork?newWorkItems:started);
   if(!notch.active&&!notch.quiet&&!notch.cold){
+    if(notch.exitTimer!=null&&!notch.hover&&(heldOpen()||compactHasFocus()))notch.leftWhileHeld=notch.inspecting||notch.manual;
     clearTimeout(notch.inspectTimer);clearTimeout(notch.exitTimer);clearTimeout(notch.autoTimer);clearTimeout(notch.timer);
     notch.inspectTimer=notch.exitTimer=notch.autoTimer=notch.timer=null;notch.autoExpanded=false;notch.autoClosePending=false;
     if(!notch.manual&&!notch.keyboardInspecting&&!state.popover&&!(notch.hover&&!notch.hoverSuppressed))notch.inspecting=false;
