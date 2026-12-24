@@ -974,7 +974,7 @@ def test_post_interrupted_after_transmission_began(world, monkeypatch, how):
 
 
 def test_the_shared_refresher_reads_resets_and_others_do_not():
-    assert api.REFRESHER._reads_resets is True or isinstance(api.REFRESHER, api.ClaudeUsageRefresher)
+    assert api.REFRESHER._reads_resets is True
     assert api.ClaudeUsageRefresher()._reads_resets is False
 
 
