@@ -32,6 +32,8 @@ def wait_loaded(page):
 def open_insights(page):
     page.locator(ui.OPEN).click()
     wait_loaded(page)
+    # Opening moves focus to the tab a frame later. On a busy machine that can land after a test has moved it on.
+    expect(page.locator("#dashboard-tab-insights")).to_be_focused()
 
 
 def pick_range(page, value):
