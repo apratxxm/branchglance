@@ -481,8 +481,8 @@ const InsightsPage=(()=>{
       say:(s,short)=>{const v=C.peaks(facts).get(arg(s));return v?`${short?"":", "}biggest context ${C.tokens(v)}`:short?"size not recorded":", size not recorded";},
       place(s){const all=C.rank(C.peaks(facts)),n=all.findIndex(x=>x[0]===arg(s))+1;return n?`<b>${C.tokens(all[n-1][1])}</b>, ${n===1?"the longest":`${n} of ${all.length}`}`:"Size not recorded";},
       paint(g){
-        // By the selections alone: use on an unpriced model has no amount, but its size is known.
-        const w=narrowedBy(pins),lit=C.peaks(facts.filter(f=>w(f)>0)),h=narrowedBy(pins.filter(p=>C.dim(p)!=="c")),listed=C.peaks(facts.filter(f=>h(f)>0));
+        // By the selections alone: use on an unpriced model has no amount, but its size is known. A size has no parts either.
+        const sels=pins.filter(p=>kindOfSel(p)!=="x"),w=narrowedBy(sels),lit=C.peaks(facts.filter(f=>w(f)>0)),h=narrowedBy(sels.filter(p=>C.dim(p)!=="c")),listed=C.peaks(facts.filter(f=>h(f)>0));
         const chosen=pins.filter(p=>kindOfSel(p)==="c").map(arg),ranked=C.rank(listed);
         let top=ranked.slice(0,CAP);
         const missing=chosen.filter(k=>!top.some(x=>x[0]===k)).slice(0,CAP);
@@ -672,7 +672,7 @@ const InsightsPage=(()=>{
         const v=found(on),reviews=results&&work.length&&work.every(p=>p.endsWith("Review"))&&tot(v)>0;
         // The columns already say how jobs ended, so the head says what the reviews found.
         const serious=rcol?v[0]:0,open=jw?[...new Set(jobs.map(kindKeyOf))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
-        const said=[reviews?reviewText(v,narrow):serious?`Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
+        const said=[reviews?reviewText(v,narrow||open>0):serious?`Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
           open?`<span tabindex="0" data-i="open-jobs" data-tip="Per job leaves them out&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
         if(results)return counts(ended)||"No finished jobs";

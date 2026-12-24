@@ -871,7 +871,7 @@ def test_each_kind_of_work_says_how_many_agents_did_it(page):
     # A part of an answer has no count.
     click(page, '.i-px [data-s="x:0"]')
     expect(review.locator(".ct")).to_have_text("")
-    expect(review).to_have_attribute("aria-label", "Review")
+    expect(review).to_have_attribute("aria-label", re.compile(r"^Review, \S+ per finished job, \d+ finished, \d+ not(, \d+ no result)?$"))
 
 
 def test_a_response_without_agents_shows_no_count(page):
@@ -957,8 +957,8 @@ def test_a_title_without_spaces_wraps_inside_the_tooltip(page):
 
 def test_a_kinds_results_follow_a_chosen_line(page):
     settle(page)
-    # The tooltip names one outcome, the worst: review findings by severity, else how jobs ended.
-    ended = r"(\d+) (done|to fix|blocked|high|medium|low)"
+    # Beside a price the tooltip says how many jobs finished, of how many that ended.
+    ended = r"(\d+) of (\d+) finished"
     lines = page.locator(f"{WORK} g[data-s^='r:']").evaluate_all("els => els.map(e => e.dataset.s)")
     checked = 0
     for line in lines:
@@ -970,7 +970,7 @@ def test_a_kinds_results_follow_a_chosen_line(page):
         expect(page.locator(CHIPS)).to_have_count(1)
         part, alone = re.search(ended, hover_tip(page, kind)), sum(1 for other in lines if other.endswith("|" + line.split("|")[1])) == 1
         if whole and not alone:
-            assert not part or part[2] != whole[2] or int(part[1]) <= int(whole[1]), (line, whole[0], part[0])
+            assert not part or all(int(part[i]) <= int(whole[i]) for i in (1, 2)), (line, whole[0], part[0])
             checked += not part or part[0] != whole[0]
         page.locator(CHIPS).first.dispatch_event("click")
         expect(page.locator(CHIPS)).to_have_count(0)
@@ -1146,8 +1146,28 @@ def test_many_jobs_without_a_result_are_said_beside_what_reviews_found(page):
         page.locator(spot).hover()
         expect(page.locator(f"{TIP_BOX} .t2")).to_be_visible()
         assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE), spot
-    click(page, '.lb[data-s="k:Research"]')
+    # The pointer is still on the price this empties: its tooltip goes, and the page has no error (checked by the fixture).
+    page.locator(f"{WORK} .lb[data-s='k:Research']").dispatch_event("click")
     expect(head).to_have_text(f"{seen['research']} jobs have no result")
+    expect(page.locator(TIP_BOX)).not_to_contain_text("per finished job")
+
+
+def test_large_review_counts_fit_beside_jobs_without_a_result(page):
+    def crowd(data):
+        at, review = {name: i for i, name in enumerate(data["jobColumns"])}, data["kinds"].index("review")
+        jobs = [job for job in data["jobs"] if job[at["kind"]] == review]
+        for number, job in enumerate(jobs):
+            if number % 2:
+                job[at["result"]] = job[at["end"]] = job[at["high"]] = job[at["medium"]] = job[at["low"]] = None
+            else:
+                job[at["high"]], job[at["medium"]], job[at["low"]] = 14, 44, 58
+
+    patch_breakdown(page, crowd)
+    open_insights(page)
+    click(page, '.lb[data-s="k:Review"]')
+    head = page.locator(f"{WORK} .i-a")
+    expect(head).to_have_text(re.compile(r"^\d+ serious, \d+ medium, \d+ minor, \d+ jobs have no result$"))
+    assert head.evaluate("e => e.scrollWidth <= e.clientWidth")
 
 
 def test_what_a_finished_job_cost_is_said_from_the_keyboard(page):
@@ -1222,6 +1242,12 @@ def test_the_longest_chat_on_an_unpriced_model_is_not_dimmed_in_cost(page):
     rows = page.locator(f"{ui.INSIGHTS} [data-id=chats] .li")
     expect(rows).to_have_count(5)
     expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
+    # A part of the answer changes no size.
+    names = rows.all_inner_texts()
+    click(page, '.i-px [data-s="x:1"]')
+    assert rows.all_inner_texts() == names
+    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
+    click(page, '.i-px [data-s="x:1"]')
     assert rows.first.locator("u i").nth(2).evaluate("e => e.getBoundingClientRect().width") > 0
     click(page, '.i-pv [data-s="p:Codex"]')
     expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li:not(.no)")).to_have_count(0)
