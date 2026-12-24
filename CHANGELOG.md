@@ -21,6 +21,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - The widget is a quarter smaller, open and closed. At 100% scaling it is 450 px wide, closed or open, so opening it never moves it sideways. Settings is 450 px wide too. A widget you had placed keeps its centre, or stays against the side of the screen it touched.
 - On Windows the widget has no background panel: the desktop shows between the limit rows, the toolbar and the chat cards. Clicks in those gaps stay on the widget. If Windows refuses, it looks as before.
 - Insights text is larger: at 100% scaling, names and figures are at least 11 px on screen and notes at least 10.
+- Settings text is larger too: at 100% scaling, labels are at least 11 px on screen and descriptions at least 10.
+- The Insights window ends right under its last panel.
 - The chat list has no scroll bar. The wheel, touchpad and keyboard still scroll it.
 - Tooltips are two short lines at most, on a near-black background, and only in Insights and Settings. The compact widget, closed and open, has none; screen readers still get the full names and details.
 - An answer that could not be sent or queued says why in one line under the choices.

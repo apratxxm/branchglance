@@ -20,8 +20,8 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 ## Text
 
-- **Four sizes on Insights, Settings and their pages (checked):** 30 px for the one headline number, 15 px for the Insights header buttons, 14 px for everything you read, 12 px for notes and axis labels.
-- **On screen at 100% scaling (measured):** Insights names and figures are at least 11 px, secondary text at least 10. The page is drawn at three quarters and Insights zooms 1.12 on top, so 14 px reads as 11.8 and 12 px as 10.1. Header and tooltip text skip that zoom.
+- **Four sizes on Insights, Settings and their pages (checked):** 30 px for the one headline number, 15 px for the Insights header buttons and for names and headings on Settings, 14 px for everything you read, 12 px for notes and axis labels.
+- **On screen at 100% scaling (measured):** Insights names and figures are at least 11 px, secondary text at least 10. The page is drawn at three quarters and Insights zooms 1.12 on top, so 14 px reads as 11.8 and 12 px as 10.1. Header and tooltip text skip that zoom. Settings has no zoom: labels and headings are 15 px (11.25 on screen), descriptions, notes and errors 14 px (10.5).
 - The widget's chat list has its own sizes.
 - **One weight step:** 600 for values and headings, 400 to 500 for the rest.
 - **No eyebrows (checked).** No small capitals or letter-spaced labels above a heading.
