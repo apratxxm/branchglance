@@ -31,6 +31,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Refresh and Lock left the toolbar. Refresh stays in the tray menu, and Lock is now **Hold position** in Settings.
 - A partly priced cost is marked with `+`. A plan value that can only be a floor says "at least", and names the plan when another has no price.
 - Usage history re-checks a transcript that stays busy after about five minutes, and Insights says what it is still checking.
+- A chat turns yellow only for its own question. A waiting subagent stays yellow on its own row, and its parent shows **Agents running**; it no longer adds to the `!` count or opens the widget.
 - Less disk work: a changing T3 Code database is read again at most every 10 seconds, so a new agent link or a renamed chat can take up to 10 seconds to show. An idle usage-history check reads its source table once instead of twice.
 
 ### Fixed
@@ -41,6 +42,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - The list no longer sits off to the side when the widget is opened just as the app starts.
 - The widget no longer collapses under a resting pointer when the list gets shorter, and a drag no longer sticks if the page misses the release.
 - A settings file rewritten twice in quick succession is noticed.
+- A Claude limit that drops before its reset time, such as after a used limit reset, shows at once instead of keeping the old figure.
+- The line beside a nested subagent is drawn only when another card at that level follows.
 - Usage history: a finished Codex file no longer holds back its chat's next file, and setting the clock back no longer stalls checks.
 
 ## [0.5.0] - 2026-12-22

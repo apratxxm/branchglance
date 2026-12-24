@@ -212,7 +212,8 @@ def test_remaining_source_selection_preserves_high_water_and_partial_windows(tmp
     monkeypatch.setattr(claude_statusline, "read", lambda *a, **k: cli if k.get("source") == "claude-cli" else {})
     monkeypatch.setattr(claude_usage_api, "read", lambda *_: {})
     result = providers.ClaudeLimitsProvider(str(tmp_path)).snapshot()
-    assert result["fiveHour"]["percent"] == 90 and result["weekly"]["percent"] == 33
+    # Claude Code's own newer reading wins over the older CLI one, even though it is lower.
+    assert result["fiveHour"]["percent"] == 20 and result["weekly"]["percent"] == 33
     assert result["identityVerified"] is True
 
 

@@ -93,6 +93,8 @@ A chat waiting on you shows a yellow Waiting status in the tree, and the yellow 
 
 A Claude question shows what was observed about it and may offer a resume command.
 
+A subagent's question belongs to the chat that started it, which can often answer it. The subagent's own row turns yellow and opens the question; the parent shows **Agents running** and stays out of the count, and the widget does not open for it. The parent turns yellow when it asks you something itself. A subagent whose parent is not in the list counts as a chat of its own.
+
 Branchglance never submits a structured answer itself. This keeps you in control when a question needs real judgment.
 
 ## Search
@@ -101,7 +103,7 @@ Press `/` or `Ctrl+K`, or click the search icon. Plain text matches titles, agen
 
 | Filter | Shows |
 |---|---|
-| `is:needs` | chats waiting for input |
+| `is:needs` | chats and subagents waiting for input |
 | `is:running` | chats running now |
 | `is:failed` | failed runs |
 | `is:hidden` | chats hidden in earlier versions |
@@ -114,6 +116,7 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 - An arrow shows your pace: the share of the limit used against the share of the window gone. It reads **Too fast**, **On pace** or **Slow, room to spare**, and is hidden for the first 5% of a window.
 - The countdown shows when the provider said the limit resets. Zero on the countdown does not mean the limit has reset. Branchglance waits for a real sample that shows the reset.
+- A Claude figure can go down before its reset time, for example after you use a limit reset. The newest reading tied to your account wins.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.
 - Codex **banked resets** (unused limit resets Codex reports as available) appear as a count beside the weekly bar, with their expiry in the tooltip, and drop off when they expire.
 - When the weekly limit is used up, the 5-hour band reads **blocked** and counts down to the weekly reset.

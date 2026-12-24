@@ -61,3 +61,5 @@ def _fresh_poll_caches(monkeypatch):
     from token_tracker import claude_identity, providers
     monkeypatch.setattr(claude_identity, "_ACCOUNT_DOC_CACHE", {})
     monkeypatch.setattr(providers, "_STRUCTURE_LISTINGS", {})
+    from token_tracker import claude_statusline
+    monkeypatch.setattr(claude_statusline, "_BOUND_SEEN", {})
