@@ -9,8 +9,8 @@ let pageURL = URL(string: "http://127.0.0.1:\(serverPort)/runway.html")!
 
 // Mirrors COMPACT_NOTCH_SIZES / NOTCH_* in token_tracker/widget.py.
 let compactSizes: [String: CGSize] = [
-    "idle": CGSize(width: 600, height: 100), "rest": CGSize(width: 600, height: 100),
-    "controls": CGSize(width: 600, height: 126), "inspect": CGSize(width: 600, height: 114),
+    "idle": CGSize(width: 540, height: 100), "rest": CGSize(width: 540, height: 100),
+    "controls": CGSize(width: 540, height: 126), "inspect": CGSize(width: 540, height: 114),
     // Not Windows' 806x676: that is this page zoomed 1.12, and only Windows zooms it.
     "dashboard": CGSize(width: 720, height: 559),
 ]

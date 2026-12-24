@@ -104,7 +104,7 @@ assert.match(T.runwayQuestionPopover(T.state.forest.rows.find(chat => chat.id ==
 const compacting = { ...T.state.forest.rows.find(chat => chat.id === child.id), status: "compacting", compactionStartedAt: stamp(0), stateSince: stamp(0), latestMessageAt: null };
 const compactingHTML = T.rowHTML(compacting);
 assert.equal((compactingHTML.match(/>Compacting</g) || []).length, 1, "Compacting appears once");
-assert.equal((parentHTML.match(/>Waiting for input</g) || []).length, 1, "a timed waiting parent says Waiting for input once, in its activity line, like a subagent");
+assert.equal((parentHTML.match(/>Needs you</g) || []).length, 1, "a timed waiting parent says Needs you once, in its activity line, like a subagent");
 
 const noCache = T.rowHTML({ ...T.state.forest.rows.find(chat => chat.id === child.id), lastRequest: { input: 0, cached: 0 } });
 assert.doesNotMatch(noCache, /Cache \d+%/);
@@ -592,8 +592,8 @@ assert.equal(rowClasses.has("runway-root-stuck"), false, "nonsticky tall roots c
 delete context.requestAnimationFrame; delete context.cancelAnimationFrame;
 
 // Time, status, activity, workspace, and tokens have shared columns at every depth.
-assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
-assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 112px 124px 72px/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 60px 92px 134px/);
+assert.match(css, /#chat-list \.ag\.runway-agent \.runway-refined-row\{grid-template-columns:minmax\(0,1fr\) 60px 92px 126px/);
 assert.match(css, /#chat-list \.ag\.runway-agent\{[^}]*margin:-16px 0 0 calc\(var\(--agent-depth,0\)\*18px\)/, "agent sheets slide from under the parent and step in by depth");
 assert.match(css, /\.runway-refined-timing\{grid-column:2/);assert.match(css,/\.runway-refined-status\{grid-column:3/);
 assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.match(css,/\.runway-refined-path\{grid-column:4/);assert.match(css,/\.runway-refined-tokens\{grid-column:5/);
@@ -607,8 +607,8 @@ assert.match(css,/\.runway-refined-activity\{grid-column:3;grid-row:2/);assert.m
   assert.doesNotMatch(T.rowHTML(asked), /in Codex/, "Claude rows never point at Codex");
 }
 // Each information column has its own centred track instead of sharing or shifting with content.
-assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 112px 132px 72px/);
-assert.doesNotMatch(css, /\.runway-refined-(?:activity>\.runway-activity|path>\.runway-workspace|path \.runway-path-leaf|status \.runway-state-word)\{[^}]*white-space:normal/);
+assert.match(css, /#chat-list :is\(\.chat>\.row,\.ag\) \.runway-refined-row\{[^}]*grid-template-columns:minmax\(0,1fr\) 60px 92px 134px/);
+assert.doesNotMatch(css, /\.runway-refined-(?:activity>\.runway-activity|path>\.runway-workspace|status \.runway-state-word)\{[^}]*white-space:normal/);
 // Timing (58px) holds the longest elapsed text ("12h 59m", "12d 23h"); 44px clipped "1h 06m".
 assert.doesNotMatch(css, /grid-template-columns:minmax\(0,2fr\) (44px 70px|60px 70px)/);
 

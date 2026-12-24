@@ -142,7 +142,7 @@ async function acceptRunwayLive(sample){
   const rootMarkup=R.rowHTML(root),childMarkup=R.rowHTML(child,true);
   assert.match(rootMarkup,/runway-status-dot[\s\S]*aria-label="Running"/);
   // Rows show fixed activity labels from executionActivity; free-text detail is never rendered.
-  assert.match(rootMarkup,/data-runway-slot="activity"[^>]*>Reading live_telemetry\.py</);
+  assert.match(rootMarkup,/data-runway-slot="activity"[^>]*aria-label="Reading live_telemetry\.py[^"]*"[^>]*>Reading</);
   assert.doesNotMatch(rootMarkup,/Read live telemetry/);
   // A running parent shows its timer in the status cell, like its subagents, and has no separate timing column.
   assert.doesNotMatch(rootMarkup,/class="runway-refined-timing"/);

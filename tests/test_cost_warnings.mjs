@@ -99,7 +99,7 @@ const cacheText=markup=>markup.match(/data-runway-slot="cache"[^>]*>([^<]*)</)?.
 {
   // The branch replaces the folder; the folder is the fallback and stays in the tooltip.
   const {T}=boot();assert.equal(T.render(snapshot([claude()])),true);
-  const leaf=over=>T.runwayTelemetryHTML(claude(over)).match(/runway-path-leaf">([^<]*)</)?.[1];
+  const leaf=over=>T.runwayTelemetryHTML(claude(over)).match(/runway-path-leaf">((?:[^<]|<wbr>)*)</)?.[1]?.replace(/<wbr>/g,'');
   assert.equal(leaf({branch:'fix/login'}),'fix/login');assert.equal(leaf({branch:null}),'C: acme-api');assert.equal(leaf({}),'C: acme-api');
   assert.equal(leaf({workspace:'C:/scratch'}),'scratch');assert.equal(leaf({workspace:'C:/scratch',branch:'main'}),'main');
   assert.equal(leaf({workspace:null,branch:'main'}),'main');

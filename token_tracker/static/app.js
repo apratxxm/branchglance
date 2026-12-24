@@ -672,7 +672,7 @@ function pageView(){
   return rect?{left:rect.left,top:rect.top,width:rect.width,height:rect.height}:{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
 }
 window.tokenTrackerPageView=pageView;
-const INSPECT_TARGET_WIDTH=600,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
+const INSPECT_TARGET_WIDTH=540,INSPECT_WIDTH_INSET=4,INSPECT_FALLBACK_WIDTH=INSPECT_TARGET_WIDTH-INSPECT_WIDTH_INSET;
 let monitorState={known:false,pending:false,error:false,monitors:[],selected:null,current:null,signature:null};
 let monitorRequestGeneration=0,monitorSelectionGeneration=0,monitorSelectionPending=false;
 let inspectMonitorSignature='fallback',inspectLayoutWidth=INSPECT_FALLBACK_WIDTH,inspectLayoutGeneration=0;
@@ -1975,18 +1975,18 @@ function runwayActivityMarkup(label,fullText=label) {
   return '<span data-runway-slot="activity" class="runway-workspace runway-activity" aria-label="'+esc(fullText)+'">'+esc(label)+'</span>';
 }
 function runwayActivityHTML(chat) {
-  const evidence=runwayActivityEvidence(chat),labels={searching:'Searching files',reading:'Reading file',editing:'Editing file',testing:'Running checks',running_command:'Running command',running_code:'Running code',inspecting:'Inspecting page',coordinating:'Messaging agent',checking_data:'Checking data',using_tool:'Using tool',waiting:'Waiting for result',reading_output:'Checking output',searching_web:'Searching web',thinking:'Reasoning'};
+  const evidence=runwayActivityEvidence(chat),labels={searching:'Searching',reading:'Reading',editing:'Editing',testing:'Testing',running_command:'In terminal',running_code:'Running code',inspecting:'In browser',coordinating:'Messaging',checking_data:'Checking data',using_tool:'Using a tool',waiting:'Tool running',reading_output:'Reading output',searching_web:'Searching web',thinking:'Thinking'};
   const activeChild=(chat.descendants||[]).some(child=>['running','compacting','waiting'].includes(runwayActivityEvidence(child).status));
   if(evidence.status==='running'&&evidence.activity){
     const {kind}=evidence.activity;let label=labels[kind];
     if(!label)return '';
     const paths=['reading','editing','searching'].includes(kind)&&Array.isArray(evidence.activity.files)?evidence.activity.files.filter(path=>typeof path==='string'&&path.trim()):[];
-    if(paths.length){const names=paths.map(path=>path.replace(/\\/g,'/').split('/').filter(Boolean).at(-1)).filter(Boolean);if(names.length)label=(kind==='reading'?'Reading ':kind==='editing'?'Editing ':'Searching ')+names.join(', ');return runwayActivityMarkup(label,label+' · '+paths.join('\n'));}
+    if(paths.length){const names=paths.map(path=>path.replace(/\\/g,'/').split('/').filter(Boolean).at(-1)).filter(Boolean);return runwayActivityMarkup(label,(names.length?label+' '+names.join(', '):label)+' · '+paths.join('\n'));}
     return runwayActivityMarkup(label);
   }
   if(evidence.status==='running')return '';
   if(evidence.status==='compacting')return runwayActivityMarkup('Compacting');
-  if(evidence.status==='waiting'||(runwayCurrentEvidenceFresh()&&runwayWaiting(chat)))return runwayActivityMarkup('Waiting for input');
+  if(evidence.status==='waiting'||(runwayCurrentEvidenceFresh()&&runwayWaiting(chat)))return runwayActivityMarkup('Needs you','Waiting for input');
   if(['idle','failed','inactive'].includes(evidence.status)&&activeChild)return runwayActivityMarkup('Agents running');
   return '';
 }
@@ -2083,7 +2083,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const leaf=runwayScratch(chat,workspacePath)?'scratch':workspaceLeaf;
     // The branch says which work this is; the folder is the fallback, and a screen reader hears both.
     const branch=typeof chat.branch==='string'?chat.branch.trim():'';
-    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc((isCodexChat(chat)?'Branch when this session started: ':'Branch: ')+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch)+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
+    const cleanPath=branch?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc((isCodexChat(chat)?'Branch when this session started: ':'Branch: ')+branch+(workspacePath?'. '+workspaceLabel:''))+'">'+RUNWAY_BRANCH_ICON+'<span class="runway-path-leaf">'+esc(branch).replace(/[\/_.]/g,'$&<wbr>')+'</span></span>':workspacePath&&leaf?'<span data-runway-slot="workspace" class="runway-workspace" aria-label="'+esc(workspaceLabel)+'"><span class="runway-path-leaf">'+esc(drive&&!runwayScratch(chat,workspacePath)?drive+' ':'')+esc(leaf)+'</span></span>':'';
     const contextValue=context?'<span data-runway-slot="context" class="runway-refined-context">'+context+'</span>':'';
     // Without a token count the cache share has nothing to be a share of.
     // A coloured token count says why in the same colour: the cost warning, else how full the window is.
@@ -2095,7 +2095,7 @@ function runwayTelemetryHTML(chat,agent=false,fold=null) {
     const overValue=!over||!context?'':'<span data-runway-slot="cache" class="runway-refined-cache t-err'+(warning?' is-over-cost':'')+'" role="img" aria-label="'+esc('Over this model\u2019s context limit.'+(warning?' '+warning.title:''))+'">'+(warning?'Over \u00b7 <span class="runway-context-cost t-'+warning.tone+'">'+esc(warning.text)+'</span>':'Over limit')+'</span>';
     const cacheValue=!context?'':over?overValue:warning?'<span data-runway-slot="cache" class="runway-refined-cache t-'+reasonTone+'" role="img" aria-label="'+esc(warning.text+'. '+warning.title)+'">'+esc(warning.text)+'</span>':windowTone?'<span data-runway-slot="cache" class="runway-refined-cache t-'+windowTone+'"'+(cachePercent==null?'':' role="img" aria-label="'+full+'% full. Cache '+cachePercent+'%"')+'>'+full+'% full</span>':cachePercent==null?'':'<span data-runway-slot="cache" class="runway-refined-cache">Cache '+cachePercent+'%</span>';
     // A root's status column already says Compacting / Waiting / Agents running; don't repeat it as activity.
-    const visibleActivityHTML=!timerMode&&status&&['Compacting','Waiting for input','Agents running'].some(label=>activityHTML===runwayActivityMarkup(label))?'':activityHTML;
+    const visibleActivityHTML=!timerMode&&status&&[['Compacting'],['Needs you','Waiting for input'],['Agents running']].some(words=>activityHTML===runwayActivityMarkup(...words))?'':activityHTML;
     // Never a silent blank: an active run without a usable sample shows a quiet dash.
     const awaitingSample=!contextValue&&!cacheValue&&ownCurrent&&currentEvidence&&!chat.telemetryUnavailable;
     const tokenPlaceholder=awaitingSample?'<span class="runway-refined-context t-mute" role="img" aria-label="'+(status==='Compacting'?'The token count returns with the next reply':'No usable context sample yet for this run')+'">—</span>':'';

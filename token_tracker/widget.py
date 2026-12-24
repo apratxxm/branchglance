@@ -706,9 +706,9 @@ NOTCH_WIDTH = 680
 NOTCH_COLLAPSED_HEIGHT = 148
 NOTCH_MIN_HEIGHT, NOTCH_DEFAULT_HEIGHT = NOTCH_COLLAPSED_HEIGHT, 560
 COMPACT_NOTCH_MODES = {"idle", "rest", "controls", "inspect", "dashboard", "settings"}
-COMPACT_NOTCH_SIZES = {"idle": (600, 100), "rest": (600, 100),
-                       "controls": (600, 126), "inspect": (600, 114),
-                       "dashboard": (806, 676), "settings": (600, 470)}
+COMPACT_NOTCH_SIZES = {"idle": (540, 100), "rest": (540, 100),
+                       "controls": (540, 126), "inspect": (540, 114),
+                       "dashboard": (806, 676), "settings": (540, 470)}
 COMPACT_DASHBOARD_MIN_HEIGHT = 478
 COMPACT_SETTINGS_HEIGHTS = (240, 676)
 # The page lives in a browser control this wide, whatever the window's size, so
