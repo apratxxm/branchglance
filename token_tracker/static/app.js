@@ -459,7 +459,7 @@ function syncCompactNotch(count,items) {
   // What was already running when the page loaded is not an event; only a later one opens its chat's tree.
   const asked=lifecycle.asked,tooSoon=previousActive!==null&&!asked&&!notch.expanded&&notch.autoTimer==null&&Date.now()-notch.revealedAt<REVEAL_GAP_MS;
   if(newWork&&!tooSoon&&previousActive!==null&&(notch.active||notch.autoExpanded))openActivityTree(newWorkItems);
-  if(newWork&&!tooSoon&&notch.active){if(previousActive!==null)notch.revealedAt=Date.now();expandForNewWork(asked);}else setNotch(false);
+  if(newWork&&!tooSoon&&notch.active){notch.revealedAt=Date.now();expandForNewWork(asked);}else setNotch(false);
 }
 function syncNotch(count,items=[]) {
   syncCompactNotch(count,items);
