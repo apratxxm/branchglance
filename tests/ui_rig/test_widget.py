@@ -305,7 +305,8 @@ def test_locked_widget_dims_recenter_and_explains_why(page):
     page.evaluate("() => window.tokenTrackerSetWidgetLock({locked: true, expanded: true, revision: 1000000})")
     recenter = page.locator("#window-recenter")
     expect(recenter).to_have_attribute("aria-disabled", "true")
-    expect(recenter).to_have_attribute("title", "Position is held. Turn off Hold position in Settings to move the widget.")
+    expect(recenter).to_have_attribute("title", "Turn off Hold position to move")
+    expect(recenter).to_have_attribute("aria-label", re.compile(r"Position is held; turn off Hold position in Settings"))
     assert recenter.evaluate("el => el.disabled && Number.parseFloat(getComputedStyle(el).opacity) < 1")
 
 
