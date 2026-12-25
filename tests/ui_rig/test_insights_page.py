@@ -243,6 +243,32 @@ def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
         assert not page.evaluate(OVERFLOW), metric
 
 
+@pytest.mark.parametrize("wide", [True, False])
+def test_the_whole_of_a_selection_fits_beside_the_title(page, wide):
+    """At some hours only Codex chats ran, so the newest hour with use is set to that here."""
+    def codex_hour(data):
+        chat = data["columns"].index("chat")
+        first = min(row[0] for row in data["rows"])
+        codex = next(i for i, c in enumerate(data["chats"]) if c["provider"] == "Codex")
+        for row in data["rows"]:
+            if row[0] == first:
+                row[chat] = codex
+
+    patch_breakdown(page, codex_hour)
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    pick_range(page, "24h")
+    if not wide:  # the window keeps its width; this is the page at a phone's
+        page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+        expect(page.locator(f"{PAGE}.nar")).to_have_count(1)
+    for metric, name in (("tokens", "use"), ("cost", "cost")):
+        pick_metric(page, metric)
+        click(page, SELECTIONS[2])
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(f"All of this {name}")
+        assert not page.evaluate(OVERFLOW), metric
+        page.keyboard.press("Escape")
+
+
 def many_models(data):
     data["models"] = data["models"] + [["Claude", f"claude-extra-model-{i}"] for i in range(8)]
     at = data["columns"].index("model")
