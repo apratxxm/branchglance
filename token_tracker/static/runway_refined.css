@@ -520,7 +520,7 @@ body.runway-refined.runway-compact:not(.phone) #resets[data-provider-count="1"],
 body.runway-refined.runway-compact:not(.phone) .rr{overflow:visible;display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;grid-template-rows:20px 4px;gap:2px 0;column-gap:8px;padding:0;height:30px;}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-codex:has(.greet){padding-left:0;}
 body.runway-refined.runway-compact:not(.phone) .rr-provider{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;}
-body.runway-refined.runway-compact:not(.phone) .rr .rr-left.is-unavailable .rr-provider{position:static;display:inline;flex:none;width:auto;height:auto;overflow:visible;clip-path:none;color:var(--muted);font:450 12px/18px var(--sans);}
+body.runway-refined.runway-compact:not(.phone) .rr .rr-left.is-unavailable .rr-provider{position:static;display:inline;flex:none;width:auto;height:auto;overflow:visible;clip-path:none;color:var(--muted);font:450 13.5px/18px var(--sans);}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .rr-provider{color:#aaa1ff;}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-claude .rr-provider{color:#f0a06e;}
 body.runway-refined.runway-compact:not(.phone) .rr-left{grid-column:1;grid-row:1;min-width:0;overflow:hidden;justify-content:flex-start;gap:4px;color:var(--ink);}
