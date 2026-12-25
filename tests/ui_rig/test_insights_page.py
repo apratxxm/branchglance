@@ -743,6 +743,28 @@ def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
         assert label["hidden"] or label["over"] <= .5, shown
 
 
+def test_a_narrow_page_still_names_every_cost_part(page):
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    pick_metric(page, "cost")
+    page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+    expect(page.locator(f"{PAGE}.nar")).to_have_count(1)
+    texts = page.locator(LABELS).all_inner_texts()
+    assert [text.split()[0] for text in texts] == ["Output", "New", "Cached"], texts
+
+
+def test_the_haiku_line_is_clear_of_the_fade_and_a_sixth_chat_peeks_in(page):
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    pick_metric(page, "cost")
+    room = page.evaluate("""() => { const q = s => document.querySelector('#dashboard-insights ' + s);
+      const flow = q('.sc[data-sc=flow]').getBoundingClientRect(), chats = q('.sc[data-sc=chats]').getBoundingClientRect();
+      return {haiku: flow.bottom - 8 - [...document.querySelectorAll('#dashboard-insights .hp')].find(e => e.textContent).getBoundingClientRect().bottom,
+              sixth: chats.bottom - document.querySelectorAll('#dashboard-insights .li')[5].getBoundingClientRect().top}; }""")
+    assert room["haiku"] >= 0, room  # the 8 px fade starts below the words
+    assert room["sixth"] >= 14, room
+
+
 # Everything on the page except the tooltip: what the pointer must leave alone.
 PAGE_STATE = """() => { const page = document.querySelector('#dashboard-insights .iw').cloneNode(true);
   page.querySelector('.i-tip').remove(); page.querySelectorAll('.i-fl').forEach(e => e.replaceChildren());

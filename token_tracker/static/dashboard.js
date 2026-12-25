@@ -435,7 +435,6 @@ const InsightsPage=(()=>{
       heat+=index.map(i=>`<g data-s="s:${i}_${q}"><rect x="${gx+i*slot}" y="${ty+q*rowH}" width="${slot}" height="${rowH}" fill="transparent"/><rect x="${x(i)}" y="${ty+q*rowH+1}" width="${bw}" height="${rowH-2.5}" rx="2.5" fill="#0d1018"/><rect class="lt" data-c="${i}_${q}" x="${x(i)}" y="${ty+q*rowH+1}" width="${bw}" height="${rowH-2.5}" rx="2.5"/></g>`).join("");
     }
     const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
-    const busy=busiest==null?"":QUARTER[busiest]+"s busiest";
     const limitNote=hit?`<span class="red" tabindex="0" data-tip="Seen by Branchglance&#10;earlier limits may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`:"";
     return {
       title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis,w,H),
@@ -452,7 +451,7 @@ const InsightsPage=(()=>{
         for(const e of $$("[data-c]",this.el)){const v=part.get(e.dataset.c)||0;e.style.fill=HEAT[C.heatLevel(v,sorted)];e.style.opacity=v?1:0;}
         const top=C.rank(C.group(facts,f=>f.i,g))[0];
         if(kept)return top?`Most ${hourly?"at":"on"} <b>${esc(bucketName(top[0]))}</b>`:"Nothing";
-        const lead=narrow&&busy?esc(busy):`<b>${fmt(total/n)}</b> ${hourly?"an hour":"a day"}`;
+        const lead=`<b>${fmt(total/n)}</b> ${hourly?"an hour":"a day"}`;
         return lead+(limitNote?", "+limitNote:"");
       }};
   }
@@ -528,7 +527,7 @@ const InsightsPage=(()=>{
     // Column names stay put above the rows, which scroll once they are more than fit. A Haiku row with use past 100K has a second line.
     const rcol=results&&!nar&&w>=640,rows=Math.max(mo.length,ko.length),HEAD=20,bh=nar?34:22;
     const pastRows=new Set(mo.filter(n=>haikuPast({rows:facts.filter(f=>f.m===n),sels:[]},"m:"+n))),more=pastRows.size*PAST,fits=!nar&&rows<=CAP;
-    const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):27,tall=names=>names.length*pitch+(names===mo?more:0),H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
+    const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):24,tall=names=>names.length*pitch+(names===mo?more:0),H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
     const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0;
     const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?ENDW+jw:0,x1=w-kw-(rw?rw+14:0);
@@ -764,7 +763,7 @@ const InsightsPage=(()=>{
     const items=$$(".i-px div",root);
     for(const e of items){
       e.className=e.classList.contains("no")?"no":"";
-      for(const cut of ["cut1","cut2","cut3"]){if(e.firstElementChild.offsetWidth<=e.clientWidth+.5)break;e.classList.add(cut);}
+      for(const cut of ["cut1","cutn","cut2","cut3"]){if(e.firstElementChild.offsetWidth<=e.clientWidth+.5)break;e.classList.add(cut);}
     }
     // Output is usually a sliver: its label runs on over the next bar when that bar's own label leaves room.
     const [out,next]=items;
@@ -1130,7 +1129,7 @@ const InsightsPage=(()=>{
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${M().range==="24h"&&!M().hourly?"today":RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
-      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
+      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART[i].replace(" input",'<span class="in"> input</span>')} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
       +`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div>${TIPBOX}</div>`;
     root=host.firstElementChild;
