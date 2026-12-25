@@ -549,10 +549,9 @@ const InsightsPage=(()=>{
         const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
         // "<1%" here: "under 1%" is cut off beside the title.
         if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of ${codexShown?"Claude":"these chats'"} ${cost?"cost":"use"}&#10;with over 100K of context">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} past 100K</span>`;
-        const share=C.pct(sumOf(lit,top)/(C.sum(lit)||1));
-        if(pins.every(p=>kindOfSel(p)==="p"))return `<b>${share}</b> of Codex`;
-        // "100% of this cost" is cut off beside the title.
-        return `<b>${share==="100%"?"All":share}</b> of ${cost?"this cost":"this use"}`;
+        // "100%" is cut off beside the title, and "All" is only said when it is all.
+        const share=sumOf(lit,top)/(C.sum(lit)||1);
+        return `<b>${share>.9999?"All":C.pct(Math.min(share,.99)).replace("under ","&lt;")}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
       }};
   }
 
@@ -1646,7 +1645,9 @@ const InsightsPage=(()=>{
     // Only an opening (no refresh timer yet) earns an entrance.
     if(state.refreshTimer==null)state.introDue=true;
     releaseHold();syncTabs();syncSegments();render();if(!reducedMotion())state.holdUntil=Date.now()+OPENING_HOLD_MS;
-    const byKey=Date.now()-(state.keyAt||0)<1000;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab);if(!tab)return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
+    const byKey=Date.now()-(state.keyAt||0)<1000,from=state.opener;requestAnimationFrame(()=>{const tab=$("#dashboard-tab-"+state.tab),now=document.activeElement;
+      // Focus moved since the opening stays where it was put.
+      if(!tab||(now&&now!==from&&now!==document.body))return;if(byKey)tab.focus();else tab.focus({focusVisible:false});});void loadInsights();if(state.tab==="settings")void loadSettings();
     if(state.refreshTimer!=null)clearInterval(state.refreshTimer);
     state.refreshTimer=setInterval(()=>{if(state.open&&!state.loading)void loadInsights();},120000);
   }

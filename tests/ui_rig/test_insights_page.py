@@ -269,6 +269,52 @@ def test_the_whole_of_a_selection_fits_beside_the_title(page, wide):
         page.keyboard.press("Escape")
 
 
+@pytest.mark.parametrize("others, said", [(0, "All"), (40, "99%")], ids=["every chat listed", "nearly all"])
+def test_the_listed_share_of_a_chosen_hour_fits_beside_the_title(page, others, said):
+    """Which chats an hour holds depends on the clock, so one hour of Codex chats is set here."""
+    def one_hour(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        row = next(row for row in data["rows"] if data["models"][row[at["model"]]][0] == "Codex" and row[at["costOut"]])
+        big = len(data["chats"])
+        data["chats"] = data["chats"] + [{**data["chats"][row[at["chat"]]], "id": f"hour-{i}"} for i in range(20 + others)]
+        data["rows"] = []
+        for i in range(20 + others if others else 1):
+            copy = list(row)
+            copy[at["chat"]] = big + i
+            for name in ("tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead"):
+                copy[at[name]] = 1_000_000 if i == 0 else 100
+            data["rows"].append(copy)
+
+    patch_breakdown(page, one_hour)
+    page.set_viewport_size({"width": 720, "height": 478})
+    open_insights(page)
+    pick_range(page, "24h")
+    for metric in ("cost", "tokens"):
+        pick_metric(page, metric)
+        click(page, '[data-id=days] g[data-s^="b:"]:has(.gh rect:not([height="0"]))')
+        expect(page.locator(ui.HERO)).to_contain_text("Clear")
+        share = page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")
+        assert not page.evaluate(OVERFLOW), (metric, share.text_content())
+        expect(share).to_have_text(f"{said} of this {'cost' if metric == 'cost' else 'use'}")
+        page.keyboard.press("Escape")
+
+
+def test_opening_leaves_focus_where_the_reader_moved_it(page):
+    page.evaluate("""() => {
+      const frame = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = f => { return setTimeout(() => frame(f), 500); };
+    }""")
+    page.locator(ui.OPEN).click()
+    page.locator(ui.SETTINGS_TAB).focus()
+    page.wait_for_timeout(800)
+    expect(page.locator(ui.SETTINGS_TAB)).to_be_focused()
+
+
+def test_opening_puts_focus_on_the_tab(page):
+    page.locator(ui.OPEN).click()
+    expect(page.locator("#dashboard-tab-insights")).to_be_focused()
+
+
 def many_models(data):
     data["models"] = data["models"] + [["Claude", f"claude-extra-model-{i}"] for i in range(8)]
     at = data["columns"].index("model")
