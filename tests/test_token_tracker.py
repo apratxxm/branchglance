@@ -956,6 +956,7 @@ def test_live_cache_bounds_cold_wait_and_shares_one_builder(monkeypatch):
                 return super().wait(timeout)
             assert timeout is not None, "a cold caller must not wait for as long as the build takes"
             waits[me].append(timeout)
+            assert len(waits[me]) <= 2, "the limit started again after a wake"
             self.notify_all()
             while not all(waits.values()) or len(waits) < 2:
                 assert super().wait(HANG_SECONDS), "the other caller never waited"
