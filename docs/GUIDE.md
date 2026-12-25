@@ -24,7 +24,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 **Heads-down.** Leave the widget collapsed. When something new starts or a chat asks a question, the widget can expand to show it, so you notice without switching windows.
 
-**A chat needs you.** Its row turns yellow and shows Waiting, and the yellow `!` count in the toolbar goes up. Click the count to jump to it. Click a waiting Codex chat to open it in Codex and answer there.
+**A chat needs you.** Its row turns yellow and shows Waiting, and the yellow `!` count in the toolbar goes up. Click the count to jump to it. On a Codex chat, click **Waiting** to open it in Codex and answer there.
 
 **Limit check.** Glance at the 5-hour and weekly bands before starting something big. When you are close to a limit, open Insights to compare token use, models and cache reuse over time.
 
@@ -88,7 +88,7 @@ Each root chat is a card, ordered by recent activity, with its subagents on dark
 
 A chat waiting on you shows a yellow Waiting status in the tree, and the yellow `!` count in the toolbar shows how many there are. Click the count to jump to the next one.
 
-Clicking a waiting Codex chat opens it in Codex, where you answer.
+Clicking **Waiting** on a Codex chat opens it in Codex, where you answer.
 
 A Claude question shows what was observed about it and may offer a resume command.
 

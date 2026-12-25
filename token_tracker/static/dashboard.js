@@ -550,8 +550,8 @@ const InsightsPage=(()=>{
         // "<1%" here: "under 1%" is cut off beside the title.
         if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of ${codexShown?"Claude":"these chats'"} ${cost?"cost":"use"}&#10;with over 100K of context">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} past 100K</span>`;
         // "100%" is cut off beside the title, and "All" is only said when it is all.
-        const share=sumOf(lit,top)/(C.sum(lit)||1);
-        return `<b>${share>.9999?"All":C.pct(Math.min(share,.99)).replace("under ","&lt;")}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
+        const share=sumOf(lit,top)/(C.sum(lit)||1),shown=new Set(top.map(([key])=>key)),complete=[...lit].every(([key,n])=>!(n>0)||shown.has(key));
+        return `<b>${complete?"All":C.pct(Math.min(share,.99)).replace("under ","&lt;")}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
       }};
   }
 
