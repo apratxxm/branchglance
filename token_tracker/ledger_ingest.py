@@ -217,6 +217,15 @@ def _file_identity_changed(previous: Any, current: list[int]) -> bool:
     return isinstance(previous, list) and len(previous) >= 5 and previous[3:5] != current[3:5]
 
 
+def _unfinished(state: Mapping[str, Any]) -> bool:
+    return any(state.get(name) for name in ("verification_debt", "verify", "provisional", "ordered_tail_pending"))
+
+
+def _unchanged(cursor: Mapping[str, Any], info: Any) -> bool:
+    """The file is fully read and is still the one the cursor describes."""
+    return info.st_size == cursor["byte_offset"] and cursor["state"].get("file_stamp") == _file_stamp(info)
+
+
 def _spans(state: Mapping[str, Any], offset: int) -> list[tuple[int, str]]:
     """(length, digest) of each hashed span of the consumed prefix, in file order."""
     hashes = list(state.get("chunk_hashes") or [])
@@ -608,7 +617,7 @@ class Ingestor:
                 return {"filesVisited": visited, "bytesRead": read_total, "pendingBytes": None, "stopped": True}
             self._refresh_pass_cursors()
             old_identity = (provider, self._path_key(path))
-            identity = old_identity if compat else self._current_identity(provider, path)
+            identity = old_identity  # ingest_file checks the path itself, `found` the files skipped here
             source_position = source_positions[old_identity]
             thread = source_threads.get(old_identity)
             prior = unresolved_positions.get(thread, []) if provider == model_mod.CODEX and thread else []
@@ -683,7 +692,8 @@ class Ingestor:
         for provider, path in discovered:
             if not collect.get(provider):
                 continue
-            identity = self._current_identity(provider, path)
+            # Counting only: `found` below checks every path again before any of this is stored.
+            identity = (provider, self._path_key(path))
             cursor = (store.load_source(self.conn, provider, identity[1]) if compat
                       else source_cursors.get(identity))
             try:
@@ -758,7 +768,7 @@ class Ingestor:
                 continue
             if left is not None and used >= left:
                 break
-            identity = self._current_identity(provider, path)
+            identity = (provider, self._path_key(path))
             cursor = (source_cursors.get(identity) if source_cursors is not None
                       else store.load_source(self.conn, *identity))
             if not cursor or not cursor["byte_offset"]:
@@ -773,6 +783,7 @@ class Ingestor:
             progress = _meta_json(self.conn, _fill_key("fillStep", key))
             if not progress or progress["generation"] != generation or progress["at"] > end:
                 progress = {"generation": generation, "at": 0, "prev": None, "skip": False}
+            checked = self._pass_paths is None  # without remembered paths, the key above is fresh
             try:
                 while progress["at"] < end and (left is None or used < left):
                     if should_stop and should_stop():
@@ -780,6 +791,9 @@ class Ingestor:
                     info = path.stat()
                     if info.st_mtime < cutoff or _file_stamp(info) != state.get("file_stamp"):
                         break
+                    if not checked:
+                        self._current_identity(provider, path)
+                        checked = True
                     want = min(_FILL_STEP, end - progress["at"], _FILL_STEP if left is None else left - used)
                     with path.open("rb") as handle:
                         handle.seek(progress["at"])
@@ -918,7 +932,7 @@ class Ingestor:
                 size = info.st_size
             except OSError:
                 continue
-            identity = self._current_identity(provider, path)
+            identity = (provider, self._path_key(path))
             cursor = (source_cursors.get(identity) if source_cursors is not None
                       else store.load_source(self.conn, *identity))
             total += max(0, size - (cursor["byte_offset"] if cursor else 0))
@@ -938,7 +952,7 @@ class Ingestor:
         for name, path in discovered:
             if name != provider:
                 continue
-            identity = self._current_identity(provider, path)
+            identity = (provider, self._path_key(path))
             cursor = (source_cursors.get(identity) if source_cursors is not None
                       else store.load_source(self.conn, *identity))
             if cursor and cursor["state"].get("verify"):
@@ -958,14 +972,24 @@ class Ingestor:
         self._last_outcome = {"cursorAdvanced": False, "verificationAdvanced": False}
         self._last_fast_idle = False
         self._awaiting_slot = False
-        identity = self._current_identity(provider, path)
+        # A file with nothing left to do is only compared with its stored stamp, so the remembered path
+        # is enough: a moved one is caught by the last check of every file, before the pass is recorded.
+        quiet = None
+        if self._pass_cursors is not None and not block_events:
+            identity = (provider, self._path_key(path))
+            quiet = self._pass_cursors.get(identity)
+            if quiet and _unfinished(quiet["state"]):
+                quiet = None
+        if not quiet:
+            identity = self._current_identity(provider, path)
         self._last_identity = identity
         key = identity[1]
         cursor = None
+        info = None
         try:
             info = path.stat()
             self._refresh_pass_cursors()
-            if self._pass_cursors is not None:
+            if self._pass_cursors is not None and not (quiet and _unchanged(quiet, info)):
                 identity = self._current_identity(provider, path)
                 self._last_identity = identity
                 key = identity[1]
@@ -975,10 +999,8 @@ class Ingestor:
             if block_events:
                 return self._defer_ordered_source(provider, path, info, cursor, fault)
             state = (cursor or {}).get("state", {})
-            idle = bool(self._pass_cursors is not None and cursor and info.st_size == cursor["byte_offset"]
-                        and state.get("file_stamp") == _file_stamp(info)
-                        and not any(state.get(k) for k in
-                                    ("verification_debt", "verify", "provisional", "ordered_tail_pending")))
+            idle = bool(self._pass_cursors is not None and cursor and _unchanged(cursor, info)
+                        and not _unfinished(state))
             plan = None if idle else self._plan(provider, path, info, cursor, budget, should_stop)
             self._awaiting_slot = bool(plan and plan.get("awaiting_slot"))
         except _VerificationReadError as error:
@@ -999,6 +1021,11 @@ class Ingestor:
                                           byte_offset=cursor["byte_offset"], head_key=cursor["head_key"], state=state)
             return error.work
         except OSError:
+            if quiet and info is None:
+                try:
+                    self._current_identity(provider, path)  # a moved path ends the pass, it isn't a read failure
+                except OSError:
+                    pass
             self._partial_verification.pop((provider, key), None)
             with store.transaction(self.conn) as conn:
                 self._note_read_failure(conn, provider)
