@@ -55,6 +55,8 @@ assert.doesNotMatch(css,/^\.t-live,\.t-attn,\.t-err/m); // telemetry overrides c
 assert.match(css,/\.rr-left\.last-known[^{}]*\{[^}]*opacity:\.62/);
 assert.match(css,/\.meter\.last-known i\{background:var\(--muted\)\}/);
 assert.match(refinedCss,/\.meter\.last-known i\{background:var\(--muted\);\}/);
+for(const name of ["codex","claude"])assert.match(refinedCss,new RegExp("\\.rr\\.provider-"+name+" \\.meter\\.last-known i\\{background:color-mix"),"an old "+name+" reading keeps a dimmed "+name+" bar");
+assert.doesNotMatch(refinedCss,/t-info[^{}]*\{color:var\(--(?:source-accent|blue)\)/,"compacting is not Codex blue, which also fails contrast");
 assert.match(refinedCss,/\.rr-left\.last-known i\{display:inline;[^}]*white-space:nowrap;/,"the strip shows the full stale age beside the last-known value");
 assert.match(refinedCss,/\.rr \.rr-left\.last-known b\{color:var\(--muted\);\}/,"a last-known value is grey like its meter");
 assert.match(refinedCss,/body\.runway-refined\.runway-compact:not\(\.phone\) \.rr\{[^}]*grid-template-columns:minmax\(0,1fr\) max-content max-content;[^}]*column-gap:8px/,"compact quota cells keep a fixed gap and allow the value cell to shrink");
