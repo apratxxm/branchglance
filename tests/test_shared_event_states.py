@@ -232,11 +232,13 @@ def test_threads_reading_during_appends_each_get_one_whole_moment(tmp_path):
     assert repr(shape(load(tmp_path))) == repr(shape(state["keys"]))
 
 
-def test_nothing_that_reads_the_states_changes_them(tmp_path):
+def test_nothing_that_reads_the_states_changes_them(tmp_path, monkeypatch):
     projects, events = tmp_path / "projects", tmp_path / "events"
     add(events / TODAY, stream(12, 400, NOW - 300))
     # An agent whose start was missed is believed only when its transcript exists.
-    add(events / TODAY, [ev(NOW - 9, "UserPromptSubmit", SIDS[9]),
+    # Its process belongs to it alone, so the link code reads on past the owner check.
+    codex = "01234567-89ab-cdef-0123-456789abcdef"
+    add(events / TODAY, [ev(NOW - 9, "UserPromptSubmit", SIDS[9], 555, launcher_codex_thread_id=codex),
                          ev(NOW - 8, "PreToolUse", SIDS[9], agent_id="abc123def", tool_use_id="x", tool_name="read")])
     add(projects / "p" / f"{SIDS[9]}.jsonl", [{"type": "user", "timestamp": "2026-10-22T06:00:00Z"}])
     add(projects / "p" / SIDS[9] / "subagents" / "agent-abc123def.jsonl", [{"type": "user"}])
@@ -250,8 +252,63 @@ def test_nothing_that_reads_the_states_changes_them(tmp_path):
     agent_links.scan_claude_process_links(claude_states=states, table={100: (1, "claude.exe"), 1: (0, "x")},
                                           current_sid="S-1", created=lambda pid: 777, process_sid=lambda pid: "S-1",
                                           command_argv=lambda pid: None)
+    assert agent_links._unique_child_hook_session(states, (555, 777)) == SIDS[9]
+    assert states[SIDS[9], ""]["launcher_associations"]
+    agent_links.scan_claude_process_links(claude_states=states, table={555: (1, "claude.exe"), 1: (0, "x")},
+                                          current_sid="S-1", created=lambda pid: 777, process_sid=lambda pid: "S-1",
+                                          equal_sid=lambda a, b: a == b, command_argv=lambda pid: None)
+    parent = next(sid for sid, aid in states if not aid and sid != SIDS[9] and states[sid, ""]["pid_associations"])
+    for name, value in (("_RUN_ROWS", {}), ("_CLAUDE_LINK_CONTRADICTIONS", set()), ("_CONTRADICTION_SEEN", {}),
+                        ("_OBSERVED_IDENTITIES", {}), ("_LAST_FULL_SCAN_AT", float("-inf")),
+                        ("_instance_mutex_held", lambda: True),
+                        ("_CLAUDE_PROCESS_LINKS", {SIDS[9]: {
+                            "child_pid": 555, "child_created": 777, "direct_child_created": 777, "last_seen": NOW,
+                            "parent_provider": "Claude", "parent_session_id": parent,
+                            "parent_pid": 9999, "parent_created": 1}})):
+        monkeypatch.setattr(agent_links, name, value)
+    chat = {"id": SIDS[9]}
+    agent_links.apply_exact_links(
+        [{"name": "Claude", "chats": [chat]}, {"name": "Codex", "chats": []}], root=tmp_path, now=NOW,
+        registry_path=tmp_path / "registry.json", permission_check=lambda _policies: True,
+        registry_reader=lambda _: [], registry_writer=lambda *a, **k: True, receipts_reader=lambda _: [],
+        process_table_reader=lambda: {}, current_sid_reader=lambda: b"sid", process_sid=lambda _: b"sid",
+        equal_sid=lambda a, b: a == b, process_created_reader=lambda _pid: 777, command_line=lambda _pid: "",
+        scan=lambda **_kwargs: [], hooks=lambda: states)
+    assert chat.get("parentId") == parent  # the link was checked against the shared states
     assert shape(states) == kept
     assert all(load(events)[key] is state for key, state in states.items())
+
+
+@pytest.mark.parametrize("limit", ["_JSONL_CHECKPOINT_MAX_ENTRIES", "_JSONL_CHECKPOINT_MAX_BYTES"])
+def test_a_dropped_or_refused_checkpoint_changes_no_result(tmp_path, monkeypatch, limit):
+    first, more = stream(5, 200, NOW - 600), stream(6, 60, NOW - 400)
+    add(tmp_path / YESTERDAY, stream(4, 100, NOW - 90000))
+    add(tmp_path / TODAY, first)
+    monkeypatch.setattr(providers, limit, 1)
+    held = load(tmp_path)
+    kept = shape(held)
+    add(tmp_path / TODAY, more)
+    after = shape(load(tmp_path))
+    assert shape(held) == kept
+    monkeypatch.undo()
+    add(tmp_path / "cold" / YESTERDAY, stream(4, 100, NOW - 90000))
+    add(tmp_path / "cold" / TODAY, first + more)
+    assert after == shape(load(tmp_path / "cold"))
+
+
+def test_midnight_starts_from_todays_final_state_and_leaves_it_alone(tmp_path):
+    add(tmp_path / TODAY, stream(7, 200, NOW - 600))
+    held = load(tmp_path)
+    kept = shape(held)
+    tomorrow = NOW + 86400
+    records = stream(8, 80, tomorrow - 300)
+    add(tmp_path / claude_events.day_names(tomorrow)[1], records)
+    after = claude_events.load_states(tomorrow, tmp_path)
+    assert shape(held) == kept
+    add(tmp_path / "cold" / TODAY, stream(7, 200, NOW - 600))
+    add(tmp_path / "cold" / claude_events.day_names(tomorrow)[1], records)
+    assert shape(after) == shape(claude_events.load_states(tomorrow, tmp_path / "cold"))
+    assert set(held) - set(after) == set()
 
 
 def test_other_reducers_still_get_their_own_copy(tmp_path):
