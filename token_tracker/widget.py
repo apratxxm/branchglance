@@ -212,10 +212,6 @@ class BridgeAuthority:
             self._navigating = True
             return False
 
-    def trusted_url(self, value):
-        with self._lock:
-            return self._trusted_url_locked(value)
-
     def _trusted_url_locked(self, value):
         port = self._port
         if not port or not isinstance(value, str):
@@ -254,10 +250,6 @@ class BridgeAuthority:
             return NativeBridgeReceipt(self, window, operation, sender_url, top_url, self._generation), None, self._document_epoch
         finally:
             self._lock.release()
-
-    def retryable_current(self, window, operation, sender_url, top_url, generation, allowed_operations):
-        return self.retryable_state(window, operation, sender_url, top_url, generation,
-                                    allowed_operations) == "current"
 
     def retryable_state(self, window, operation, sender_url, top_url, generation, allowed_operations):
         if not self._lock.acquire(blocking=False):
@@ -1491,7 +1483,6 @@ class WidgetApp:
         self._inspection_hotkey_thread_id = None
         self._inspection_hotkey_stop_event = None
         self._inspection_hotkey_ready = threading.Event()
-        self._inspection_hotkey_registered = False
         self._inspection_hotkey_status = "off" if self.inspection_hotkey == "off" else "pending"
         self._window_loaded = False
         self._inspection_pending = False
@@ -2407,7 +2398,6 @@ class WidgetApp:
             modifiers = MOD_CONTROL | (MOD_SHIFT if choice == "ctrl_shift_t" else MOD_ALT) | MOD_NOREPEAT
             registered = bool(user32.RegisterHotKey(None, INSPECTION_HOTKEY_ID, modifiers, VK_T))
             with self._hotkey_lock:
-                self._inspection_hotkey_registered = registered
                 self._inspection_hotkey_status = "registered" if registered else "unavailable"
             self._inspection_hotkey_ready.set()
             if not registered:
@@ -2422,7 +2412,6 @@ class WidgetApp:
                     self._request_current_chat_inspection()
         except (AttributeError, OSError, ctypes.ArgumentError) as exc:
             with self._hotkey_lock:
-                self._inspection_hotkey_registered = False
                 self._inspection_hotkey_status = "unavailable"
             logging.getLogger(__name__).warning("Global inspection shortcut unavailable (%s)", type(exc).__name__)
         finally:
@@ -2430,7 +2419,6 @@ class WidgetApp:
                 with suppress(AttributeError, OSError, ctypes.ArgumentError):
                     user32.UnregisterHotKey(None, INSPECTION_HOTKEY_ID)
             with self._hotkey_lock:
-                self._inspection_hotkey_registered = False
                 self._inspection_hotkey_thread_id = None
                 self._inspection_hotkey_ready.set()
                 if stop_event.is_set() or self.quitting:
@@ -2492,7 +2480,6 @@ class WidgetApp:
                 if self._inspection_hotkey_thread is thread:
                     self._inspection_hotkey_thread = None
                     self._inspection_hotkey_thread_id = None
-                    self._inspection_hotkey_registered = False
         return stopped
 
     def set_inspection_hotkey(self, choice: str) -> dict:
