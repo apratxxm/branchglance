@@ -486,10 +486,10 @@ body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .rr-left.t-att
 body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .rr-left.t-err{color:#aaa1ff;}
 body.runway-refined.runway-compact:not(.phone) .rr .meter{grid-column:1/-1;grid-row:2;width:100%;height:3px;min-width:0;align-self:center;border-radius:4px;background:#282a35;overflow:hidden;}
 body.runway-refined.runway-compact:not(.phone) .rr .meter i{height:100%;border-radius:inherit;}
-body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .meter i{background:#6577ff;}
+body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .meter i{background:var(--codex);}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-claude .meter i{background:var(--claude);}
 /* An old reading keeps its provider's colour, dimmed: the bar is the only thing that says whose limit it is. */
-body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .meter.last-known i{background:color-mix(in srgb,#6577ff 50%,#282a35);}
+body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .meter.last-known i{background:color-mix(in srgb,var(--codex) 50%,#282a35);}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-claude .meter.last-known i{background:color-mix(in srgb,var(--claude) 50%,#282a35);}
 body.runway-refined.runway-compact:not(.phone) .rr .greet{left:0;top:1px;width:14px;height:18px;opacity:0;}
 body.runway-refined.runway-compact:not(.phone) .rr .greet:focus-visible,
@@ -543,7 +543,7 @@ body.runway-refined.runway-compact:not(.phone) .rr:not(:has(.rr-banked:not([hidd
 body.runway-refined.runway-compact:not(.phone) .rr:not(:has(.rr-banked:not([hidden]))) .rr-moment{grid-column:2;}
 /* Banked resets sit in the free track between the percentage and the countdown. */
 body.runway-refined.runway-compact:not(.phone) .rr-banked{position:static;grid-column:2;grid-row:1;justify-self:end;font:500 13.5px/20px var(--sans);}
-body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .rr-banked{color:#aaa1ff;}
+body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .rr-banked{color:#b3a8ff;}
 body.runway-refined.runway-compact:not(.phone) .rr.provider-claude .rr-banked{color:#f0a06e;}
 body.runway-refined.runway-compact:not(.phone) .rr-banked[hidden]{display:none;}
 body.runway-refined.runway-compact:not(.phone) .rr-cd,body.runway-refined.runway-compact:not(.phone) .rr.provider-codex .rr-cd,body.runway-refined.runway-compact:not(.phone) .rr.provider-claude .rr-cd{width:auto;max-width:none;color:var(--ink);font:550 12px/20px var(--sans);font-variant-numeric:tabular-nums;text-align:right;}

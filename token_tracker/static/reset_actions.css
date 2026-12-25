@@ -1,9 +1,9 @@
 /* The protected settings page. It follows docs/DESIGN.md: the Settings page's rows, sizes and colours. */
-:root{color-scheme:dark;--ink:#f3f4f6;--sub:#b7bcc8;--mute:#8d929c;--edge:#1d2130;--well:#080a10;--link:#9bb0ff;--accent:#6c72ff;--error:#f08d88;}
+:root{color-scheme:dark;--ink:#f3f4f6;--sub:#b7bcc8;--mute:#8d929c;--edge:#1d2130;--well:#080a10;--link:#9bb0ff;--accent:#8a6cff;--error:#f08d88;}
 *{box-sizing:border-box;}
 [hidden]{display:none!important;}
 html,body{height:100%;}
-body{margin:0;display:flex;flex-direction:column;overflow:hidden;color:var(--ink);background:radial-gradient(ellipse at 5% 0,#7040ff1a,transparent 42%),linear-gradient(150deg,#0b0e15,#07090e 60%,#0a0d14) #07090e;font:500 14px/20px Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;}
+body{margin:0;display:flex;flex-direction:column;overflow:hidden;color:var(--ink);background:radial-gradient(ellipse at 5% 0,#8a6cff1a,transparent 42%),linear-gradient(150deg,#0b0e15,#07090e 60%,#0a0d14) #07090e;font:500 14px/20px Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;}
 button,input{font:inherit;}
 h1,h2,h3,p{margin:0;font:inherit;}
 body>header{flex:none;display:flex;align-items:center;gap:20px;height:40px;padding:0 20px;border-bottom:1px solid var(--edge);}
@@ -28,7 +28,7 @@ label.row{cursor:pointer;}
 .quiet,.primary{height:28px;padding:0 6px;border:0;border-radius:7px;color:var(--link);background:transparent;white-space:nowrap;cursor:pointer;}
 .row>.quiet,.actions>.quiet:last-child,#refresh{margin-right:-6px;}
 .quiet:hover{background:#9bb0ff14;}
-.primary,.mode:has(input:checked) b{color:#f5f6f8;background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:0 0 12px #7040ff29;}
+.primary,.mode:has(input:checked) b{color:#f5f6f8;background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:0 0 12px #8a6cff29;}
 .primary{padding:0 12px;}
 button:disabled,button:disabled:hover{color:var(--mute);background:transparent;box-shadow:none;cursor:not-allowed;}
 :is(button,input,summary):focus-visible,.mode:has(input:focus-visible) b{outline:2px solid var(--accent);outline-offset:1px;}
