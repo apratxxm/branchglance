@@ -62,6 +62,31 @@ def new_file_state() -> dict[str, Any]:
     return {"keys": {}, "process_sessions": {}}
 
 
+def copy_file_state(file_state: dict[str, Any]) -> dict[str, Any]:
+    """An independent copy of a reducer state, in the same order; much cheaper than deepcopy.
+
+    An ownership interval sits in both ``pid_associations`` and ``process_sessions`` and
+    reduce_event changes it through either, so both places get the same new dict.
+    """
+    copies: dict[int, dict[str, Any]] = {}
+
+    def interval(item: dict[str, Any]) -> dict[str, Any]:
+        copied = copies.get(id(item))
+        if copied is None:
+            copied = copies[id(item)] = dict(item)
+        return copied
+
+    keys = {}
+    for key, state in file_state["keys"].items():
+        copied = keys[key] = dict(state)
+        copied["pid_associations"] = [interval(item) for item in state["pid_associations"]]
+        copied["launcher_associations"] = [dict(item) for item in state["launcher_associations"]]
+        copied["tools"] = {tuid: list(tool) for tuid, tool in state["tools"].items()}
+        copied["turns"] = {turn: dict(kinds) for turn, kinds in state["turns"].items()}
+    return {"keys": keys, "process_sessions": {
+        identity: interval(item) for identity, item in file_state["process_sessions"].items()}}
+
+
 def _new_key(sid: str, aid: str) -> dict[str, Any]:
     return {
         "sid": sid, "aid": aid, "atype": None, "first": None, "last": None, "sub_activity": None,
@@ -308,7 +333,8 @@ def load_states(now: float | None = None, directory: str | os.PathLike[str] | No
 
     Today's reducer starts from yesterday's final state, so a session spanning
     midnight keeps its history. Torn trailing lines are left for the next read
-    by the shared incremental reader.
+    by the shared incremental reader. The states are shared with that reader's
+    checkpoints and with other callers: read them, never change them.
     """
     from . import providers  # late: providers is the shared reader's home
 
@@ -317,12 +343,12 @@ def load_states(now: float | None = None, directory: str | os.PathLike[str] | No
     yesterday_name, today_name = day_names(now)
     seed_fingerprint = _day_fingerprint(base / yesterday_name)
     previous = providers._incremental_jsonl_reduce(
-        "claude-hook-events", base / yesterday_name, new_file_state, reduce_event, unavailable=None)
+        "claude-hook-events", base / yesterday_name, new_file_state, reduce_event, unavailable=None,
+        shared=True, copy_state=copy_file_state)
     seed = previous if isinstance(previous, dict) else None
 
     def initial() -> dict[str, Any]:
-        from copy import deepcopy
-        return deepcopy(seed) if seed else new_file_state()
+        return copy_file_state(seed) if seed else new_file_state()
 
     # Today's checkpoint is valid only for the seed it was built from. The
     # seed fingerprint is part of the checkpoint kind, so a late append to
@@ -330,7 +356,7 @@ def load_states(now: float | None = None, directory: str | os.PathLike[str] | No
     # reader's fingerprint_extra does not invalidate same-file checkpoints.)
     kind = "claude-hook-events-seeded:" + (
         "none" if seed_fingerprint is None else "-".join(str(part) for part in seed_fingerprint))
-    today_key = str((base / today_name).resolve(strict=False))
+    today_key = providers._resolve_memoized(base / today_name)
     with _SEED_LOCK:
         stale = _SEED_KINDS.pop(today_key, None)
         _SEED_KINDS[today_key] = kind
@@ -339,7 +365,8 @@ def load_states(now: float | None = None, directory: str | os.PathLike[str] | No
     if stale is not None and stale != kind:
         providers._jsonl_checkpoint_remove((stale, today_key))
     current = providers._incremental_jsonl_reduce(
-        kind, base / today_name, initial, reduce_event, unavailable=None)
+        kind, base / today_name, initial, reduce_event, unavailable=None,
+        shared=True, copy_state=copy_file_state)
     chosen = current if isinstance(current, dict) else seed
     return dict(chosen["keys"]) if chosen else {}
 

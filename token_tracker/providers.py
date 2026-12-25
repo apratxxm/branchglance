@@ -956,7 +956,8 @@ def _jsonl_state_uncacheable(state: Any) -> bool:
 def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
                               reduce_record: Any, project: Any = None,
                               fingerprint_extra: Any = None, unavailable: Any = None,
-                              needles: tuple[bytes, ...] | None = None) -> Any:
+                              needles: tuple[bytes, ...] | None = None,
+                              shared: bool = False, copy_state: Any = deepcopy) -> Any:
     """Reduce complete JSONL records incrementally.
 
     ``initial_state`` is a value or zero-argument factory. ``reduce_record``
@@ -964,7 +965,13 @@ def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
     the private reducer state to its public result. Checkpoints contain reducer
     state only, never raw JSONL lines. Calls for a path are serialized, and the
     retained checkpoint LRU is bounded by estimated state bytes and entry count.
+
+    With ``shared`` the result may be the checkpoint's own state, so the caller must
+    never change it. A later append is reduced into a copy (made by ``copy_state``),
+    so a result already handed out stays as it was.
     """
+    if shared and project is not None:
+        raise ValueError("a shared result cannot be projected")
     resolved = _resolve_memoized(path)
     key = (kind, resolved)
     lock = _JSONL_PATH_LOCKS[hash(resolved) % len(_JSONL_PATH_LOCKS)]
@@ -991,11 +998,14 @@ def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
                 # match: nothing was appended or rewritten, so skip open + guards.
                 # Accepted gap: a same-size in-place rewrite with a restored mtime is
                 # not detected. Codex/Claude transcripts are append-only.
+                if shared:
+                    return cached["state"]
                 state = deepcopy(cached["state"])
                 return project(state) if project else state
             result = _incremental_jsonl_reduce_locked(
                 key, path, initial_state, reduce_record, project, fingerprint_extra,
-                unavailable, before, cached, retry_on_stale=not fresh, needles=needles)
+                unavailable, before, cached, retry_on_stale=not fresh, needles=needles,
+                shared=shared, copy_state=copy_state)
             if result is not _STALE_PRE_READ_STAT:
                 return result
             fresh = True
@@ -1314,7 +1324,8 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
                                      reduce_record: Any, project: Any, fingerprint_extra: Any,
                                      unavailable: Any, before: tuple[int, int, int, int, int],
                                      cached: dict[str, Any] | None, retry_on_stale: bool,
-                                     needles: tuple[bytes, ...] | None = None) -> Any:
+                                     needles: tuple[bytes, ...] | None = None,
+                                     shared: bool = False, copy_state: Any = deepcopy) -> Any:
     try:
         handle_context = path.open("rb")
     except OSError:
@@ -1355,6 +1366,8 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
                     _jsonl_checkpoint_remove(key)
                     _jsonl_cache_checkpoint(key, cached["state"], cached["offset"], before,
                                             (cached["prefix"], cached["cursor"]), fingerprint_extra)
+                if shared:
+                    return value
                 state = deepcopy(value)
                 return project(state) if project else state
             _jsonl_checkpoint_remove(key)
@@ -1363,7 +1376,7 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
 
         if cached and not append:
             cached = None
-        state = deepcopy(cached["state"]) if cached else (initial_state() if callable(initial_state) else deepcopy(initial_state))
+        state = copy_state(cached["state"]) if cached else (initial_state() if callable(initial_state) else deepcopy(initial_state))
         start_offset = cached["offset"] if cached else 0
         handle.seek(start_offset)
         committed_offset = start_offset
@@ -1417,19 +1430,23 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
                 and not valid_unterminated_record):
             # The checkpoint keeps its own deep copy, so ``state`` is private to
             # this call and may be projected (and handed out) without another copy.
-            _jsonl_cache_checkpoint(key, state, committed_offset, before, guards, fingerprint_extra)
+            # A shared state is published as it is; nothing changes it after this.
+            _jsonl_cache_checkpoint(key, state, committed_offset, before, guards, fingerprint_extra,
+                                    cost=cost, publish_as_is=shared)
         return project(state) if project else state
 
 
 def _jsonl_cache_checkpoint(key: tuple[str, str], state: Any, offset: int,
                             stamp: tuple[int, int, int, int, int], guards: tuple[bytes, bytes],
-                            fingerprint_extra: Any = None) -> bool:
+                            fingerprint_extra: Any = None, cost: int | None = None,
+                            publish_as_is: bool = False) -> bool:
     global _JSONL_CHECKPOINT_BYTES
-    cost = _jsonl_state_cost(state, key, fingerprint_extra)
+    if cost is None:
+        cost = _jsonl_state_cost(state, key, fingerprint_extra)
     if cost > _JSONL_CHECKPOINT_MAX_BYTES or _jsonl_state_uncacheable(state):
         _jsonl_checkpoint_remove(key)
         return False
-    checkpoint = {"state": deepcopy(state), "offset": offset, "stat": stamp,
+    checkpoint = {"state": state if publish_as_is else deepcopy(state), "offset": offset, "stat": stamp,
                   "prefix": guards[0], "cursor": guards[1], "cost": cost,
                   "extra": deepcopy(fingerprint_extra)}
     with _JSONL_CHECKPOINT_LOCK:
