@@ -39,8 +39,14 @@ SETUP = """agents => {
 }"""
 
 
-def prepare(page):
+def loaded(page):
     page.wait_for_function("window.__tokenTrackerTest.state.snapshot")  # SETUP rewrites the page's first data
+    # The page load's pop-up timer is a real one, which the fake clock installed next could not clear.
+    page.evaluate("() => { const n = window.__tokenTrackerTest.notch; clearTimeout(n.autoTimer); n.autoTimer = null; }")
+
+
+def prepare(page):
+    loaded(page)
     page.clock.install()
     page.clock.pause_at(dt.datetime.now() + dt.timedelta(seconds=2))
     page.set_viewport_size(SIZE)
@@ -289,9 +295,7 @@ def settle(page, ms=1200):
 
 
 def hosted(page, keep_open=False):
-    page.wait_for_function("window.__tokenTrackerTest.state.snapshot")  # SETUP rewrites the page's first data
-    # The page load's pop-up timer is a real one, which the fake clock installed next could not clear.
-    page.evaluate("() => { const n = window.__tokenTrackerTest.notch; clearTimeout(n.autoTimer); n.autoTimer = null; }")
+    loaded(page)
     page.clock.install()
     page.clock.pause_at(dt.datetime.now() + dt.timedelta(seconds=2))
     page.set_viewport_size(SIZE)
