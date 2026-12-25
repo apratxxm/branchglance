@@ -184,7 +184,7 @@ def test_every_test_that_reads_docs_is_known():
     if listed.returncode:
         pytest.skip("not a git checkout")
     docs = [name for name in listed.stdout.splitlines() if run_checks.is_doc(name)]
-    patterns = [re.escape(name) for name in docs] + [r'"docs"', r"ls-files"]
+    patterns = [re.escape(name) for name in docs] + [r"""["']docs["']""", r"\*\.md\b", r"ls-files"]
     # A bare file name counts when quoted, as in ROOT / "docs" / "GUIDE.md".
     patterns += [f"[\"'/]{re.escape(name.rsplit('/', 1)[-1])}[\"']" for name in docs]
     reads = re.compile("|".join(patterns))
