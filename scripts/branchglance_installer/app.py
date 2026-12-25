@@ -593,7 +593,6 @@ def install(paths: Paths, payload: Path, native: Native, *, startup: bool,
             except BaseException as exc:
                 failure = exc
             if lifecycle.shutdown_confirmed:
-                lifecycle.relaunch_attempted = True
                 try:
                     _restart_after_install(paths, native, lifecycle)
                 except Exception as restart_error:

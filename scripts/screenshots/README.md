@@ -6,4 +6,11 @@ All chats, workspaces, usage and limits are synthetic. No real accounts or local
 
 For 24-hour and 30-day Insights captures only, use `python scripts/screenshots/render.py --insights-only --output-dir <directory> --prefix <prefix>`.
 
-For the pictures in the main README, use `python scripts/screenshots/readme_images.py`. It needs Playwright and Pillow, uses the same fictional data, and writes to `docs/images/`.
+For the pictures in the main README, run these one after the other:
+
+```
+python scripts/screenshots/readme_images.py
+python scripts/screenshots/readme_features.py
+```
+
+The first makes the two films and their stills, the second the feature pictures and the chart of what got lighter. Both need Playwright and Pillow, use fictional data and write to `docs/images/`. The chart's numbers are measurements typed into `LIGHTER`, each with its release and how it was measured.

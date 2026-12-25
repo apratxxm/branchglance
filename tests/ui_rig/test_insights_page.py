@@ -32,6 +32,8 @@ def wait_loaded(page):
 def open_insights(page):
     page.locator(ui.OPEN).click()
     wait_loaded(page)
+    # Opening moves focus to the tab a frame later. On a busy machine that can land after a test has moved it on.
+    expect(page.locator("#dashboard-tab-insights")).to_be_focused()
 
 
 def pick_range(page, value):
@@ -241,6 +243,81 @@ def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
         pick_metric(page, metric)
         expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text("<1% past 100K")
         assert not page.evaluate(OVERFLOW), metric
+
+
+@pytest.mark.parametrize("wide", [True, False])
+def test_the_whole_of_a_selection_fits_beside_the_title(page, wide):
+    """At some hours only Codex chats ran, so the newest hour with use is set to that here."""
+    def codex_hour(data):
+        chat = data["columns"].index("chat")
+        first = min(row[0] for row in data["rows"])
+        codex = next(i for i, c in enumerate(data["chats"]) if c["provider"] == "Codex")
+        for row in data["rows"]:
+            if row[0] == first:
+                row[chat] = codex
+
+    patch_breakdown(page, codex_hour)
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    pick_range(page, "24h")
+    if not wide:  # the window keeps its width; this is the page at a phone's
+        page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+        expect(page.locator(f"{PAGE}.nar")).to_have_count(1)
+    for metric, name in (("tokens", "use"), ("cost", "cost")):
+        pick_metric(page, metric)
+        click(page, SELECTIONS[2])
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text(f"All of this {name}")
+        assert not page.evaluate(OVERFLOW), metric
+        page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize("others, small, said", [(0, 100, "All"), (1, 1, "99%"), (40, 100, "99%")],
+                         ids=["every chat listed", "all but a sliver", "nearly all"])
+def test_the_listed_share_of_a_chosen_hour_fits_beside_the_title(page, others, small, said):
+    """Which chats an hour holds depends on the clock, so one hour of Codex chats is set here."""
+    def one_hour(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        row = next(row for row in data["rows"] if data["models"][row[at["model"]]][0] == "Codex" and row[at["costOut"]])
+        big = len(data["chats"])
+        data["chats"] = data["chats"] + [{**data["chats"][row[at["chat"]]], "id": f"hour-{i}"} for i in range(20 + others)]
+        data["rows"] = []
+        for i in range(20 + others if others else 1):
+            copy = list(row)
+            copy[at["chat"]] = big + i
+            for name in ("tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead"):
+                copy[at[name]] = 1_000_000 if i == 0 else small
+            data["rows"].append(copy)
+
+    patch_breakdown(page, one_hour)
+    page.set_viewport_size({"width": 720, "height": 478})
+    open_insights(page)
+    pick_range(page, "24h")
+    for metric in ("cost", "tokens"):
+        pick_metric(page, metric)
+        click(page, '[data-id=days] g[data-s^="b:"]:has(.gh rect:not([height="0"]))')
+        expect(page.locator(ui.HERO)).to_contain_text("Clear")
+        share = page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")
+        assert not page.evaluate(OVERFLOW), (metric, share.text_content())
+        expect(share).to_have_text(f"{said} of this {'cost' if metric == 'cost' else 'use'}")
+        page.keyboard.press("Escape")
+
+
+def test_opening_leaves_focus_where_the_reader_moved_it(page):
+    page.evaluate("""() => {
+      const frame = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = f => { return setTimeout(() => frame(f), 500); };
+    }""")
+    page.locator(ui.OPEN).click()
+    page.locator(ui.SETTINGS_TAB).focus()
+    # Queued after the opening's own frame with the same delay, so it runs once that one has.
+    page.evaluate("() => { requestAnimationFrame(() => { window.openingDone = true; }); }")
+    page.wait_for_function("() => window.openingDone")
+    expect(page.locator(ui.SETTINGS_TAB)).to_be_focused()
+
+
+def test_opening_puts_focus_on_the_tab(page):
+    page.locator(ui.OPEN).click()
+    expect(page.locator("#dashboard-tab-insights")).to_be_focused()
 
 
 def many_models(data):
@@ -1304,6 +1381,16 @@ def test_an_older_payload_shows_none_of_the_newer_figures(page):
 
 
 def test_the_longest_chats_are_one_key_away_and_keep_the_selection(page):
+    def every_claude_chat_sized(data):
+        # At some hours the sample has a chat with only subagent work in range, which rightly has no size.
+        at = {name: i for i, name in enumerate(data["columns"])}
+        named = {i for i, chat in enumerate(data["chats"]) if chat["provider"] == "Claude" and chat["id"]}
+        sized = {row[at["chat"]] for row in data["rows"] if row[at["peak"]]}
+        for row in data["rows"]:
+            if row[at["chat"]] in named - sized:
+                row[at["peak"]] = 60_000
+
+    patch_breakdown(page, every_claude_chat_sized)
     open_insights(page)
     click(page, '.i-pv [data-s="p:Claude"]')
     chats, longest = page.locator(TABS).nth(0), page.locator(TABS).nth(1)

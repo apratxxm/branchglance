@@ -1001,6 +1001,19 @@ def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
             fresh = True
 
 
+def _line_lacks_needles(line: bytes, needles: tuple[bytes, ...]) -> bool:
+    """True when no needle can be in this line, even escaped or split by bytes that decoding drops."""
+    if any(needle in line for needle in needles) or b"\\u" in line:
+        return False
+    if line.isascii():
+        return True
+    try:
+        line.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def _incremental_jsonl_reduce_group(path: Path, reducers: list[dict[str, Any]]) -> dict[str, Any]:
     """Advance independent reducer checkpoints from one serialized JSONL scan."""
     if not reducers:
@@ -1139,6 +1152,10 @@ def _incremental_jsonl_reduce_group(path: Path, reducers: list[dict[str, Any]]) 
                     start_offset = min((offsets[item["spec"]["kind"]] for item in needs_scan), default=0)
                     prefix = b""
                     cursor_tails: dict[str, bytes] = {}
+                    # When every reducer names the text it needs, a line with none of it is never parsed.
+                    wanted = tuple({needle for item in needs_scan for needle in item["spec"].get("needles") or ()})
+                    if not all(item["spec"].get("needles") for item in needs_scan):
+                        wanted = ()
                     if needs_scan:
                         handle.seek(start_offset)
                         rolling_tail = b""
@@ -1158,6 +1175,11 @@ def _incremental_jsonl_reduce_group(path: Path, reducers: list[dict[str, Any]]) 
                                           if item["spec"]["kind"] not in failed
                                           and line_start >= offsets[item["spec"]["kind"]]]
                             if not candidates:
+                                continue
+                            if wanted and complete and _line_lacks_needles(line, wanted):
+                                for item in candidates:
+                                    committed[item["spec"]["kind"]] = line_end
+                                    cursor_tails[item["spec"]["kind"]] = rolling_tail
                                 continue
                             try:
                                 record = json.loads(line.decode("utf-8", errors="ignore"))

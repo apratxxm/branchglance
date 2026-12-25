@@ -11,10 +11,20 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV = os.environ.copy()
 for name in ("TOKEN_TRACKER_LEDGER", "TOKEN_TRACKER_CLAUDE_SEND"):
     ENV.pop(name, None)
-# Test files are shared out by size, a fair guess at their time. These run longer than they look.
-SLOW = {"test_ledger_ingest.py": 4}
+# Test files are shared out by size, a fair guess at their time. These run longer than they look
+# (measured on Windows; the number is how many times longer than their size suggests).
+SLOW = {"test_ledger_ingest.py": 5, "test_debug_report.py": 15, "test_ledger_fast_parity.py": 40, "test_bg_codex.py": 20,
+        "test_config_docs.py": 20, "test_claude_collection_api.py": 6, "test_installer_launcher.py": 5,
+        "test_reset_action_api.py": 5, "test_ledger_breaks.py": 5, "test_claude_usage_transport.py": 5,
+        "test_installer_handles_recovery.py": 5, "test_ledger_endpoints.py": 5, "test_limit_reset.py": 3,
+        "test_claude_hooks.py": 3, "test_no_panel.py": 7, "test_trees.py": 4, "test_widget_look.py": 4}
 # More groups than run at once, so one slow group doesn't leave the rest waiting.
-PYTHON_GROUPS = 8
+PYTHON_GROUPS = 12
+# Files too long for one process: their tests are shared out between this many.
+PARTS = {"test_ledger_ingest.py": 4, "test_debug_report.py": 2, "test_insights_page.py": 2}
+# For checks that aren't Python files, on the same scale.
+NODE_WEIGHT = 3_000
+ESLINT_WEIGHT = 400_000 if os.name == "nt" else 40_000  # npx unpacks it in about 50 s on Windows CI, 5 s on macOS
 
 
 def weight(path):
@@ -40,8 +50,18 @@ def rig_files():
     return sorted((ROOT / "tests" / "ui_rig").glob("test_*.py"))
 
 
+def python_checks(files, groups):
+    """(name, files, pytest options, weight) for each pytest process: parts of the long files, then groups of the rest."""
+    long = [path for path in files if path.name in PARTS]
+    found = [(f"{path.name} {part}/{PARTS[path.name]}", [path],
+              ("-p", "scripts.pytest_part", "--part", f"{part}/{PARTS[path.name]}"), weight(path) / PARTS[path.name])
+             for path in long for part in range(1, PARTS[path.name] + 1)]
+    rest = share([path for path in files if path not in long], groups)
+    return found + [(f"{number}/{len(rest)}", group, (), sum(map(weight, group))) for number, group in enumerate(rest, 1)]
+
+
 def pytest_command(files, *options):
-    return [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", *options,
+    return [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--durations=5", *options,
             *(path.relative_to(ROOT).as_posix() for path in files)]
 
 
@@ -58,23 +78,33 @@ def run(command, env):
 
 def checks(only, shard):
     """(label, command) for every check asked for. A command of None is a failure: there was nothing to run."""
-    found = []
-    if only in (None, "python"):
-        groups = share(python_files(), PYTHON_GROUPS)
-        found += [(f"Python {number}/{len(groups)}", pytest_command(files))
-                  for number, files in enumerate(groups, 1)] or [("Python (none found)", None)]
-    if only in (None, "node"):
+    number, count = shard
+    found = []  # (label, command, weight)
+    if only in (None, "main", "python"):
+        found += [(f"Python {name}", pytest_command(files, *options), size)
+                  for name, files, options, size in python_checks(python_files(), PYTHON_GROUPS)
+                  ] or [("Python (none found)", None, 0)]
+    if only in (None, "main", "node"):
         files = sorted((ROOT / "tests").glob("*.mjs"), key=lambda path: (-weight(path), path.name))
-        found += [(f"Node: {path.name}", ["node", str(path)]) for path in files] or [("Node tests (none found)", None)]
-    if only in (None, "lint"):
+        found += [(f"Node: {path.name}", ["node", str(path)], NODE_WEIGHT) for path in files
+                  ] or [("Node tests (none found)", None, 0)]
+    if only in (None, "main", "lint"):
         npx = "npx.cmd" if os.name == "nt" else "npx"
-        found += [("Ruff", [sys.executable, "-m", "ruff", "check", "."]),
-                  ("ESLint", [npx, "--yes", "eslint@9.39.1", "token_tracker/static/*.js"])]
+        found += [("Ruff", [sys.executable, "-m", "ruff", "check", "."], NODE_WEIGHT),
+                  ("ESLint", [npx, "--yes", "eslint@9.39.1", "token_tracker/static/*.js"], ESLINT_WEIGHT)]
     if only == "rig":
-        number, count = shard
-        groups = share(rig_files(), count)
-        found.append((f"Browser rig {number}/{count}", pytest_command(groups[number - 1]) if number <= len(groups) else None))
-    return found
+        files = rig_files()
+        parts = sum(PARTS.get(path.name, 1) for path in files if path.name in PARTS)
+        found += [(f"Browser rig {name}", pytest_command(group, *options), size)
+                  for name, group, options, size in python_checks(files, max(1, count - parts))
+                  ] or [("Browser rig (none found)", None, 0)]
+    # The heaviest check goes first, to the shard with the least so far, so every check runs in exactly one shard.
+    shards = [[0, []] for _ in range(count)]
+    for label, command, size in sorted(found, key=lambda check: (-check[2], check[0])):
+        lightest = min(shards, key=lambda one: one[0])
+        lightest[0] += size
+        lightest[1].append((label, command))
+    return shards[number - 1][1] or [(f"Nothing in shard {number}/{count}", None)]
 
 
 def parse_shard(text):
@@ -89,18 +119,21 @@ def parse_shard(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=("python", "node", "lint", "rig"))
+    parser.add_argument("--only", choices=("main", "python", "node", "lint", "rig"),
+                        help="main is everything but the browser rig, as with no --only")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many checks run at once")
     parser.add_argument("--shard", type=parse_shard, default=(1, 1), metavar="N/COUNT",
-                        help="with --only rig, run one share of its files")
+                        help="with --only, run one share of its checks")
     args = parser.parse_args()
-    if args.shard != (1, 1) and args.only != "rig":
-        parser.error("--shard needs --only rig")
+    if args.shard != (1, 1) and not args.only:
+        parser.error("--shard needs --only")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     env = dict(ENV, TOKEN_TRACKER_UI_RIG="1") if args.only == "rig" else ENV
+    # The browser tests have timing checks, so only one browser runs at a time.
+    jobs = 1 if args.only == "rig" else args.jobs
     todo, results = checks(args.only, args.shard), []
-    with ThreadPoolExecutor(max(1, args.jobs)) as pool:
+    with ThreadPoolExecutor(max(1, jobs)) as pool:
         waiting = {}
         for label, command in todo:
             if command is None:

@@ -24,7 +24,7 @@ It reads local data by default; the optional Claude live usage feature asks Anth
 
 **Heads-down.** Leave the widget collapsed. When something new starts or a chat asks a question, the widget can expand to show it, so you notice without switching windows.
 
-**A chat needs you.** Its row turns yellow and shows Waiting, and the yellow `!` count in the toolbar goes up. Click the count to jump to it. For a Codex question, pick a choice: Branchglance opens that chat in Codex and tries to copy the choice. You answer in Codex.
+**A chat needs you.** Its row turns yellow and shows Waiting, and the yellow `!` count in the toolbar goes up. Click the count to jump to it. On a Codex chat, click **Waiting** to open it in Codex and answer there.
 
 **Limit check.** Glance at the 5-hour and weekly bands before starting something big. When you are close to a limit, open Insights to compare token use, models and cache reuse over time.
 
@@ -86,10 +86,9 @@ Each root chat is a card, ordered by recent activity, with its subagents on dark
 
 ## Needs you
 
-A chat waiting on you shows a yellow Waiting status in the tree, and the yellow `!` count in the toolbar shows how many there are. Click the count to jump to the next one. A Codex question with choices lists them:
+A chat waiting on you shows a yellow Waiting status in the tree, and the yellow `!` count in the toolbar shows how many there are. Click the count to jump to the next one.
 
-- **Open in Codex** opens that chat and tries to copy the choice. You select it in Codex's own prompt.
-- **Queue** sends the choice as a later message after the chat's current turn. It is not an answer to the prompt.
+Clicking **Waiting** on a Codex chat opens it in Codex, where you answer.
 
 A Claude question shows what was observed about it and may offer a resume command.
 
@@ -115,6 +114,7 @@ Clear the query, or press Escape, to go back to the tree.
 Each provider has a **5-hour** band and a **weekly** band. Both show percent used, from 0 to 100%. Turning amber above 50% and red above 80%, they give you time to plan before you hit a limit.
 
 - An arrow shows your pace: the share of the limit used against the share of the window gone. It reads **Too fast**, **On pace** or **Slow, room to spare**, and is hidden for the first 5% of a window.
+- The white tick on each bar is where your use would be by now at an even pace. A bar past the tick is ahead of pace; a bar short of it has room to spare.
 - The countdown shows when the provider said the limit resets. Zero on the countdown does not mean the limit has reset. Branchglance waits for a real sample that shows the reset.
 - A Claude figure can go down before its reset time, for example after you use a limit reset. The newest reading tied to your account wins.
 - Codex limits come from the local Codex app server. Claude limits come from Anthropic when [live usage](CONFIGURATION.md#claude-live-usage) is on, and otherwise from the usage cache Claude Code keeps locally, or the status line helper. Claude readings are tied to the signed-in account.

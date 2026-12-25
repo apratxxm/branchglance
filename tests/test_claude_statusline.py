@@ -207,6 +207,21 @@ def test_later_desktop_deadline_with_unknown_usage_wins(tmp_path):
     assert merged['fiveHour'] == 3000 and merged['fiveHourPercent'] is None
 
 
+def _verified_readings(monkeypatch, tmp_path, *readings):
+    """Snapshots of a signed-in account: one Claude Code reading (percent, observed at) for each snapshot."""
+    from token_tracker import claude_identity, claude_usage_api, providers
+    signed_in = claude_identity.Identity('account', 'org', 'generation', changed_at=0, fingerprint='fingerprint')
+    monkeypatch.setattr(claude_identity, 'current_identity', lambda: signed_in)
+    monkeypatch.setattr(claude_usage_api, 'read', lambda identity: {})
+    items = iter(readings)
+    def reading(identity):
+        used, observed = next(items)
+        return {'five_hour': {'used_percentage': used, 'resets_at': 2000, 'receivedAt': observed}}
+    monkeypatch.setattr(claude_identity, 'read_claude_code_usage', reading)
+    provider = providers.ClaudeLimitsProvider(str(tmp_path))
+    return [provider.snapshot()['fiveHour']['percent'] for _ in readings]
+
+
 def test_snapshot_preserves_desktop_cache_anti_rollback(tmp_path, monkeypatch):
     from token_tracker import providers
     monkeypatch.setattr(statusline, 'sample_paths', lambda: [])
@@ -218,6 +233,8 @@ def test_snapshot_preserves_desktop_cache_anti_rollback(tmp_path, monkeypatch):
     monkeypatch.setattr(providers, 'usage_info', lambda *a, **kw: pytest.fail('Desktop limits must not be read'), raising=False)
     provider = providers.ClaudeLimitsProvider(str(tmp_path))
     assert [provider.snapshot()['fiveHour']['percent'] for _ in range(2)] == [None, None]
+    # The source that replaced Desktop keeps the promise: an older, lower reading arriving late is not shown.
+    assert _verified_readings(monkeypatch, tmp_path, (70, 1050), (30, 1000)) == [70, 70]
 
 
 def test_blocked_stdin_exits_with_deadline(tmp_path):
@@ -398,6 +415,12 @@ def test_snapshot_never_lowers_same_window_on_newer_desktop_response(tmp_path, m
     monkeypatch.setattr(providers, 'usage_info', lambda *a, **kw: pytest.fail('Desktop limits must not be read'), raising=False)
     provider = providers.ClaudeLimitsProvider(str(tmp_path))
     assert [provider.snapshot()['fiveHour']['percent'] for _ in range(2)] == [None, None]
+    # Sources without a trustworthy time still only raise a window; a newer reading of the account itself may lower it.
+    low = {'five_hour': {'used_percentage': 30, 'resets_at': 2000, 'receivedAt': 1090}}
+    high = {'five_hour': {'used_percentage': 70, 'resets_at': 2000, 'receivedAt': 1000}}
+    desktop = {**empty_desktop(), 'fiveHour': 2000, 'fiveHourPercent': 30, 'observedAt': 1090}
+    assert statusline.merge_usage(desktop, [], now=1100, extra_samples=[high])['fiveHourPercent'] == 70
+    assert statusline.merge_usage(empty_desktop(), [], now=1100, extra_samples=[high, low])['fiveHourPercent'] == 30
 
 
 def test_lock_substitution_after_path_check_is_not_followed(tmp_path, monkeypatch):

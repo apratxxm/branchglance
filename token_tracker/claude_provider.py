@@ -427,6 +427,22 @@ def _reduce_transcript(state: dict[str, Any], item: Any) -> None:
 _USAGE_NEEDLES = (b'"usage"',)
 
 
+_TITLE_KIND = "claude-code-title"
+_TITLE_NEEDLES = (b'"custom-title"', b'"ai-title"')
+
+
+def _new_title_state() -> dict[str, Any]:
+    return {"title": None, "ai_title": None}
+
+
+def _reduce_title(state: dict[str, Any], item: Any) -> None:
+    if not isinstance(item, dict):
+        return
+    for kind, source, target in (("custom-title", "customTitle", "title"), ("ai-title", "aiTitle", "ai_title")):
+        if item.get("type") == kind:
+            state[target] = public_title(item.get(source)) or state[target]
+
+
 _CLAUDE_TRANSCRIPT_REDUCER_SPECS: tuple[dict[str, Any], ...] | None = None
 
 
@@ -445,8 +461,16 @@ def _claude_transcript_reducer_specs() -> tuple[dict[str, Any], ...]:
         {"kind": _USAGE_KIND, "initial_state": _new_usage_state,
          "reduce_record": lambda state, item: _reduce_usage(state, item),
          "unavailable": None, "needles": _USAGE_NEEDLES},
+        {"kind": _TITLE_KIND, "initial_state": _new_title_state,
+         "reduce_record": lambda state, item: _reduce_title(state, item),
+         "unavailable": _new_title_state(), "needles": _TITLE_NEEDLES},
         )
     return _CLAUDE_TRANSCRIPT_REDUCER_SPECS
+
+
+def _claude_totals_reducer_specs() -> tuple[dict[str, Any], ...]:
+    """What the 31-day totals need. Every one has needles, so most lines are skipped without parsing."""
+    return tuple(spec for spec in _claude_transcript_reducer_specs() if spec["kind"] in {_USAGE_KIND, _TITLE_KIND})
 
 
 def _run_claude_transcript_reducer(kind: str, path: Path) -> Any:
@@ -911,14 +935,14 @@ def usage_aggregates(now: float | None = None, root: Path | None = None,
     chat_roots: dict[str, str] = {}
     chat_titles: dict[str, str] = {}
     for _created, _name, path in _usage_files(base, now - (days + 1) * 86400):
-        reduced = providers._incremental_jsonl_reduce_group(path, _claude_transcript_reducer_specs())
+        reduced = providers._incremental_jsonl_reduce_group(path, _claude_totals_reducer_specs())
         # A subagent transcript sits under <session>/subagents/; its chat is that session.
         parts = path.parts
         if "subagents" in parts[1:]:
             chat_roots[path.stem] = parts[parts.index("subagents", 1) - 1]
         elif not path.stem.startswith("agent-"):
             chat_roots[path.stem] = path.stem
-            title = row_title(reduced.get("claude-code-transcript") or {})
+            title = row_title(reduced.get(_TITLE_KIND) or {})
             if title:
                 chat_titles[path.stem] = title
         state = _run_claude_transcript_reducer(_USAGE_KIND, path)

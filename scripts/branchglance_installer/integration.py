@@ -118,7 +118,6 @@ class Integrations:
     def apply(self, *, startup_enabled: bool = False) -> None:
         self.snapshot()  # recheck all collision state immediately before writes
         launcher = str(self.launcher)
-        uninstaller = str(self.uninstaller or self.root / "BranchglanceUninstall.exe")
         for index, path in enumerate(self.shortcut_paths):
             is_startup = path == (self.startup / "Branchglance.lnk" if self.startup is not None else None)
             if is_startup and not startup_enabled:

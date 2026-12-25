@@ -702,6 +702,10 @@ body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-reset
 body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets) .rr{transform:translateY(6px)}
 body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets)::before{line-height:16px;font-size:14px}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .meter{transform:translateY(1px)}
+/* the use to expect by now at an even pace: a tick across the bar */
+body.runway-refined.runway-compact:not(.phone) .widget .rr .meter.has-expected{overflow:visible}
+body.runway-refined.runway-compact:not(.phone) .widget #resets{overflow:clip;overflow-clip-margin:3px}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .meter.has-expected::after{content:"";position:absolute;top:-3px;bottom:-3px;left:clamp(0px,calc(var(--gone) - 1px),calc(100% - 2px));width:2px;border-radius:1px;background:#fff;box-shadow:0 0 0 1px #000;pointer-events:none}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-value{display:inline-flex;align-items:center}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value b{font-size:15px;font-weight:700;letter-spacing:-.01em}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value i{font-size:13.5px;color:#d3daee}
@@ -723,7 +727,7 @@ body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-pace{width:12px;h
 
 /* the list */
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list{padding:0 8px;box-sizing:border-box;overflow-x:hidden}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents{position:relative;isolation:isolate;margin:0;padding:0 0 8px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents{position:relative;isolation:isolate;margin:0;padding:0 0 4px}
 /* the chat: the top sheet, nearest to you */
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat>.row{position:sticky;top:0;z-index:20;min-height:54px;border-radius:15px;background:#000;box-shadow:0 10px 18px -6px rgb(0 0 0/.95)}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.runway-tall-root>.row,
@@ -738,7 +742,7 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray{position:relative;z-index:10;margin:-16px 4px 0;padding:0}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray[hidden]{display:none}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full{display:grid;grid-template-rows:1fr;transition:grid-template-rows 380ms cubic-bezier(.16,1,.3,1),visibility 0s}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full>.tray-clip{min-height:16px;overflow:hidden;padding:0 8px}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .tray-full>.tray-clip{min-height:25px;overflow:hidden;padding:0 8px}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.is-folded .tray-full{grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows 230ms cubic-bezier(.4,0,.6,1),visibility 0s 230ms}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent{position:relative;z-index:calc(30 - var(--i,0));display:flow-root;box-sizing:border-box;min-height:66px;margin:-16px 0 0 calc(var(--agent-depth,0)*18px);padding:16px 0 0;border:0;border-radius:0 0 14px 14px;background:#000;box-shadow:0 9px 14px -5px rgb(0 0 0/.95)}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent:first-child{margin-top:0}
@@ -751,13 +755,13 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.runway-agent .runway-refined-row{grid-template-columns:minmax(0,1fr) 60px 92px 126px;min-height:50px;height:auto;padding:0 10px 0 16px}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.has-rail .runway-refined-row::before{content:"";position:absolute;left:-18px;top:0;bottom:0;width:1px;background:rgb(206 212 232/.14);pointer-events:none}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .ag.match{outline:1px solid var(--source-accent);outline-offset:-1px}
-/* closed: the edge of the pile shows under the chat */
+/* closed: the edge of the pile shows 9px under the chat. The folded tray keeps that room (16px tuck + 9px), so the next chat never covers it */
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::after{content:"";position:absolute;height:30px;border-radius:0 0 14px 14px;pointer-events:none;opacity:0;transform:translateY(-8px);transition:transform 220ms cubic-bezier(.2,.8,.2,1),opacity 160ms}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::before{z-index:12;left:12px;right:12px;top:30px;background:#04050a;box-shadow:inset 0 0 0 1px rgb(206 212 232/.17),0 6px 10px -4px #000}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::after{z-index:11;left:24px;right:24px;top:36px;bottom:auto;background:#020306;box-shadow:inset 0 0 0 1px rgb(206 212 232/.10)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::before{z-index:12;left:12px;right:12px;top:29px;background:#04050a;box-shadow:inset 0 0 0 1px rgb(206 212 232/.17),0 6px 10px -4px #000}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents::after{z-index:11;left:24px;right:24px;top:33px;bottom:auto;background:#020306;box-shadow:inset 0 0 0 1px rgb(206 212 232/.10)}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded::before,body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded::after{opacity:1;transform:none}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded:hover::before{transform:translateY(2px)}
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded:hover::after{transform:translateY(4px)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded:hover::before{transform:translateY(1px)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .chat.has-agents.is-folded:hover::after{transform:translateY(2px)}
 
 /* type and columns */
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-refined-row>.runway-refined-title{grid-column:1;grid-row:1/3;align-self:center;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;margin:0;padding:0;text-align:left}

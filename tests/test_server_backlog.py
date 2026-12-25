@@ -44,4 +44,9 @@ def test_the_port_is_free_again_after_a_normal_stop():
     first.get_request()[0].close()
     client.close()
     first.server_close()
-    server.ThreadingHTTPServer(address, server.Handler).server_close()
+    second = server.ThreadingHTTPServer(address, server.Handler)
+    try:
+        assert second.server_address == address
+        socket.create_connection(address, timeout=5).close()
+    finally:
+        second.server_close()
