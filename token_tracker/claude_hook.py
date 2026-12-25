@@ -271,19 +271,6 @@ def process_created(pid: int) -> int | None:
     return created if state == "alive" else None
 
 
-def nearest_claude_ancestor(table: dict[int, tuple[int, str]], start: int, limit: int = 12) -> int | None:
-    pid, seen = start, set()
-    for _ in range(limit):
-        if pid in seen or pid not in table:
-            return None
-        seen.add(pid)
-        parent, name = table[pid]
-        if pid != start and name in {"claude.exe", "claude"}:
-            return pid
-        pid = parent
-    return None
-
-
 def nearest_agent_ancestor(table: dict[int, tuple[int, str]], start: int,
                            argv_reader=None, limit: int = 16) -> tuple[int, str] | None:
     """Return the nearest positively identified agent; unknown node hosts stop the walk."""
