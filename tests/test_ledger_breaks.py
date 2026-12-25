@@ -17,7 +17,7 @@ from test_ledger_support import (HOUR_START, append_jsonl, claude_file, claude_r
                                  ledger_guard, make_roots, stamp, write_jsonl)
 
 from token_tracker import ledger_ingest, ledger_model, ledger_store as store
-from token_tracker.ledger import Ledger, read_breakdown
+from token_tracker.ledger import Ledger, _iso, read_breakdown
 
 ALL = {"Claude": True, "Codex": True}
 REPO = Path(__file__).resolve().parents[1]
@@ -633,3 +633,52 @@ def test_060_reads_and_writes_the_new_ledger(tmp_path):
     assert facts(ledger)[key("old")] == (10_010, 1)
     assert marker(ledger, path)["covered"] == path.stat().st_size
     assert_rollups_match(ledger)
+
+
+# ---------------------------------------------------------------------- reads at real size
+
+def test_break_facts_reads_only_the_hours_asked_for(tmp_path):
+    ledger, claude = open_ledger(tmp_path)
+    write_jsonl(claude_file(claude, "s"), session())
+    ledger.ingest(ALL)
+    conn, seen = ledger.conn, []
+    start = HOUR_START
+    conn.set_trace_callback(seen.append)
+    found = store.break_facts(conn, start, start + 24 * 3600)
+    conn.set_trace_callback(None)
+    query = next(text for text in seen if "break_reload > 0" in text)
+    plan = " ".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + query))
+    assert "facts_hour" in plan, plan
+    assert [fact["break_reload"] for fact in found] == [RELOAD]
+    assert store.break_facts(conn, start + 24 * 3600, start + 48 * 3600) == []
+    # The same facts in the same order as an unhinted read: cost sums add floats in this order.
+    conn.execute("UPDATE facts SET break_reload=7")
+    keys = [row[0] for row in conn.execute("SELECT thread_id || hour FROM facts WHERE provider='Claude' ORDER BY fact_key")]
+    assert [fact["thread_id"] + str(fact["hour"]) for fact in store.break_facts(conn, 0, 2 ** 40)] == keys
+
+
+def test_coverage_reads_open_verifications_once(tmp_path):
+    ledger, _claude = open_ledger(tmp_path)
+    conn = ledger.conn
+    states = {"a": {"verification_debt": {"first_deferred_epoch": 50}}, "b": {"verification_debt": {"first_deferred_epoch": 20}},
+              "zero": {"verification_debt": {"next_attempt_epoch": 1}}, "closed": {"verification_debt": None}, "plain": {}}
+    for index, (name, state) in enumerate(states.items()):
+        store.save_source(conn, "Codex" if name == "b" else "Claude", name, generation=0, byte_offset=index * 10,
+                          head_key=None, state=state)
+    conn.execute("INSERT INTO sources VALUES('Claude', 'broken', 0, 999, NULL, '{\"verification_debt\"')")
+    debts = store.open_debts(conn, ["Claude", "Codex"])
+    assert sorted((provider, offset) for provider, offset, _debt in debts) == [("Claude", 0), ("Claude", 20), ("Codex", 10)]
+    assert store.debt_bytes(debts) == store.verification_debt_bytes(conn, ["Claude", "Codex"]) == 31
+    assert store.verification_debt_bytes(conn, ["Claude"]) == 21
+    assert store.oldest_debt_epoch(debts, ["Claude", "Codex"]) == 20
+    assert store.oldest_debt_epoch(debts, ["Claude"]) == 50  # Codex isn't collected
+    assert store.oldest_debt_epoch(debts, []) is None and store.open_debts(conn, []) == []
+
+    store.meta_set(conn, "collected", json.dumps(["Claude"]))
+    seen = []
+    conn.set_trace_callback(seen.append)
+    coverage = Ledger._coverage(conn, ledger.now[0])
+    conn.set_trace_callback(None)
+    assert sum("FROM sources" in text for text in seen) == 1
+    assert (coverage["status"], coverage["verifyingBytes"]) == ("verifying", 31)
+    assert coverage["verifyingSince"] == _iso(50)

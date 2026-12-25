@@ -385,9 +385,10 @@ class Ledger:
         else:
             pending = sum(int(store.meta_value(conn, "pendingBytes:" + name) or 0) for name in allowed)
             verifying = sum(int(store.meta_value(conn, "verifyingBytes:" + name) or 0) for name in allowed)
-        verifying = max(verifying, store.verification_debt_bytes(conn, allowed))
+        debts = store.open_debts(conn, allowed)
+        verifying = max(verifying, store.debt_bytes(debts))
         collected = set(json.loads(store.meta_value(conn, "collected") or "[]"))
-        since = store.oldest_debt_epoch(conn, [name for name in allowed if name in collected])
+        since = store.oldest_debt_epoch(debts, collected)
         failed = [store.meta_value(conn, "lastReadFailureAt:" + name) for name in allowed]
         failed = [int(value) for value in failed if value is not None]
         selected = allowed + ["*"]
@@ -416,7 +417,7 @@ class Ledger:
             unknown_kinds = dict(conn.execute(
                 f"SELECT kind, COUNT(*) FROM ledger_unknown_kinds WHERE provider IN ({placeholders}) "
                 "GROUP BY kind ORDER BY kind", selected))
-        if verifying or store.provisional_exists(conn, allowed) or store.verification_debt_bytes(conn, allowed):
+        if verifying or store.provisional_exists(conn, allowed):
             # Staged usage is unconfirmed even when an interrupted run left the coverage meta behind.
             status = "verifying"
         elif gap_count or counts.get("readFailures") or omissions:

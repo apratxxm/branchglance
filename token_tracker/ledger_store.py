@@ -13,7 +13,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 from . import ledger_model as model_mod
 
@@ -659,33 +659,43 @@ def provisional_exists(conn: sqlite3.Connection, providers: list[str]) -> bool:
                         providers).fetchone() is not None
 
 
-def verification_debt_bytes(conn: sqlite3.Connection, providers: list[str]) -> int:
-    """Consumed prefix bytes with open deferred exact-verification markers."""
+def open_debts(conn: sqlite3.Connection, providers: list[str]) -> list[tuple[str, int, Any]]:
+    """(provider, consumed bytes, marker) for each source with an open deferred exact verification."""
     if not providers:
-        return 0
+        return []
     placeholders = ",".join("?" for _ in providers)
-    total = 0
-    for offset, raw in conn.execute(f"SELECT byte_offset, state FROM sources WHERE provider IN ({placeholders})", providers):
+    found = []
+    # The text filter spares parsing the state of every other source.
+    for provider, offset, raw in conn.execute(
+            f"SELECT provider, byte_offset, state FROM sources WHERE provider IN ({placeholders}) "
+            "AND state LIKE '%\"verification_debt\"%'", providers):
         try:
-            state = json.loads(raw)
+            debt = json.loads(raw).get("verification_debt")
         except (TypeError, ValueError):
             continue
-        if state.get("verification_debt"):
-            total += max(1, int(offset))
-    return total
+        if debt:
+            found.append((provider, int(offset), debt))
+    return found
 
 
-def oldest_debt_epoch(conn: sqlite3.Connection, providers: list[str]) -> float | None:
+def verification_debt_bytes(conn: sqlite3.Connection, providers: list[str]) -> int:
+    """Consumed prefix bytes with open deferred exact-verification markers."""
+    return debt_bytes(open_debts(conn, providers))
+
+
+def debt_bytes(debts: list[tuple[str, int, Any]]) -> int:
+    return sum(max(1, offset) for _provider, offset, _debt in debts)
+
+
+def oldest_debt_epoch(debts: list[tuple[str, int, Any]], providers: Iterable[str]) -> float | None:
     """When the oldest verification still open among these providers was first deferred."""
-    if not providers:
-        return None
-    placeholders = ",".join("?" for _ in providers)
     oldest = None
-    for (raw,) in conn.execute(f"SELECT state FROM sources WHERE provider IN ({placeholders}) "
-                               "AND state LIKE '%\"verification_debt\"%'", providers):
+    for provider, _offset, debt in debts:
+        if provider not in providers:
+            continue
         try:
-            since = json.loads(raw)["verification_debt"]["first_deferred_epoch"]
-        except (KeyError, TypeError, ValueError):
+            since = debt["first_deferred_epoch"]
+        except (KeyError, TypeError):
             continue
         if oldest is None or since < oldest:
             oldest = since
@@ -874,7 +884,8 @@ def break_facts(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> lis
         return []
     columns = ("thread_id", "model", "price_tier", "hour", "kind", "prompt_peak", "break_reload")
     rows = conn.execute(f"SELECT {', '.join((*columns, *FACT_COLUMNS))} FROM facts "
-                        "WHERE hour >= ? AND hour < ? AND provider=? AND break_reload > 0",
+                        # The + keeps SQLite on the hour index. By provider it reads every Claude fact ever stored.
+                        "WHERE hour >= ? AND hour < ? AND +provider=? AND break_reload > 0 ORDER BY fact_key",
                         (start_hour, end_hour, model_mod.CLAUDE))
     return [dict(zip(columns, row), fields=dict(zip(FACT_COLUMNS, row[len(columns):]))) for row in rows]
 
