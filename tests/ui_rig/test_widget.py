@@ -50,7 +50,7 @@ def test_settings_rerender_keeps_reset_form_loaded(page, settings_window):
     open_settings(page)
     expect(page.locator(ui.RESET_GROUP)).to_be_visible()
     summary = page.locator(ui.RESET_GROUP).inner_text()
-    assert "Resets, Claude and history" in summary, summary
+    assert "Resets and tracking" in summary, summary
     page.locator(f'{ui.CLOCK}[aria-pressed="false"]').click()
     expect(page.locator(f'{ui.CLOCK}[aria-pressed="true"]')).to_have_count(1)
     # Settings re-renders keep the read-only reset summary intact (the editable form lives in the native window).
