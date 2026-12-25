@@ -916,16 +916,20 @@ def _jsonl_checkpoint_remove(key: tuple[str, str]) -> None:
 
 
 def _jsonl_object_size(value: Any, seen: set[int]) -> int:
-    identity = id(value)
-    if identity in seen:
-        return 0
-    seen.add(identity)
-    size = sys.getsizeof(value)
-    if isinstance(value, dict):
-        size += sum(_jsonl_object_size(key, seen) + _jsonl_object_size(item, seen)
-                    for key, item in value.items())
-    elif isinstance(value, (list, tuple, set, frozenset, OrderedDict)):
-        size += sum(_jsonl_object_size(item, seen) for item in value)
+    """Bytes held by value and everything inside it, counting each object once."""
+    size, stack, getsizeof = 0, [value], sys.getsizeof
+    while stack:
+        value = stack.pop()
+        identity = id(value)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        size += getsizeof(value)
+        if isinstance(value, dict):
+            stack.extend(value)
+            stack.extend(value.values())
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            stack.extend(value)
     return size
 
 
@@ -5521,28 +5525,30 @@ def _structure_stamp(provider_names: Iterable[str] | None = None) -> str:
         roots.extend(((claude.transcript_root, 1), (claude.root / "claude-code-sessions", 2)))
     directories: list[Path] = [root for root, _ in roots]
     listings: dict[tuple[str, bool], tuple[tuple[int, int, int], list[tuple[str, bool]]]] = {}
+    # One stat per directory. A change after it moves the mtime, so the next stamp sees it.
+    checked: dict[str, os.stat_result] = {}
     for pattern_root, depth in roots:
         level = [pattern_root]
         for _ in range(depth):
-            level = [child for parent in level for child in _listed_children(parent, listings, follow=False)]
+            level = [child for parent in level for child in _listed_children(parent, listings, checked, follow=False)]
             directories.extend(level)
         if pattern_root == codex_sessions:
             # Codex agent rollouts are written under each day directory's
             # existing subagents folder. Include that folder's mtime so a new
             # child appears on the same two-second structural refresh as a chat.
-            directories.extend(day / "subagents" for day in level if _has_entry(day, "subagents", listings, directory=True))
+            directories.extend(day / "subagents" for day in level if _has_entry(day, "subagents", listings, checked, directory=True))
     if "Claude" in names:
         # Same matches as transcript_root.glob("*/*/subagents"), listing only directories whose mtime moved.
-        for project in _listed_children(claude.transcript_root, listings, follow=True):
-            for session in _listed_children(project, listings, follow=True):
-                if _has_entry(session, "subagents", listings):
+        for project in _listed_children(claude.transcript_root, listings, checked, follow=True):
+            for session in _listed_children(project, listings, checked, follow=True):
+                if _has_entry(session, "subagents", listings, checked):
                     directories.append(session / "subagents")
     global _STRUCTURE_LISTINGS
     _STRUCTURE_LISTINGS = listings
     latest = 0
     for directory in directories:
         try:
-            latest = max(latest, directory.stat().st_mtime_ns)
+            latest = max(latest, (checked.get(str(directory)) or os.stat(directory)).st_mtime_ns)
         except OSError:
             continue
     projection = _T3_STAMP_PROJECTION.get()
@@ -5558,13 +5564,15 @@ _STRUCTURE_LISTINGS: dict[tuple[str, bool], tuple[tuple[int, int, int], list[tup
 _STRUCTURE_SETTLE_NS = 2_000_000_000
 
 
-def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[str, bool]]:
+def _directory_listing(path: Path, listings: dict, checked: dict, follow: bool) -> list[tuple[str, bool]]:
     """(name, is_dir) entries of path, reusing the previous listing while its mtime holds."""
     key = (str(path), follow)
-    try:
-        info = os.stat(path)
-    except OSError:
-        return []
+    info = checked.get(key[0])
+    if info is None:
+        try:
+            info = checked[key[0]] = os.stat(path)
+        except OSError:
+            return []
     mtime = info.st_mtime_ns
     stamp = (info.st_dev, info.st_ino, mtime)
     previous = _STRUCTURE_LISTINGS.get(key)
@@ -5590,15 +5598,15 @@ def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[s
     return found
 
 
-def _listed_children(path: Path, listings: dict, *, follow: bool) -> list[Path]:
-    return [path / name for name, is_dir in _directory_listing(path, listings, follow) if is_dir]
+def _listed_children(path: Path, listings: dict, checked: dict, *, follow: bool) -> list[Path]:
+    return [path / name for name, is_dir in _directory_listing(path, listings, checked, follow) if is_dir]
 
 
-def _has_entry(path: Path, name: str, listings: dict, *, directory: bool = False) -> bool:
+def _has_entry(path: Path, name: str, listings: dict, checked: dict, *, directory: bool = False) -> bool:
     """Whether path holds name (a directory when asked), matching case the way the filesystem does."""
     fold = os.path.normcase
     return any(fold(entry) == fold(name) and (is_dir or not directory)
-               for entry, is_dir in _directory_listing(path, listings, True))
+               for entry, is_dir in _directory_listing(path, listings, checked, True))
 
 
 def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: str | None = None) -> None:
