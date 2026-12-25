@@ -1403,7 +1403,6 @@ class ReleaseOps:
             raise SafetyError("Staged release is missing or redirected")
         verify_manifest(staged, expected_version=version)
         pointer = self.current()
-        release_name = version
         final = safe_child(self.root, f"releases/{version}")
         integration = self.integration_snapshot()
         record = self.journal.begin("install", version, {"pointer": pointer, "integration": integration})

@@ -56,11 +56,7 @@ class Lifecycle:
 
     def __post_init__(self):
         self.running_identity = None
-        self.shutdown_requested = False
         self.shutdown_confirmed = False
-        self.stopped_running_app = False
-        self.relaunch_attempted = False
-        self.entered = False
         self.hold_install_until_process_exit = False
 
     def _remaining(self, maximum: float) -> float:
@@ -82,7 +78,6 @@ class Lifecycle:
                 reply = self.control.maintenance_exit(timeout=self._remaining(2.0))
                 if reply not in (True, "ok", None):
                     raise SafetyError("Running Branchglance did not confirm maintenance exit")
-                self.shutdown_requested = True
                 exited = None
                 if reply in (True, "ok"):
                     exited = self.processes.wait_for_instance_exit(self._remaining(self.timeout))
@@ -103,12 +98,10 @@ class Lifecycle:
             else:
                 self.instance_handle, state = self.mutex.acquire(INSTANCE_MUTEX, self._remaining(self.timeout))
             self.shutdown_confirmed = self.running_identity is not None
-            self.stopped_running_app = self.shutdown_confirmed
             if state == "abandoned":
                 self.recover()
             # Instance ownership is proof the old process exited. Only this
             # confirmed state authorizes setup to restore the running app.
-            self.entered = True
             return self
         except BaseException:
             # No install mutations have started; a failed startup gate must not
@@ -127,20 +120,6 @@ class Lifecycle:
                 and not self.hold_install_until_process_exit):
             self.mutex.release(self.install_handle)
             self.install_handle = None
-
-    def confirm_late_exit(self, timeout: float) -> None:
-        """Take Instance once after an earlier shutdown wait timed out."""
-        if not self.shutdown_requested or self.shutdown_confirmed:
-            return
-        if getattr(self, "instance_handle", None) is not None:
-            self.shutdown_confirmed = True
-            self.stopped_running_app = True
-            return
-        self.instance_handle, state = self.mutex.acquire(INSTANCE_MUTEX, timeout)
-        if state == "abandoned":
-            self.recover()
-        self.shutdown_confirmed = True
-        self.stopped_running_app = True
 
     def release_instance(self) -> None:
         """Release only the app-startup mutex while keeping installer exclusion held."""
