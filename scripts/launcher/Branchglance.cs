@@ -29,11 +29,12 @@ using Microsoft.Win32.SafeHandles;
 /// (tests/test_native_claude_hook.py compares them). This file can be newer than the
 /// installed release, whose app reads these lines: fields may be added, never renamed.
 ///
-/// Rules for this class, each held by a test:
+/// Rules for this class. Tests hold the first two, and that no other value reaches the file:
 /// - Only mscorlib and P/Invoke, and no static field of BranchglanceLauncher. Regex, Process,
 ///   Stopwatch, Stack, HashSet or LINQ would load another assembly on every event.
 /// - Nothing depends on the Windows language: ordinal comparisons, invariant numbers, ASCII case.
-/// - Only the values named in Fields are ever turned into text; the rest is checked and skipped.
+/// - Only top-level keys and the values named in Fields are turned into text; the rest is
+///   checked and skipped.
 public static class ClaudeHook
 {
     public const int MaxInputBytes = 8 * 1024 * 1024;

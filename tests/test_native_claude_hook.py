@@ -543,8 +543,8 @@ def test_marker_held_open_by_another_program_still_counts(hook):
     {"LOCALAPPDATA": None}, {"LOCALAPPDATA": ""}, {"LOCALAPPDATA": None, "USERPROFILE": None}, {"LOCALAPPDATA": None, "USERPROFILE": None, "HOMEPATH": None}])
 def test_data_folder_without_localappdata(built, tmp_path, change):
     home = tmp_path / "home"
+    each = Hook([], home / "AppData" / "Local")
     for index, argv in enumerate(([str(built / "Branchglance.exe"), "--claude-hook"], [sys.executable, "-m", "token_tracker.claude_hook"]), 1):
-        each = Hook(argv, home / "AppData" / "Local") if index == 1 else each
         each.argv = argv
         each.env.update({"USERPROFILE": str(home), "HOMEDRIVE": home.drive, "HOMEPATH": str(home)[2:]})
         for name, value in change.items():
@@ -619,7 +619,10 @@ def test_events_path_that_is_a_file_loses_the_event_quietly(hook):
 
 def test_difference_tz_variable_does_not_move_the_day_file(hook):
     # Python would name the file by this zone; the app that reads it uses Windows time.
-    hook.env["TZ"] = "XXX-14" if time.localtime().tm_hour >= 12 else "XXX+12"
+    # The two zones are 26 hours apart, so at least one of them has another date than this PC.
+    now = time.time()
+    zones = {"XXX-14": time.gmtime(now + 14 * 3600).tm_mday, "XXX+12": time.gmtime(now - 12 * 3600).tm_mday}
+    hook.env["TZ"] = next(zone for zone, day in zones.items() if day != time.localtime(now).tm_mday)
     before = claude_hook._day_name(time.time())
     hook.run()
     assert {path.name for path in hook.events.iterdir()} <= {before, claude_hook._day_name(time.time())}
@@ -707,10 +710,21 @@ def test_startup_loads_no_other_assembly(built, hook, tmp_path):
 def test_a_whole_event_loads_no_other_assembly(built, hook, tmp_path):
     (tmp_path / "payload").write_bytes(json.dumps(_with(tool_name="Read", cwd="C:/a", model="claude-x")).encode())
 
-    def loaded(mode):
-        done = subprocess.run([str(built / "Harness.exe"), "event", str(hook.data), str(tmp_path / "payload"), mode], check=True,
-                              capture_output=True, text=True, timeout=30)
+    env = {**hook.env, "CHAIN_LOG": str(tmp_path / "chain.log")}
+    env.pop("CLAUDE_PID", None)
+
+    def loaded(mode, *parent):
+        done = subprocess.run([*parent, str(built / "Harness.exe"), "event", str(hook.data), str(tmp_path / "payload"), mode],
+                              check=True, capture_output=True, text=True, timeout=30, env=env, input="")
         return set(done.stdout.split())
-    assert loaded("plain") == {"mscorlib", "Harness", "Branchglance"}
+    own = {"mscorlib", "Harness", "Branchglance"}
+    assert loaded("plain") == own
     assert len(hook.lines()) == 1
+    # Under a Claude the lookup goes on: creation time, CLAUDE_PID, and node's command line.
+    for name, *tag in (("claude", "--claude-pid=SELF"), ("node", CLAUDE_TAG)):
+        shutil.copyfile(built / "Chain.exe", tmp_path / f"{name}.exe")
+        assert loaded("plain", str(tmp_path / f"{name}.exe"), *tag) == own
+        _, pid, created = (tmp_path / "chain.log").read_text().splitlines()[-1].split()
+        record = json.loads(hook.lines()[-1])
+        assert (record["claude_pid"], record["claude_pid_created"]) == (int(pid), int(created))
     assert "System" in loaded("stack")
