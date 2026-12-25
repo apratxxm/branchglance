@@ -175,8 +175,7 @@ def test_any_doubt_about_the_change_means_every_check(tmp_path, monkeypatch):
 
 # These name docs without reading them.
 NOT_READERS = {"test_asset_sync.py": "reads social-preview.png in assets/brand, not the one in docs/brand",
-               "test_installer_build.py": "looks for the names inside release.yml",
-               "test_run_checks.py": "uses the names in made-up repositories"}
+               "test_installer_build.py": "looks for the names inside release.yml"}
 
 
 def test_every_test_that_reads_docs_is_known():

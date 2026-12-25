@@ -21,8 +21,9 @@ SLOW = {"test_ledger_ingest.py": 6, "test_debug_report.py": 12, "test_ledger_fas
 PYTHON_GROUPS = 12
 # Files too long for one process: their tests are shared out between this many.
 PARTS = {"test_ledger_ingest.py": 4, "test_debug_report.py": 2, "test_limit_reset.py": 2, "test_insights_page.py": 2}
-# The tests that read files a docs-only pull request can change. tests/test_run_checks.py looks for missing ones.
-DOC_TESTS = ("test_config_docs.py", "test_repo_hygiene.py", "test_version_consistency.py")
+# The tests that read files a docs-only pull request can change. test_run_checks.py looks for missing ones, and
+# is one itself: its answer depends on which docs exist.
+DOC_TESTS = ("test_config_docs.py", "test_repo_hygiene.py", "test_run_checks.py", "test_version_consistency.py")
 # Markdown in these folders sits next to code or tests, so it doesn't count as docs.
 CODE_FOLDERS = {".github", "macos", "packaging", "scripts", "tests", "token_tracker"}
 # For checks that aren't Python files, on the same scale.
