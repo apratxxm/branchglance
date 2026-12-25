@@ -9,8 +9,9 @@ For 24-hour and 30-day Insights captures only, use `python scripts/screenshots/r
 For the pictures in the main README, run these one after the other:
 
 ```
+python scripts/screenshots/readme_hero.py
 python scripts/screenshots/readme_images.py
 python scripts/screenshots/readme_features.py
 ```
 
-The first makes the two films and their stills, the second the feature pictures and the chart of what got lighter. Both need Playwright and Pillow, use fictional data and write to `docs/images/`. The chart's numbers are measurements typed into `LIGHTER`, each with its release and how it was measured.
+The first makes the opening animation, the second the Insights one and its still, the third the feature pictures and the big numbers. They need Playwright, Pillow and Microsoft Edge, use fictional data and a made-up desktop (`desktop.html`), and write to `docs/images/`. The numbers are typed into `LIGHTER` and `MONTH`, each with its source.

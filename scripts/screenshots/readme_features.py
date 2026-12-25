@@ -1,8 +1,8 @@
-"""Render the README's still pictures: one close crop of the real app per feature, and the chart of what got lighter.
+"""Render the README's still pictures: one close crop of the real app per feature, and the big numbers.
 
 Needs Playwright, Pillow and Microsoft Edge. Every picture is written to docs/images twice, as <name>.webp for a
 desktop page and <name>-phone.webp for a phone, where a README is only about 326 px wide. All data is fictional.
-The chart's numbers are measurements; each says its release and how it was measured.
+The numbers are measurements; each says where it comes from.
 """
 
 import base64
@@ -30,10 +30,7 @@ RESUMABLE = "5f0c2f6e-1111-4222-8333-444455556666"
 def frame(browser, parts, width, height):
     """Paste (image, x, y) on the backdrop every picture shares. Sizes are in canvas units."""
     page = browser.new_page(device_scale_factor=SHARP)
-    page.set_viewport_size({"width": round(width), "height": round(height)})
-    page.set_content("""<style>html,body{margin:0;background:transparent}
-      div{height:100vh;box-sizing:border-box;border:1px solid #ffffff1f;border-radius:14px;background:#10131c}</style><div></div>""")
-    out = base.opened(page.screenshot(omit_background=True))
+    out = base.stage(page, width, height)
     page.close()
     edge = out.getchannel("A")
     for image, x, y in parts:
@@ -269,35 +266,35 @@ def waste(browser, address):
     save(frame(browser, [(picture, GAP, GAP)], picture.width / SHARP + 2 * GAP, picture.height / SHARP + 2 * GAP), "waste-phone")
 
 
-# ---------- what got lighter ----------
+# ---------- the numbers ----------
 
-# (what, how it was measured, (release, value, label) before and after)
-LIGHTER = [
-    ("Memory its window holds", "Test window, 40 minutes, same data", ("Before 0.3.1", 482, "482 MB"), ("0.3.1", 240, "240 MB")),
-    ("Data sent to stay live", "Every 2 seconds, with 109 chats", ("Before 0.3.1", 218, "218 KB"), ("0.3.1", 2, "about 2 KB")),
-    ("Processor use, closed and idle", "Share of one core. Browser test with fictional chats, left alone", ("0.5.0", 17, "about 17%"), ("0.6.0", 1, "under 1%")),
-]
+# (after, what, before, how much of the before is left). Each is a measurement: PR 63 for 0.3.1 (482 to 240 MB over 40 minutes on the same
+# data, and 218 to about 2 KB with 109 chats), and v0.5.0 against v0.6.0 in a browser with fictional chats, closed and left alone
+# (16.5-17.7% to 0-0.5% of one core). Add a row here only for a number that was measured between two releases and reviewed.
+LIGHTER = [("240 MB", "memory its window holds", "was 482 MB", 240 / 482), ("2 KB", "sent to stay live", "was 218 KB", 2 / 218),
+           ("&lt;1%", "of one core, closed and idle", "was 17%", 1 / 17)]
+# One person's 30 days to 2026-12-25 at API prices, as shares only. Orange is Claude, the only one of the two this is known for.
+MONTH = [("15%", "of the cost was old text, sent again after breaks over an hour", "", .15, "claude"),
+         ("2/3", "of the cost came once a chat was past 100K tokens", "", 2 / 3), ("37%", "of Claude's output was thinking", "", .37, "claude")]
 
 
-def lighter(browser):
-    """Before and after for the three things that shrank, in the app's own type. Grey is before, white is after."""
+def numbers(browser, name, rows):
+    """Big numbers side by side, or under one another on a phone, each with a bar for its share. Nothing behind them, so one for each theme."""
     font = base64.b64encode(FONT.read_bytes()).decode()
-    for name, wide, edge in (("lighter", 720, 32), ("lighter-phone", 350, 18)):
-        groups = "".join(
-            f"<section><h3>{what}</h3><p>{how}</p>" + "".join(
-                f'<div class="{kind}"><span>{release}</span><i style="width:calc((100% - {{room}}px) * {value / before[1]:.4f})"></i><b>{label}</b></div>'
-                for kind, (release, value, label) in (("was", before), ("now", after))) + "</section>"
-            for what, how, before, after in LIGHTER).replace("{room}", "250" if edge > 20 else "216")
-        page = browser.new_page(device_scale_factor=SHARP, viewport={"width": wide, "height": 900})
-        page.set_content(f"""<style>@font-face{{font-family:App;src:url(data:font/woff2;base64,{font});font-weight:100 900}}
-          html,body{{margin:0;background:transparent}} main{{box-sizing:border-box;padding:{edge - 4}px {edge}px;border:1px solid #ffffff1f;border-radius:14px;background:#10131c;color:#fff;font:18px/1.35 App;display:grid;gap:30px}}
-          h3{{margin:0;font:600 {20 if edge > 20 else 18}px/1.35 App}} p{{margin:0 0 10px;color:#c3c9dc}} div{{display:flex;align-items:center;height:30px;white-space:nowrap}}
-          span{{width:{124 if edge > 20 else 112}px;flex:none;color:#c3c9dc}} i{{height:12px;min-width:4px;border-radius:4px;background:#7d86a3;margin-right:12px;flex:none}} b{{font-weight:600}}
-          .was b{{color:#c3c9dc}} .now i{{background:#fff}} .now span{{color:#fff}}</style><main>{groups}</main>""")
-        page.evaluate("document.fonts.ready")
-        page.wait_for_timeout(300)
-        save(base.opened(page.locator("main").screenshot(omit_background=True)), name)
-        page.close()
+    for theme, ink, quiet, track in (("dark", "#f0f3fa", "#aab2c5", "#ffffff24"), ("light", "#1b1e2b", "#565d72", "#1b1e2b1f")):
+        for phone in (False, True):
+            page = browser.new_page(device_scale_factor=SHARP, viewport={"width": 326 if phone else 860, "height": 700})
+            cells = "".join(f'<section class="{(kind or [""])[0]}"><b>{big}</b><p>{what}</p><i><u style="width:{share * 100:.2f}%"></u></i>{f"<em>{was}</em>" if was else ""}</section>'
+                            for big, what, was, share, *kind in rows)
+            page.set_content(f"""<style>@font-face{{font-family:App;src:url(data:font/woff2;base64,{font});font-weight:100 900}}
+              html,body{{margin:0;background:transparent}} main{{display:grid;grid-template-columns:{"1fr" if phone else "repeat(3,1fr)"};gap:{26 if phone else 48}px;color:{ink};font:18px/1.35 App;padding:6px 0}}
+              section{{display:grid;grid-template-rows:auto 1fr auto auto}} b{{font:600 {50 if phone else 68}px/1.05 App;letter-spacing:-.045em;white-space:nowrap}} p{{margin:6px 0 14px;text-wrap:balance}}
+              i{{display:block;height:6px;border-radius:3px;background:{track}}} u{{display:block;height:6px;min-width:6px;border-radius:3px;background:{ink}}} .claude u{{background:#e8803f}}
+              em{{margin-top:8px;font-style:normal;color:{quiet}}}</style><main>{cells}</main>""")
+            page.evaluate("document.fonts.ready")
+            page.wait_for_timeout(200)
+            save(base.opened(page.locator("main").screenshot(omit_background=True)), f"{name}{'-phone' if phone else ''}-{theme}")
+            page.close()
 
 
 @contextlib.contextmanager
@@ -319,7 +316,8 @@ def main():
             picture(browser, address, released["/api/stats"])
         insights_phone(browser, address)
         waste(browser, newer)
-        lighter(browser)
+        numbers(browser, "lighter", LIGHTER)
+        numbers(browser, "month", MONTH)
         browser.close()
 
 
