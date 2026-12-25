@@ -3934,7 +3934,7 @@ class WidgetApp:
         gui = getattr(webview, "guilib", None)
         if gui is None:
             child = webview.create_window(
-                "Resets, Claude and history", f"{RESET_ACTIONS_URL}#t={token}",
+                "Resets and tracking", f"{RESET_ACTIONS_URL}#t={token}",
                 width=SETTINGS_WINDOW_SIZE[0], height=SETTINGS_WINDOW_SIZE[1], min_size=(360, 360),
                 resizable=True, background_color=SETTINGS_BACKGROUND, js_api=settings_api)
             if not register_child(child):
@@ -3957,7 +3957,7 @@ class WidgetApp:
         frame = ({"frameless": True, "easy_drag": False, "shadow": False, "x": 0, "y": 0}
                  if docked else {})
         child = webview.Window(
-            uid, "Resets, Claude and history",
+            uid, "Resets and tracking",
             f"{RESET_ACTIONS_URL}#t={token}" + ("&docked=1" if docked else ""),
             width=SETTINGS_WINDOW_SIZE[0], height=SETTINGS_WINDOW_SIZE[1], min_size=(360, 360),
             resizable=True, background_color=SETTINGS_BACKGROUND, js_api=settings_api, **frame)
