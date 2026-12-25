@@ -472,7 +472,7 @@ function glowStyle(key) {
   return '--glow-s:'+seconds.toFixed(2)+'s;--glow-d:-'+start.toFixed(2)+'s;--glow-way:'+((hash>>>20)&1?'reverse':'normal');
 }
 function setupGlowVisibility() {
-  const sync=()=>cls(document.body,'page-hidden',Boolean(document.hidden));
+  const sync=()=>{cls(document.body,'page-hidden',Boolean(document.hidden));syncGlowBeat();};
   document.addEventListener('visibilitychange',sync);sync();
   const widget=$('.widget');
   widget.addEventListener('pointerenter',()=>{glow.inside=true;wakeGlow();});
@@ -480,10 +480,27 @@ function setupGlowVisibility() {
   wakeGlow();
 }
 // The lights cost processor time while they move, so a list left open with nobody at it holds them where they are.
-const GLOW_REST_MS=10000,glow={inside:false,timer:null};
+const GLOW_REST_MS=10000,GLOW_BEAT_MS=100,glow={inside:false,timer:null,beat:null};
 function wakeGlow(){
-  clearTimeout(glow.timer);glow.timer=null;cls(document.body,'glow-resting',false);
-  if(!glow.inside)glow.timer=setTimeout(()=>{glow.timer=null;cls(document.body,'glow-resting',true);},GLOW_REST_MS);
+  clearTimeout(glow.timer);glow.timer=null;cls(document.body,'glow-resting',false);syncGlowBeat();
+  if(!glow.inside)glow.timer=setTimeout(()=>{glow.timer=null;cls(document.body,'glow-resting',true);syncGlowBeat();},GLOW_REST_MS);
+}
+// CSS decides which lights exist, but keeps them paused. One shared beat moves them all, ten times a second: left to
+// run by themselves they redraw the window on every display frame, which was nearly all of the open list's cost.
+function moveGlow(ms){
+  const drift=document.body.matches(':hover');
+  for(const light of document.getAnimations())
+    if(light.animationName==='runway-orbit'||(drift&&light.animationName==='compact-edge-drift'))light.currentTime+=ms;
+}
+function syncGlowBeat(){
+  const moving=!document.hidden&&!document.body.classList.contains('glow-resting');
+  if(moving===(glow.beat!==null))return;
+  if(!moving){clearInterval(glow.beat);glow.beat=null;return;}
+  const start=performance.now();let done=0;
+  glow.beat=setInterval(()=>{
+    const beats=Math.floor((performance.now()-start)/GLOW_BEAT_MS),due=beats-done;done=beats;
+    if(due>0)moveGlow(Math.min(due,10)*GLOW_BEAT_MS);
+  },GLOW_BEAT_MS);
 }
 // One agent tree is open at a time. It follows the pointer after a short rest, keyboard focus at once, a tap on
 // touch, and the chat behind an activity pop-up. Timers run only while a hover is waiting to take effect.
