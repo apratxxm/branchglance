@@ -173,7 +173,7 @@ def test_a_swapped_folder_never_mixes_two_logs(tmp_path, monkeypatch, boundary, 
         assert result.get("stopped") and result.get("retryAfterChange")
         assert world.meta("pendingBytes") == pending
         assert world.cursor(world.second_key) is None
-        if not grown:
+        if not grown or BEFORE_LAST_CHECK.index(boundary) < 3:  # nothing from the grown log was written yet
             assert world.everything() == before
     else:
         assert not result.get("stopped")
