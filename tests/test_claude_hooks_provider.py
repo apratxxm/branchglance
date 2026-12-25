@@ -4,6 +4,7 @@ import copy
 import json
 import os
 import sqlite3
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -199,14 +200,20 @@ def world(tmp_path, monkeypatch):
     w.projects, w.events, w.tmp = projects, events, tmp_path
     w.writer = None
 
-    def transcript(sid, records):
-        path = projects / f"{sid}.jsonl"
+    def write(path, records):
+        """A rewrite of the same length inside one clock tick looks unchanged to the cache, so move the time on."""
+        before = path.stat().st_mtime_ns if path.exists() else 0
         path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        if path.stat().st_mtime_ns <= before:
+            os.utime(path, ns=(before + 1_000_000, before + 1_000_000))
         return path
+
+    def transcript(sid, records):
+        return write(projects / f"{sid}.jsonl", records)
 
     def hooks(records, now=NOW):
         name = claude_events.day_names(now)[1]
-        (events / name).write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        write(events / name, records)
 
     def rows(now=NOW, alive=True):
         result = claude_provider.build_rows(now, lambda pid, created: alive, events, home / "projects")
@@ -959,8 +966,12 @@ def test_claude_snapshot_insights_survive_build_and_restore(world, monkeypatch, 
     monkeypatch.setattr(server, "build_snapshot", lambda: copy.deepcopy(snapshot))
     path = tmp_path / "stats-snapshot.json"
     server.SnapshotCache(persist_path=path, compatibility="test")._build()
+    # The refresh behind the restored copy waits until that copy has been read; otherwise it can finish first.
+    read = threading.Event()
+    monkeypatch.setattr(server, "build_snapshot", lambda: read.wait(10) and copy.deepcopy(snapshot))
     restored_cache = server.SnapshotCache(persist_path=path, compatibility="test")
     def finish_refresh():
+        read.set()
         # Finish before monkeypatch restores the process-wide provider functions.
         with restored_cache.condition:
             assert restored_cache.condition.wait_for(lambda: not restored_cache.building, timeout=10)

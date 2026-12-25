@@ -65,14 +65,19 @@ def test_ci_shards_run_every_check_exactly_once(only, systems):
             assert sorted(parts) == ([f"{n}/{size}" for n in range(1, size + 1)] if size else ["whole"]), name
 
 
+# Only pull requests into master may take the shortcut. Another base could hold code that never ran every check.
+SHORTCUT = " ${{ github.event_name == 'pull_request' && github.base_ref == 'master' && '--docs-shortcut' || '' }}"
+
+
 def test_required_checks_pass_only_when_every_shard_did():
     """master requires `test (windows-latest)` and `test (macos-latest)`; both must depend on all the shards."""
     jobs = ci_jobs()
     shards, gate = jobs["checks"].splitlines(), jobs["test"].splitlines()
     for line in ("    runs-on: ${{ matrix.os }}",
-                 "        run: python scripts/run_checks.py --only main --shard ${{ matrix.shard }}"):
+                 "        run: python scripts/run_checks.py --only main --shard ${{ matrix.shard }}" + SHORTCUT):
         assert shards.count(line) == 1, line
-    assert "        run: python scripts/run_checks.py --only rig --shard ${{ matrix.shard }}/5" in jobs["ui-rig"].splitlines()
+    assert ("        run: python scripts/run_checks.py --only rig --shard ${{ matrix.shard }}/5" + SHORTCUT
+            in jobs["ui-rig"].splitlines())
     assert [line for line in gate if line.strip()] == [
         "    needs: checks",
         "    if: ${{ always() }}",
@@ -90,6 +95,124 @@ def test_required_checks_pass_only_when_every_shard_did():
     for name in ("checks", "ui-rig"):
         assert "continue-on-error" not in jobs[name]
         assert not re.search(r"^\s*(- )?if:", jobs[name], flags=re.M)
+        assert jobs[name].count("--docs-shortcut") == 1
+        assert "          fetch-depth: 2" in jobs[name].splitlines()
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("README.md", True), ("CHANGELOG.md", True), ("docs/GUIDE.md", True), ("docs/images/widget.png", True),
+    ("docs/images/a b.svg", True), ("assets/brand/RATIONALE.md", True),
+    ("assets/brand/logo.svg", False), ("docs/tool.py", False), ("docs/images/page.html", False), ("requirements-dev.txt", False),
+    ("token_tracker/notes.md", False), ("tests/ui_rig/README.md", False), (".github/pull_request_template.md", False),
+    ("scripts/screenshots/README.md", False), ("README.md.py", False), ("docs", False)])
+def test_what_counts_as_docs(name, expected):
+    assert run_checks.is_doc(name) is expected
+
+
+def git(repo, *arguments):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                           "-c", "commit.gpgsign=false", *arguments], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def pull_request(repo, change):
+    """A repository checked out the way CI sees a pull request: a merge of its branch into a base that has moved on."""
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "master")
+    (repo / "docs").mkdir()
+    for name in ("README.md", "app.py", "docs/GUIDE.md"):
+        (repo / name).write_text(f"{name}\n" * 20, encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "start")
+    git(repo, "checkout", "-qb", "change")
+    change(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "change", "--allow-empty")
+    git(repo, "checkout", "-q", "master")
+    (repo / "other.py").write_text("moved = True\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "the base moved on")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "change")
+    return repo
+
+
+def append(*names):
+    def change(repo):
+        for name in names:
+            with (repo / name).open("a", encoding="utf-8") as file:
+                file.write("more\n")
+    return change
+
+
+@pytest.mark.parametrize("change, expected", [
+    (append("README.md", "docs/GUIDE.md"), True),
+    (append("README.md", "app.py"), False),
+    (lambda repo: (repo / "docs/GUIDE.md").unlink(), True),
+    (lambda repo: (repo / "app.py").unlink(), False),
+    (lambda repo: (repo / "app.py").rename(repo / "docs/app.md"), False),
+    (lambda repo: None, False)],
+    ids=["docs", "docs and code", "deleted doc", "deleted code", "code renamed to a doc", "nothing"])
+def test_only_a_docs_change_takes_the_shortcut(tmp_path, change, expected):
+    repo = pull_request(tmp_path / "repo", change)
+    assert run_checks.only_docs_changed(repo) is expected
+    # The way CI fetches it: this commit and its parents, nothing older.
+    git(tmp_path, "clone", "-q", "--depth", "2", repo.as_uri(), "shallow")
+    assert run_checks.only_docs_changed(tmp_path / "shallow") is expected
+
+
+def test_any_doubt_about_the_change_means_every_check(tmp_path, monkeypatch):
+    repo = pull_request(tmp_path / "repo", append("README.md"))
+    git(tmp_path, "clone", "-q", "--depth", "1", repo.as_uri(), "no-base")
+    assert not run_checks.only_docs_changed(tmp_path / "no-base")
+    git(repo, "checkout", "-q", "change")  # a plain commit, not a merge
+    assert not run_checks.only_docs_changed(repo)
+    git(repo, "checkout", "-q", "master")
+    assert run_checks.only_docs_changed(repo)
+    assert not run_checks.only_docs_changed(tmp_path / "missing")
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(run_checks.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("git")))
+    assert not run_checks.only_docs_changed(repo)
+
+
+# These name docs without reading them.
+NOT_READERS = {"test_asset_sync.py": "reads social-preview.png in assets/brand, not the one in docs/brand",
+               "test_installer_build.py": "looks for the names inside release.yml"}
+
+
+def test_every_test_that_reads_docs_is_known():
+    """Finds names of real docs and listings of tracked files. A run on master still covers an indirect read."""
+    listed = subprocess.run(["git", "ls-files"], cwd=run_checks.ROOT, capture_output=True, text=True, check=False)
+    if listed.returncode:
+        pytest.skip("not a git checkout")
+    docs = [name for name in listed.stdout.splitlines() if run_checks.is_doc(name)]
+    patterns = [re.escape(name) for name in docs] + [r"""["']docs["']""", r"\*\.md\b", r"ls-files"]
+    # A bare file name counts when quoted, as in ROOT / "docs" / "GUIDE.md".
+    patterns += [f"[\"'/]{re.escape(name.rsplit('/', 1)[-1])}[\"']" for name in docs]
+    reads = re.compile("|".join(patterns))
+    tests = [path for path in (run_checks.ROOT / "tests").rglob("*") if path.suffix in (".py", ".mjs")]
+    # A comment that names a doc isn't a read.
+    found = {path.name for path in tests if reads.search("\n".join(
+        line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith(("#", "//"))))}
+    assert found == set(run_checks.DOC_TESTS) | set(NOT_READERS)
+
+
+def run_main(monkeypatch, *arguments):
+    """The commands main() starts, without running them."""
+    started = []
+    monkeypatch.setattr(run_checks, "run", lambda command, env: (started.append(command), (True, "", 0))[1])
+    monkeypatch.setattr(sys, "argv", ["run_checks.py", *arguments])
+    assert run_checks.main() == 0
+    return started
+
+
+@pytest.mark.parametrize("only, shard", [("main", "1/3"), ("main", "3/3"), ("rig", "1/5"), ("rig", "5/5")])
+def test_a_docs_only_shard_runs_the_doc_tests_and_any_other_runs_everything(monkeypatch, only, shard):
+    monkeypatch.setattr(run_checks, "only_docs_changed", lambda: True)
+    [command] = run_main(monkeypatch, "--only", only, "--shard", shard, "--docs-shortcut")
+    assert [name for name in command if name.startswith("tests/")] == [f"tests/{name}" for name in run_checks.DOC_TESTS]
+    everything = sorted(command for _, command in run_checks.checks(only, run_checks.parse_shard(shard)))
+    assert sorted(run_main(monkeypatch, "--only", only, "--shard", shard)) == everything  # not asked for
+    monkeypatch.setattr(run_checks, "only_docs_changed", lambda: False)
+    assert sorted(run_main(monkeypatch, "--only", only, "--shard", shard, "--docs-shortcut")) == everything
 
 
 def test_main_holds_every_node_and_lint_check():
