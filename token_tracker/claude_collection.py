@@ -17,6 +17,9 @@ from . import claude_hook_install, product, provider_policy
 
 _LOCK = threading.RLock()
 _MAX_POLICY_BYTES = 64 * 1024
+# Why the last attempt to turn tracking on was refused. Only an attempt can find
+# this out, and the settings page reads status() again after a failed one.
+_last_refusal: str | None = None
 
 
 class ClaudeCollectionError(Exception):
@@ -255,6 +258,20 @@ def _runtime_restart_required(path: Path, consent: bool) -> tuple[bool, Any]:
         return True, None
 
 
+def _hook_reason(code: Any, version: Any = None) -> str | None:
+    """Fixed text for the hook installer's reason codes; its own messages stay private."""
+    if code == claude_hook_install.TOO_OLD:
+        found = version if isinstance(version, str) and claude_hook_install._parse_version(version) else "on this PC"
+        minimum = ".".join(map(str, claude_hook_install.EXEC_FORM_MINIMUM))
+        return (f"Claude Code {found} is too old to be tracked without Git Bash. "
+                f"Update it to {minimum} or later, or install Git Bash, then try again.")
+    if code == claude_hook_install.GIT_BASH_REMOVED:
+        return "Git Bash was removed and the hooks need it. Turn tracking off and on again to fix this."
+    if code == claude_hook_install.SOURCE_NEEDS_GIT_BASH:
+        return "Tracking from a source checkout needs Git Bash. Install it, or use the installed app."
+    return None
+
+
 def status() -> dict[str, Any]:
     with _LOCK:
         path = product.policy_file_path()
@@ -275,7 +292,8 @@ def status() -> dict[str, Any]:
             "partial": "Some Claude Code hooks are missing or could not be removed.",
             "unavailable": "Claude Code hook status is unavailable.",
         }
-        reason = reasons.get(hook_state)
+        known_reason = _hook_reason(hooks_raw.get("reasonCode"))
+        reason = known_reason or reasons.get(hook_state)
         if path is None:
             return {"state": "unavailable", "reason": "development build has no policy file",
                     "hooks": hooks, "consent": consent, "grant": False, "restartRequired": False}
@@ -291,13 +309,13 @@ def status() -> dict[str, Any]:
                       and not (effective.collect and effective.show))
         if hook_state == "blocked":
             state = "blocked"
-            reason = "Claude Code hooks are blocked by settings or build requirements."
+            reason = known_reason or reasons["blocked"]
         elif vetoed:
             state, reason, restart_required = "vetoed", "turned off by an environment setting", False
         elif hook_state == "installed" and consent and grant and effective is not None and effective.collect and effective.show:
             state, reason = "on", None
         elif hook_state == "missing" and not consent and not grant and effective is not None and not effective.collect:
-            state, reason = "off", None
+            state, reason = "off", _last_refusal
         else:
             state = "partial"
             reason = reason or "Claude Code hooks, consent, and policy grant are not all enabled."
@@ -306,7 +324,9 @@ def status() -> dict[str, Any]:
 
 
 def enable() -> dict[str, Any]:
+    global _last_refusal
     with _LOCK:
+        _last_refusal = None
         path = product.policy_file_path()
         if path is None:
             return {**status(), "ok": False, "reason": "development build has no policy file"}
@@ -317,9 +337,11 @@ def enable() -> dict[str, Any]:
                     result = claude_hook_install.install()
                     if isinstance(result, dict) and result.get("ok") is False:
                         raise ClaudeCollectionError("Claude Code hook installation failed.")
-                except Exception:
+                except Exception as exc:
+                    _last_refusal = _hook_reason(getattr(exc, "code", None), getattr(exc, "version", None))
                     current = status()
-                    return {**current, "ok": False, "reason": "Claude Code hooks could not be installed."}
+                    return {**current, "ok": False,
+                            "reason": _last_refusal or "Claude Code hooks could not be installed."}
                 try:
                     _write_policy(path, True)
                 except Exception:
@@ -343,7 +365,9 @@ def enable() -> dict[str, Any]:
 
 
 def disable() -> dict[str, Any]:
+    global _last_refusal
     with _LOCK:
+        _last_refusal = None
         path = product.policy_file_path()
         if path is None:
             return {**status(), "ok": False, "reason": "development build has no policy file"}

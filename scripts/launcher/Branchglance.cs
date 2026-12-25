@@ -49,6 +49,10 @@ public static class BranchglanceLauncher
     static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")]
     static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetStdHandle(int kind);
+    [DllImport("kernel32.dll")]
+    static extern uint GetFileType(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError=true)]
     static extern bool TerminateJobObject(IntPtr job, uint exitCode);
     [DllImport("kernel32.dll", SetLastError=true)]
@@ -820,6 +824,18 @@ public static class BranchglanceLauncher
         return b.ToString();
     }
 
+    /// A tool that runs Claude Code's hooks but drops their arguments starts this
+    /// program bare on every event. Such a start has a piped stdin or a hook's
+    /// environment; Explorer, shortcuts and Start-Process have neither.
+    static bool StartedByHookRunner()
+    {
+        const int StdInput = -10;
+        const uint FileTypePipe = 3;
+        return Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") != null
+            || Environment.GetEnvironmentVariable("CURSOR_PROJECT_DIR") != null
+            || GetFileType(GetStdHandle(StdInput)) == FileTypePipe;
+    }
+
     public static int Main(string[] args)
     {
         string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -827,6 +843,11 @@ public static class BranchglanceLauncher
         // or go through the Explorer AppData relaunch.
         if (args.Length > 0 && (args[0] == "--claude-hook" || args[0] == "--link-codex" || args[0] == "--statusline"))
             return RunHook(root, args);
+        if (args.Length == 0 && StartedByHookRunner())
+        {
+            LauncherLog("Started without arguments by a hook runner; not opening the app");
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "--appdata-probe" && args.Length == 2)
         {
             long elapsed;

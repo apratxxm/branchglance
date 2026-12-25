@@ -716,3 +716,89 @@ def test_two_installs_consuming_concurrently_keep_exact_arguments(launcher, tmp_
     outputs = [p.communicate(timeout=30)[0] for p in procs]
     assert outputs == [f"ok|--install-handoff,{TOKEN}{index}" for index in range(4)]
     assert [_consume(harness, root, state) for root in roots] == ["null"] * 4
+
+
+# ------------------------------------------------- a bare start by a hook runner
+
+APP = '''using System; using System.IO;
+static class App { static int Main(string[] a) {
+    File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "opened.txt"), string.Join(",", a));
+    return 0; } }'''
+
+
+@pytest.fixture()
+def bare(launcher, tmp_path):
+    """An install in a folder with a space whose app only records that it was opened."""
+    folder, _harness = launcher
+    root, state = tmp_path / "Program Files" / "Branchglance", tmp_path / "state"
+    release = root / "releases" / "1.0.0+bare"
+    release.mkdir(parents=True)
+    (tmp_path / "App.cs").write_text(APP, encoding="utf-8")
+    _csc("/target:exe", "/out:" + str(release / "BranchglanceApp.exe"), str(tmp_path / "App.cs"))
+    shutil.copyfile(folder / "Echo.exe", release / "BranchglanceHook.exe")
+    from branchglance_installer.core import write_manifest, write_stamps
+    write_manifest(release, "1.0.0", "bare")
+    write_stamps(release)
+    (root / "current.json").write_text(json.dumps({"schemaVersion": 1, "current": {"version": "1.0.0+bare"}}),
+                                       encoding="utf-8")
+    exe = root / "Branchglance.exe"
+    # A windowed program, as shipped. TEST only moves the relaunch store into tmp_path.
+    _csc("/target:winexe", "/define:TEST", "/out:" + str(exe), *REFERENCES, str(CS))
+    # TEST builds sign requests differently, so requests come from a harness on this build.
+    harness = root / "Harness.exe"
+    _csc("/target:exe", "/out:" + str(harness), *REFERENCES, "/reference:" + str(exe), str(folder / "Harness.cs"))
+    base = {k: v for k, v in os.environ.items() if k.upper() not in {"CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR"}}
+    base.update(BRANCHGLANCE_RELAUNCH_STATE_BASE=str(state), TEMP=str(tmp_path), TMP=str(tmp_path))
+    opened = root / "opened.txt"
+
+    def start(*args, env=None, wait=5.0, **stdin):
+        opened.unlink(missing_ok=True)
+        done = subprocess.run([str(exe), *args], env={**base, **(env or {})}, capture_output=True, timeout=30,
+                              **(stdin or {"stdin": subprocess.DEVNULL}))
+        assert done.returncode == 0, done.stderr
+        limit = time.monotonic() + wait
+        while not opened.exists() and time.monotonic() < limit:
+            time.sleep(0.05)
+        time.sleep(0.05)
+        return opened.read_text(encoding="utf-8") if opened.exists() else None
+
+    return start, harness, root, state, tmp_path / "Branchglance-launcher.log"
+
+
+@pytest.mark.parametrize("env,stdin", [
+    ({"CLAUDE_PROJECT_DIR": "C:/work"}, {}), ({"CURSOR_PROJECT_DIR": "C:/work"}, {}),
+    ({}, {"input": b"{}"}), ({}, {"input": b""}), ({"CLAUDE_PROJECT_DIR": "C:/work"}, {"input": b"{}"})])
+def test_bare_start_by_a_hook_runner_opens_nothing(bare, env, stdin):
+    start, harness, root, state, log = bare
+    request = Path(_probe(harness, ["write", str(root), str(state), "--recenter"]).stdout)
+    assert start(env=env, wait=1.0, **stdin) is None
+    assert log.read_text(encoding="utf-8-sig").count("hook runner") == 1
+    assert request.exists()  # still there for the start it was written for
+
+
+def test_bare_start_leaves_a_large_input_unread(bare):
+    start, *_rest = bare
+    assert start(wait=1.0, input=b"x" * 5_000_000) is None
+
+
+def test_a_persons_start_still_opens_and_takes_the_request(bare):
+    start, harness, root, state, log = bare
+    if "redirected" in _appdata_state(root):
+        pytest.skip("AppData is redirected here, so every start goes through Explorer")
+    assert start().startswith("--launcher-appdata-")
+    request = Path(_probe(harness, ["write", str(root), str(state), "--recenter"]).stdout)
+    assert start().startswith("--recenter,--launcher-appdata-") and not request.exists()
+    assert not log.exists() or "hook runner" not in log.read_text(encoding="utf-8-sig")
+
+
+def test_any_argument_opens_even_with_a_pipe_and_a_hook_environment(bare):
+    start, _harness, root, *_rest = bare
+    if "redirected" in _appdata_state(root):
+        pytest.skip("AppData is redirected here, so every start goes through Explorer")
+    assert start("--background", env={"CLAUDE_PROJECT_DIR": "C:/work"}, input=b"{}").startswith("--background,")
+
+
+def _appdata_state(root):
+    probe = subprocess.run([str(root / "Branchglance.exe"), "--appdata-probe", os.environ["LOCALAPPDATA"]],
+                           capture_output=True, text=True, timeout=30)
+    return "redirected" if probe.returncode == 10 else "plain"

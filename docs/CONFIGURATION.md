@@ -6,6 +6,10 @@ Everything optional is off until you turn it on. Settings live in the widget (th
 
 **Settings › Resets, Claude and history › Track Claude chats.** Turning it on records your consent, backs up Claude Code's `settings.json` and adds Branchglance's own hooks; your other hooks stay as they are. Hook events carry metadata only, not prompts, tool inputs or outputs, full paths or chat titles. Turning it off, or uninstalling, removes only those hooks. Coverage depends on the hook events Claude Code reports.
 
+On Windows, Git Bash is optional with Claude Code 2.1.139 or later. When you turn tracking on, Branchglance picks how its hooks start: directly, or through Git Bash if it is installed and any Claude Code you use might be older. To decide, it reads the version numbers in Claude Code's own chat files from the last 30 days and may run `claude --version`. Nothing from this check is saved or sent. Without Git Bash, an older Claude Code can't be tracked, and Settings says so. If you remove Git Bash later, turn tracking off and on again. Running Branchglance from source on Windows still needs Git Bash.
+
+Before installing an older Branchglance over this one, turn Claude tracking off. Older versions don't recognise hooks that start directly.
+
 Every Branchglance component finds Claude Code's config folder through `CLAUDE_CONFIG_DIR` if set, otherwise `~/.claude`.
 
 ## Claude live usage
@@ -65,7 +69,7 @@ The inventory covers product, installer, packaging and macOS host reads. Privacy
 | `CLAUDE_CODE_SESSION_ID` | Associates a bg-codex receipt with its Claude session; absent means no receipt. | Privacy |
 | `CLAUDE_PID` | Read by the Claude hook as a process identity cross-check; used only for display attribution. | Privacy |
 | `CODEX_THREAD_ID` | Read by the Claude hook and bg-codex launchers as a thread attribution input; used only for display attribution. | Privacy |
-| `CLAUDE_CODE_GIT_BASH_PATH` | Preferred Git Bash path for Windows hooks; otherwise searches installed Git and PATH. | No |
+| `CLAUDE_CODE_GIT_BASH_PATH` | Preferred Git Bash path for Windows hooks; otherwise searches installed Git and PATH. Git Bash is optional with Claude Code 2.1.139 or later. | No |
 | `BG_CODEX_LAUNCHER` | Identifies the bg-codex launcher for executable resolution; unset by default. | No |
 | `BRANCHGLANCE_STATE_ROOT` | Source-mode state directory override; defaults to the product's local state directory, ignored in frozen builds. | No |
 | `BRANCHGLANCE_POLICY_FILE` | Source-mode provider policy path; unset by default, with macOS host supplying its own path. Frozen builds use their product path. | Privacy / network policy path |
@@ -82,11 +86,11 @@ The inventory covers product, installer, packaging and macOS host reads. Privacy
 | `BRANCHGLANCE_INSTALLER_ROLE` | Installer packaging role; required (`setup` or `uninstall`). | No |
 | `BRANCHGLANCE_PAYLOAD` | Installer packaging payload; unset by default. | No |
 | `LOCALAPPDATA` | Windows local data root; defaults to platform home data location. | No |
-| `APPDATA` | Windows roaming data root; defaults to `~/AppData/Roaming`. | No |
+| `APPDATA` | Windows roaming data root, also searched for an npm copy of Claude Code; defaults to `~/AppData/Roaming`. | No |
 | `HOME` | macOS build home directory; normally supplied by the OS. | No |
 | `USERPROFILE` | Installer user home; defaults to the current user's home. | No |
 | `TEMP` | Installer temporary directory; defaults to `LOCALAPPDATA`. | No |
-| `PATH` | Executable search path; inherited from the environment. | No |
+| `PATH` | Executable search path, also searched for Claude Code's version; inherited from the environment. | No |
 | `SHELL` | macOS login shell used to obtain PATH; defaults to `/bin/zsh`. | No |
 | `TZ` | Ledger timezone; defaults to the system local timezone. | No |
 | `WINDIR` | Windows directory for the C# compiler; defaults to `C:\Windows`. | No |

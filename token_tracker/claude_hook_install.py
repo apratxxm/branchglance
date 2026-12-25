@@ -3,8 +3,8 @@
 Safety rules:
 * Only ``~/.claude/settings.json`` (user scope) is touched, never project,
   local or managed settings.
-* Only matcher groups whose every hook command is a Branchglance invocation
-  with the standalone ``--branchglance-hook`` argument are ours. Groups with
+* Only matcher groups whose every hook is a Branchglance invocation with the
+  standalone ``--branchglance-hook`` argument are ours. Groups with
   any other hook are user-owned and never edited.
 * Refuse on an unparseable or non-object settings file, and when any path
   component from %USERPROFILE% down to settings.json is a symlink, junction
@@ -14,6 +14,10 @@ Safety rules:
   compare before replacement. A concurrent edit restarts the transform.
 * The consent marker (what lets the hook write anything) is created last on
   install and removed on uninstall.
+
+Two forms of the same command are written. The bash form is one shell string,
+run through Git Bash. The exec form (Windows, installed builds) is the program
+plus ``args``, which Claude Code starts without a shell.
 """
 
 from __future__ import annotations
@@ -27,9 +31,10 @@ import secrets
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +50,28 @@ EVENTS = (
     "PermissionRequest", "Notification", "Stop", "StopFailure", "SubagentStart", "SubagentStop",
     "PreCompact", "PostCompact",
 )
+EXEC_FORM_MINIMUM = (2, 1, 139)  # the first Claude Code that reads a hook's ``args``
+TOO_OLD = "claude_too_old"
+GIT_BASH_REMOVED = "git_bash_removed"
+SOURCE_NEEDS_GIT_BASH = "source_needs_git_bash"
+SESSION_DAYS = 30
+SCAN_SECONDS = 6.0
+SCAN_BYTES = 4 * 1024 ** 3
+SCAN_LINE_BYTES = 32 * 1024 ** 2
+VERSION_SECONDS = 5.0
 
 
 class HookInstallError(Exception):
-    """The settings file cannot be edited safely; nothing was changed."""
+    """The settings file cannot be edited safely; nothing was changed.
+
+    ``code`` names a refusal the settings page explains; ``version`` is the
+    Claude Code version behind ``claude_too_old``.
+    """
+
+    def __init__(self, message: str, code: str | None = None, version: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.version = version
 
 
 class _ConcurrentSettingsEdit(Exception):
@@ -90,11 +113,17 @@ def default_command(executable: str | os.PathLike[str] | None = None,
     return f"{_bash_quote(executable)} {_bash_quote(script)} {MARKER}"
 
 
-def _group(command: str) -> dict[str, Any]:
+def _group(command: str, exec_form: bool = False) -> dict[str, Any]:
     # "shell": "bash" pins Claude Code to Git Bash; the command is bash-quoted
-    # and must never be run by the PowerShell fallback.
-    return {"hooks": [{"type": "command", "command": command, "shell": "bash", "async": True,
-                       "timeout": HOOK_TIMEOUT_SECONDS}]}
+    # and must never be run by the PowerShell fallback. With "args" Claude Code
+    # ignores it. A version that doesn't know "args" hands the bare path to bash,
+    # which drops the backslashes and finds nothing to run.
+    hook: dict[str, Any] = {"type": "command", "command": command}
+    if exec_form:
+        program, *arguments = shlex.split(command, posix=True)
+        hook.update(command=program.replace("/", "\\"), args=arguments)
+    hook.update({"shell": "bash", "async": True, "timeout": HOOK_TIMEOUT_SECONDS})
+    return {"hooks": [hook]}
 
 
 # ------------------------------------------------------------ capabilities
@@ -141,19 +170,201 @@ def _launcher_supports_hook() -> bool:
     return getattr(product, "CLAUDE_HOOK_LAUNCHER", False) is True
 
 
+# ------------------------------------------------------- Claude Code version
+
+_VERSION = re.compile(r"\s*v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?![0-9.])")
+_VERSION_KEY = b'"version"'
+_VERSION_FIELD = re.compile(rb'"version"\s*:\s*"([^"\\]{1,64})"')
+
+
+def _parse_version(text: str) -> tuple[int, int, int] | None:
+    match = _VERSION.match(text)
+    return (int(match[1]), int(match[2]), int(match[3])) if match else None
+
+
+@dataclass
+class _SessionVersions:
+    seen: set[tuple[int, int, int]] = field(default_factory=set)
+    complete: bool = True  # every recent transcript was read and every version understood
+
+
+def _recent_transcripts(root: Path, since: float, deadline: float, result: _SessionVersions) -> list[Path]:
+    def failed(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            result.complete = False
+
+    found: list[tuple[float, str]] = []
+    for directory, _names, files in os.walk(root, onerror=failed):
+        if time.monotonic() > deadline:
+            result.complete = False
+            break
+        for name in files:
+            if name.endswith(".jsonl"):
+                path = os.path.join(directory, name)
+                try:
+                    modified = os.stat(path).st_mtime
+                except OSError as exc:
+                    failed(exc)
+                    continue
+                if modified >= since:
+                    found.append((modified, path))
+    return [Path(path) for _modified, path in sorted(found, reverse=True)]
+
+
+def _session_versions(stop, now: float | None = None) -> _SessionVersions:
+    """Claude Code versions named by recent transcripts, newest file first.
+
+    ``stop(version)`` ends the search early once one version settles the
+    question. Reads stay inside a time and byte limit; reaching it leaves the
+    result incomplete.
+    """
+    result = _SessionVersions()
+    deadline = time.monotonic() + SCAN_SECONDS
+    since = (time.time() if now is None else now) - SESSION_DAYS * 86400
+    left = SCAN_BYTES
+    known: set[bytes] = set()
+    for path in _recent_transcripts(claude_config_dir() / "projects", since, deadline, result):
+        try:
+            with path.open("rb") as handle:
+                while line := handle.readline(SCAN_LINE_BYTES):
+                    left -= len(line)
+                    if left < 0 or time.monotonic() > deadline:
+                        result.complete = False
+                        return result
+                    if len(line) == SCAN_LINE_BYTES and not line.endswith(b"\n"):
+                        result.complete = False
+                        break
+                    version = _line_version(line, known)
+                    if version is None:
+                        continue
+                    parsed = _parse_version(version)
+                    if parsed is None:
+                        result.complete = False
+                        continue
+                    result.seen.add(parsed)
+                    if stop(parsed):
+                        return result
+        except FileNotFoundError:
+            continue
+        except OSError:
+            result.complete = False
+    return result
+
+
+def _line_version(line: bytes, known: set[bytes]) -> str | None:
+    """A version this transcript line adds, or None. Only the record's own field
+    counts, so a new value is checked against the parsed line."""
+    at = line.find(_VERSION_KEY)
+    while at >= 0:
+        match = _VERSION_FIELD.match(line, at)
+        if match and match[1] not in known:
+            try:
+                record = json.loads(line)
+            except (ValueError, RecursionError):
+                return None
+            version = record.get("version") if isinstance(record, dict) else None
+            if not isinstance(version, str) or version.encode("utf-8", "replace") in known:
+                return None
+            known.add(version.encode("utf-8", "replace"))
+            return version
+        at = line.find(_VERSION_KEY, at + len(_VERSION_KEY))
+    return None
+
+
+def _claude_copies() -> list[Path]:
+    """Claude Code programs to ask for a version: PATH, ~/.local/bin, then npm."""
+    folders = [Path(entry.strip('"')) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry.strip('"')]
+    folders.append(Path.home() / ".local" / "bin")
+    folders.append(Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "npm")
+    copies: list[Path] = []
+    for folder in folders:
+        # Claude Desktop's WindowsApps alias opens the desktop app.
+        if not folder.is_absolute() or "\\windowsapps" in str(folder).lower():
+            continue
+        for name in ("claude.exe", "claude.cmd"):
+            copy_path = folder / name
+            if copy_path not in copies and copy_path.is_file():
+                copies.append(copy_path)
+    return copies
+
+
+def _installed_version() -> tuple[bool, tuple[int, int, int] | None]:
+    """(a copy was found, the version the first readable copy reports)."""
+    copies = _claude_copies()
+    deadline = time.monotonic() + VERSION_SECONDS
+    for path in copies:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            done = subprocess.run([str(path), "--version"], cwd=path.parent, stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=remaining,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            continue
+        version = _parse_version(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
+        if version:
+            return True, version
+    return bool(copies), None
+
+
+def _use_exec_form(git_bash: str | None) -> bool:
+    """Whether to write the exec form; refuses when nothing here could run it.
+
+    With Git Bash the bash form always works, so exec needs proof that every
+    Claude Code in use reads ``args``. Without it exec is the only choice.
+    Source checkouts keep bash: started without arguments, the launcher does
+    nothing, but python.exe would run the hook's input as a program.
+    """
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return False
+    if git_bash is not None:
+        sessions = _session_versions(lambda version: version < EXEC_FORM_MINIMUM)
+        if not sessions.complete or not sessions.seen or min(sessions.seen) < EXEC_FORM_MINIMUM:
+            return False
+        found, version = _installed_version()
+        return not found or (version is not None and version >= EXEC_FORM_MINIMUM)
+    seen = _session_versions(lambda version: version >= EXEC_FORM_MINIMUM).seen
+    if not seen or max(seen) < EXEC_FORM_MINIMUM:
+        version = _installed_version()[1]
+        seen = seen | ({version} if version else set())
+    if seen and max(seen) < EXEC_FORM_MINIMUM:
+        newest = ".".join(map(str, max(seen)))
+        raise HookInstallError(f"blocked: Claude Code {newest} needs Git Bash to run Branchglance hooks; "
+                               f"{'.'.join(map(str, EXEC_FORM_MINIMUM))} or later does not", TOO_OLD, newest)
+    return True
+
+
 # ------------------------------------------------------------- ownership
 
 def _norm_exe(value: str) -> str:
     return os.path.normcase(value.replace("\\", "/")).replace("\\", "/")
 
 
-def _executable_of(command: Any) -> str | None:
+def _shell_words(command: Any) -> list[str] | None:
     if not isinstance(command, str):
         return None
     try:
-        words = shlex.split(command, posix=True)
+        return shlex.split(command, posix=True) or None
     except ValueError:
         return None
+
+
+def _hook_words(hook: Any) -> list[str] | None:
+    """The program and arguments a hook runs, for either form."""
+    if not isinstance(hook, dict):
+        return None
+    if "args" not in hook:
+        return _shell_words(hook.get("command"))
+    command, arguments = hook.get("command"), hook["args"]
+    if (not isinstance(command, str) or not isinstance(arguments, list)
+            or not all(isinstance(value, str) for value in arguments)):
+        return None
+    return [command, *arguments]
+
+
+def _executable_of(command: Any) -> str | None:
+    words = _shell_words(command)
     return _norm_exe(words[0]) if words else None
 
 
@@ -166,25 +377,19 @@ def default_executables() -> frozenset[str]:
     return frozenset(found)
 
 
-def _commands(group: Any) -> list[Any]:
+def _hooks(group: Any) -> list[Any]:
     hooks = group.get("hooks") if isinstance(group, dict) else None
-    return [h.get("command") if isinstance(h, dict) else None for h in hooks] if isinstance(hooks, list) else []
+    return hooks if isinstance(hooks, list) else []
 
 
 def is_ours(group: Any, executables: frozenset[str] | set[str] | None = None) -> bool:
     known = default_executables() if executables is None else executables
-    commands = _commands(group)
-    return bool(commands) and all(_is_branchglance_command(c, known) for c in commands)
+    hooks = _hooks(group)
+    return bool(hooks) and all(_is_branchglance_call(_hook_words(hook), known) for hook in hooks)
 
 
-def _is_branchglance_command(command: Any, executables: frozenset[str] | set[str] | None = None) -> bool:
-    if not isinstance(command, str):
-        return False
-    try:
-        words = shlex.split(command, posix=True)
-    except ValueError:
-        return False
-    if MARKER not in words:
+def _is_branchglance_call(words: list[str] | None, executables: frozenset[str] | set[str] | None = None) -> bool:
+    if not words or MARKER not in words:
         return False
     if executables is not None and _norm_exe(words[0]) not in executables:
         return False
@@ -196,15 +401,19 @@ def _is_branchglance_command(command: Any, executables: frozenset[str] | set[str
 
 
 def _touches_marker(group: Any) -> bool:
-    for command in _commands(group):
-        if not isinstance(command, str):
+    for hook in _hooks(group):
+        if not isinstance(hook, dict):
             continue
-        try:
-            if MARKER in shlex.split(command, posix=True):
-                return True
-        except ValueError:
-            continue
+        arguments = hook.get("args")
+        if MARKER in (_shell_words(hook.get("command")) or []):
+            return True
+        if MARKER in (arguments if isinstance(arguments, list) else _shell_words(arguments) or []):
+            return True
     return False
+
+
+def _needs_bash(group: Any) -> bool:
+    return any("args" not in hook for hook in _hooks(group) if isinstance(hook, dict))
 
 
 # --------------------------------------------------------------------- files
@@ -607,12 +816,22 @@ def _known_executables(data_directory: str | os.PathLike[str] | None,
     return frozenset(known)
 
 
-def _preflight() -> None:
+def _source_checkout_on_windows() -> bool:
+    return os.name == "nt" and not getattr(sys, "frozen", False)
+
+
+def _preflight() -> str | None:
+    """Refuse where no hook could run; returns the Git Bash path, if any."""
     if getattr(sys, "frozen", False) and not _launcher_supports_hook():
         raise HookInstallError("blocked: this build's launcher cannot run the Claude hook yet "
                                "(--claude-hook unsupported); refusing to install")
-    if find_git_bash() is None:
-        raise HookInstallError("blocked: Git Bash not found; Claude Code needs it to run Branchglance hooks")
+    git_bash = find_git_bash()
+    if git_bash is None and os.name != "nt":
+        raise HookInstallError("blocked: bash not found; Claude Code needs it to run Branchglance hooks")
+    if git_bash is None and _source_checkout_on_windows():
+        raise HookInstallError("blocked: Git Bash not found; a source checkout needs it to run Branchglance hooks",
+                               SOURCE_NEEDS_GIT_BASH)
+    return git_bash
 
 
 # --------------------------------------------------------------------- public
@@ -620,14 +839,14 @@ def _preflight() -> None:
 def install(settings_path: str | os.PathLike[str] | None = None, command: str | None = None,
             data_directory: str | os.PathLike[str] | None = None, now: float | None = None) -> dict[str, Any]:
     now = time.time() if now is None else now
-    _preflight()
+    git_bash = _preflight()
     path = Path(settings_path) if settings_path is not None else default_settings_path()
     canonical_path = path.resolve()
     command = command or default_command()
-    if not _is_branchglance_command(command):
+    if not _is_branchglance_call(_shell_words(command)):
         raise HookInstallError("hook command must be a Branchglance invocation with a standalone marker argument")
     known = _known_executables(data_directory, command)
-    desired = _group(command)
+    desired = _group(command, _use_exec_form(git_bash))
     changed = False
 
     def ensure_hooks(data, bom, original):
@@ -637,7 +856,7 @@ def install(settings_path: str | os.PathLike[str] | None = None, command: str | 
         for event in EVENTS:
             groups = hooks.setdefault(event, [])
             ours = [g for g in groups if is_ours(g, known)]
-            if ours == [desired]:
+            if _json_equal(ours, [desired]):
                 continue
             hooks[event] = [g for g in groups if not is_ours(g, known)] + [desired]
             changed = True
@@ -730,9 +949,9 @@ def status(settings_path: str | os.PathLike[str] | None = None,
            command: str | None = None) -> dict[str, Any]:
     path = Path(settings_path) if settings_path is not None else default_settings_path()
     note = "Managed (organization) policy cannot be detected; it may still disable hooks."
-    result: dict[str, Any] = {"state": "missing", "installed": [], "missing": list(EVENTS),
+    result: dict[str, Any] = {"state": "missing", "installed": [], "missing": list(EVENTS), "cannotRun": [],
                               "consent": _consent_file(data_directory).is_file(), "reason": None,
-                              "gitBash": find_git_bash() is not None,
+                              "reasonCode": None, "gitBash": find_git_bash() is not None,
                               "managedPolicy": "not detectable", "note": note, "writeSafety": WRITE_SAFETY}
     known = _known_executables(data_directory, command)
     try:
@@ -741,17 +960,25 @@ def status(settings_path: str | os.PathLike[str] | None = None,
         result.update(state="blocked", reason=str(exc))
         return result
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
-    installed = [event for event in EVENTS if any(is_ours(g, known) for g in hooks.get(event, []))]
+    owned = {event: [g for g in hooks.get(event, []) if is_ours(g, known)] for event in EVENTS}
+    installed = [event for event in EVENTS if owned[event]]
     result["installed"] = installed
-    result["missing"] = [event for event in EVENTS if event not in installed]
     if not result["gitBash"]:
-        result.update(state="blocked", reason="blocked: Git Bash not found")
-    elif getattr(sys, "frozen", False) and not _launcher_supports_hook():
+        result["cannotRun"] = [event for event in installed if all(_needs_bash(g) for g in owned[event])]
+    result["missing"] = [event for event in EVENTS if event not in installed]
+    if getattr(sys, "frozen", False) and not _launcher_supports_hook():
         result.update(state="blocked", reason="blocked: this build's launcher cannot run the Claude hook yet")
+    elif not result["gitBash"] and os.name != "nt":
+        result.update(state="blocked", reason="blocked: bash not found")
+    elif not result["gitBash"] and _source_checkout_on_windows():
+        result.update(state="blocked", reason="blocked: Git Bash not found", reasonCode=SOURCE_NEEDS_GIT_BASH)
     elif data.get("disableAllHooks") is True:
         result.update(state="blocked", reason="disableAllHooks is true in user settings")
     elif data.get("allowManagedHooksOnly") is True:
         result.update(state="blocked", reason="allowManagedHooksOnly is true")
+    elif result["cannotRun"]:
+        result.update(state="partial", reason="Git Bash is gone, and the installed hooks need it",
+                      reasonCode=GIT_BASH_REMOVED)
     elif len(installed) == len(EVENTS):
         result["state"] = "installed" if result["consent"] else "partial"
         if not result["consent"]:
