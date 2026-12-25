@@ -49,6 +49,8 @@ jobs:
           if [ -d /d ]; then
             mkdir -p /d/fast/tmp /d/fast/npm
             printf '%s\n' 'TEMP=D:\fast\tmp' 'TMP=D:\fast\tmp' 'npm_config_cache=D:\fast\npm' >> "$GITHUB_ENV"
+          else
+            echo "No D: drive here, so temporary files stay where they are."
           fi
 
       - name: Install dependencies
