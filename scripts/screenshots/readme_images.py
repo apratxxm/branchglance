@@ -419,6 +419,7 @@ def insights(browser, base):
         page, errors = open_page(browser, base, "tree", width, height, ratio)
         page.evaluate(OPEN_INSIGHTS)
         page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
+        page.add_style_tag(content='#dashboard-insights [data-i=longest] { display: none }')  # not in 0.6.0
         page.wait_for_timeout(1500)
         page.evaluate(SET_CLOCK)
         return page, errors
