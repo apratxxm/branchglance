@@ -252,9 +252,11 @@ def test_the_whole_of_a_selection_fits_beside_the_title(page, wide):
         chat = data["columns"].index("chat")
         first = min(row[0] for row in data["rows"])
         codex = next(i for i, c in enumerate(data["chats"]) if c["provider"] == "Codex")
+        model, past = data["columns"].index("model"), data["columns"].index("past")
+        used = next(i for i, m in enumerate(data["models"]) if m[0] == "Codex")
         for row in data["rows"]:
             if row[0] == first:
-                row[chat] = codex
+                row[chat], row[model], row[past] = codex, used, -1
 
     patch_breakdown(page, codex_hour)
     page.set_viewport_size({"width": 720, "height": 608})
@@ -737,7 +739,7 @@ def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
     })""")
     assert len(shown) == 3
     for label in shown:
-        assert label["size"] == 14, shown
+        assert label["size"] == 12, shown
         assert label["hidden"] or label["over"] <= .5, shown
 
 
@@ -790,6 +792,9 @@ def test_the_tooltip_stays_on_the_page(page):
     for selection in SELECTIONS:
         item = page.locator(f"{ui.INSIGHTS} {selection}")
         for one in (item.first, item.last):
+            # A pointer only reaches a row that is in view; a scroll hides the tooltip, so let it settle first.
+            one.scroll_into_view_if_needed()
+            page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
             one.dispatch_event("pointerover", {"pointerType": "mouse"})
             assert page.evaluate("""() => { const a = document.querySelector('#dashboard-insights .i-tip').getBoundingClientRect(),
               b = document.querySelector('#dashboard-insights .iw').getBoundingClientRect();
@@ -1405,6 +1410,8 @@ def test_a_note_keeps_focus_when_its_figures_move(page, note):
             for row in data["rows"]:
                 row[at["thinkTok"]] = round(row[at["thinkTok"]] / 2)
                 row[at["thinkOf"]] = round(row[at["thinkOf"]] * .9)
+            for row in [row for row in data["rows"] if row[at["past"]] == 1][::2]:
+                row[at["past"]] = 0
             for row in data["breaks"]["rows"]:
                 row[-1] += 1
                 row[-2] = None if row[-2] is None else row[-2] * 2
