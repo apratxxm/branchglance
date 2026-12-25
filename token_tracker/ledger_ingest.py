@@ -31,9 +31,9 @@ HEAD_BYTES = 512
 MAX_RECORD_BYTES = 8 * 1024 * 1024
 _READ_CHUNK = 64 * 1024
 _HASH_CHUNK = 64 * 1024
-# Keep the recurring cursor and missing-source scans in this writer's page cache.
-# SQLite's default cache is smaller than the sources table on typical installations.
-_WRITER_CACHE_KIB = 16 * 1024
+# This connection stays open between passes, so its page cache is memory the app keeps.
+# On a ledger of 100,000 rows, passes were no faster with 16 MiB than with 4 MiB.
+_WRITER_CACHE_KIB = 4 * 1024
 IDLE_VERIFY_SECONDS = 120
 DEADLINE_VERIFY_SECONDS = 300
 DEBT_BACKLOG_BYTES = 64 * 1024 * 1024
