@@ -82,6 +82,12 @@ public static class BranchglanceLauncher
             DateTime.UtcNow.ToString("o") + " " + message + Environment.NewLine, Encoding.UTF8); } catch { }
     }
 
+    static long LauncherLogBytes()
+    {
+        try { return new FileInfo(Path.Combine(Path.GetTempPath(), "Branchglance-launcher.log")).Length; }
+        catch { return 0; }
+    }
+
     public static string ProbeAppData(string localAppData, out long elapsedMs, string simulateRedirectRoot = null)
     {
         var clock = Stopwatch.StartNew();
@@ -845,7 +851,9 @@ public static class BranchglanceLauncher
             return RunHook(root, args);
         if (args.Length == 0 && StartedByHookRunner())
         {
-            LauncherLog("Started without arguments by a hook runner; not opening the app");
+            // This can repeat on every hook event, so it stops once the log is large.
+            if (LauncherLogBytes() < 256 * 1024)
+                LauncherLog("Started without arguments by a hook runner; not opening the app");
             return 0;
         }
         if (args.Length > 0 && args[0] == "--appdata-probe" && args.Length == 2)

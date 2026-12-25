@@ -1123,3 +1123,20 @@ def test_settings_that_stop_hooks_are_named_before_missing_git_bash(env, install
     installed_app(git_bash=False)
     report = installer.status(settings, data_dir, CMD)
     assert report["state"] == "blocked" and setting in report["reason"] and report["reasonCode"] is None
+
+
+@windows_only
+def test_a_slow_npm_copy_cannot_outlast_the_limit(tmp_path, monkeypatch):
+    """claude.cmd starts node below cmd.exe; ending only cmd.exe would leave node running."""
+    done = tmp_path / "done.txt"
+    (tmp_path / "slow.py").write_text(
+        f"import time\ntime.sleep(8)\nopen({str(done)!r}, 'w').close()\n", encoding="utf-8")
+    slow = tmp_path / "claude.cmd"
+    slow.write_text(f'@"{sys.executable}" "{tmp_path / "slow.py"}"\n', encoding="utf-8")
+    monkeypatch.setattr(installer, "_claude_copies", lambda: [slow])
+    monkeypatch.setattr(installer, "VERSION_SECONDS", 1.0)
+    started = time.monotonic()
+    assert REAL_INSTALLED_VERSION() == (True, None)
+    assert time.monotonic() - started < 5
+    time.sleep(max(0.0, started + 10 - time.monotonic()))
+    assert not done.exists()  # the child was ended too

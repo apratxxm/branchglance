@@ -87,6 +87,7 @@ The inventory covers product, installer, packaging and macOS host reads. Privacy
 | `BRANCHGLANCE_PAYLOAD` | Installer packaging payload; unset by default. | No |
 | `LOCALAPPDATA` | Windows local data root; defaults to platform home data location. | No |
 | `APPDATA` | Windows roaming data root, also searched for an npm copy of Claude Code; defaults to `~/AppData/Roaming`. | No |
+| `SystemRoot` | Windows folder, used to stop a Claude Code copy that is slow to report its version; defaults to `C:\Windows`. | No |
 | `HOME` | macOS build home directory; normally supplied by the OS. | No |
 | `USERPROFILE` | Installer user home; defaults to the current user's home. | No |
 | `TEMP` | Installer temporary directory; defaults to `LOCALAPPDATA`. | No |

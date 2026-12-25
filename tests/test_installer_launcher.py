@@ -776,6 +776,13 @@ def test_bare_start_by_a_hook_runner_opens_nothing(bare, env, stdin):
     assert request.exists()  # still there for the start it was written for
 
 
+def test_repeated_bare_starts_stop_filling_the_log(bare):
+    start, _harness, _root, _state, log = bare
+    log.write_bytes(b"x" * (256 * 1024))
+    assert start(wait=1.0, input=b"{}") is None
+    assert log.stat().st_size == 256 * 1024
+
+
 def test_bare_start_leaves_a_large_input_unread(bare):
     start, *_rest = bare
     assert start(wait=1.0, input=b"x" * 5_000_000) is None

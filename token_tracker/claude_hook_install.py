@@ -33,6 +33,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -288,6 +289,38 @@ def _claude_copies() -> list[Path]:
     return copies
 
 
+def _version_output(path: Path, seconds: float) -> str:
+    """What ``claude --version`` prints; "" if it fails or takes too long.
+
+    npm's claude.cmd starts node below cmd.exe. A pipe would stay open until
+    node ends, however long that takes, so the output goes to a file, and a
+    late copy is ended together with what it started.
+    """
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen([str(path), "--version"], cwd=path.parent, stdin=subprocess.DEVNULL,
+                                   stdout=output, stderr=subprocess.DEVNULL,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            code = process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            _end_tree(process)
+            return ""
+        output.seek(0)
+        return output.read(4096).decode("utf-8", "replace") if code == 0 else ""
+
+
+def _end_tree(process: subprocess.Popen) -> None:
+    if os.name == "nt":
+        taskkill = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "taskkill.exe"
+        try:
+            subprocess.run([str(taskkill), "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    process.kill()
+
+
 def _installed_version() -> tuple[bool, tuple[int, int, int] | None]:
     """(a copy was found, the version the first readable copy reports)."""
     copies = _claude_copies()
@@ -297,12 +330,9 @@ def _installed_version() -> tuple[bool, tuple[int, int, int] | None]:
         if remaining <= 0:
             break
         try:
-            done = subprocess.run([str(path), "--version"], cwd=path.parent, stdin=subprocess.DEVNULL,
-                                  capture_output=True, timeout=remaining,
-                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            version = _parse_version(_version_output(path, remaining))
         except (OSError, subprocess.SubprocessError):
             continue
-        version = _parse_version(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
         if version:
             return True, version
     return bool(copies), None

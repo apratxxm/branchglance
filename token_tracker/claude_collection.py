@@ -264,7 +264,7 @@ def _hook_reason(code: Any, version: Any = None) -> str | None:
         found = version if isinstance(version, str) and claude_hook_install._parse_version(version) else "on this PC"
         minimum = ".".join(map(str, claude_hook_install.EXEC_FORM_MINIMUM))
         return (f"Claude Code {found} is too old to be tracked without Git Bash. "
-                f"Update it to {minimum} or later, or install Git Bash, then try again.")
+                f"Update it to {minimum} or later and start one chat, or install Git Bash, then try again.")
     if code == claude_hook_install.GIT_BASH_REMOVED:
         return "Git Bash was removed and the hooks need it. Turn tracking off and on again to fix this."
     if code == claude_hook_install.SOURCE_NEEDS_GIT_BASH:
