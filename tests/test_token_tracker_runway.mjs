@@ -239,6 +239,10 @@ assert.doesNotMatch(unavailableParent,/data-runway-slot="activity"|Activity unav
 assert.doesNotMatch(unavailableParent,/Identifying safe cleanup targets/);
 assert.match(T.rowHTML({...root,status:"unknown",statusSource:"unavailable"}),/runway-refined-status t-mute[^>]*>.*?Status unknown/s,"fresh rows with unknown status explain the missing telemetry in muted ink");
 assert.match(T.rowHTML({...root,status:undefined,executionStatus:undefined}),/runway-refined-status t-mute[^>]*>.*?Status unknown/s,"rows with no status use the muted unknown label");
+const unknownLimitRow=T.rowHTML({...root,contextWindow:null,contextPercent:null});
+assert.match(unknownLimitRow,/runway-context-used[^>]*>160K</,"an unknown context limit still shows the used figure");
+assert.doesNotMatch(unknownLimitRow,/runway-context-(?:separator|total)/,"an unknown context limit leaves no slash or dash");
+assert.match(unknownLimitRow,/window size unknown/,"the accessible name says the limit is unknown");
 const oldParentDoing=T.rowHTML({...root,activeRunStartedAt:ago(1),latestUpdate:parentDoing,latestUpdateAt:ago(3),activity:null});
 assert.doesNotMatch(oldParentDoing,/data-runway-slot="activity"|Activity unavailable|Telemetry unavailable/);
 assert.doesNotMatch(oldParentDoing,/Identifying safe cleanup targets/);
