@@ -9,6 +9,11 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Insights shows the cost per finished job for each kind of work. Failed tries count towards the price, and jobs with no result are left out.
 - **Longest** in the Chats panel ranks chats by the biggest context each one reached. Claude only.
 - Insights shows how much of your output was thinking, and what Claude sent again after breaks over 1 hour. Older use is filled in slowly from logs of the last 31 days.
+- A tick on each limit bar marks how much you would have used by now at an even pace.
+
+### Changed
+
+- Chats sit closer together, so less of the app behind shows between them. A chat with folded agents no longer runs into the chat below it.
 
 ## [0.6.0] - 2026-12-25
 
