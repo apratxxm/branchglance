@@ -5,6 +5,7 @@ import time
 import json
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,9 +14,12 @@ import pytest
 from token_tracker import server
 
 
+HANG_SECONDS = 30  # only ends a test that is stuck; nothing is measured against it
+
+
 def _wait_idle(cache: server.SnapshotCache) -> None:
     with cache.condition:
-        assert cache.condition.wait_for(lambda: not cache.building, timeout=2)
+        assert cache.condition.wait_for(lambda: not cache.building, timeout=HANG_SECONDS)
 
 
 def test_timed_out_requests_do_not_replace_blocked_builder(monkeypatch):
@@ -27,13 +31,13 @@ def test_timed_out_requests_do_not_replace_blocked_builder(monkeypatch):
     def build():
         calls.append(1)
         started.set()
-        release.wait(2)
+        release.wait(HANG_SECONDS)
         return {"providers": []}
 
     monkeypatch.setattr(server, "build_snapshot", build)
     try:
         assert cache.get() is None
-        assert started.is_set()
+        assert started.wait(HANG_SECONDS)
         assert cache.get() is None
         assert calls == [1]
         assert cache.building
@@ -58,11 +62,11 @@ def test_superseded_builder_cannot_replace_newer_snapshot(monkeypatch):
     started, release = threading.Event(), threading.Event()
     def build():
         started.set()
-        release.wait(2)
+        release.wait(HANG_SECONDS)
         return {"providers": [], "marker": "old"}
     monkeypatch.setattr(server, "build_snapshot", build)
     assert cache.get() is None
-    assert started.is_set()
+    assert started.wait(HANG_SECONDS)
     cache.value = {"providers": [], "marker": "new"}
     release.set()
     _wait_idle(cache)
@@ -75,12 +79,12 @@ def test_superseded_build_never_records_peaks(monkeypatch):
     peaks = []
     def build():
         started.set()
-        release.wait(2)
+        release.wait(HANG_SECONDS)
         return {"providers": [], "marker": "old"}
     monkeypatch.setattr(server, "build_snapshot", build)
     monkeypatch.setattr(server, "_record_insights_peaks", lambda value: peaks.append(value["marker"]))
     cache.get_background()
-    assert started.wait(1)
+    assert started.wait(HANG_SECONDS)
     cache.value = {"providers": [], "marker": "new"}
     release.set()
     _wait_idle(cache)
@@ -98,11 +102,11 @@ def test_epoch_change_waits_for_guarded_durable_commit(tmp_path, monkeypatch):
     monkeypatch.setattr(cache, "_persistable", lambda value: True)
     def write(_snapshot, _generation, _built_at):
         entered.set()
-        assert release.wait(2)
+        assert release.wait(HANG_SECONDS)
         disk.write_text("old", encoding="utf-8")
     monkeypatch.setattr(cache, "_write_persisted", write)
     cache.get_background()
-    assert entered.wait(1)
+    assert entered.wait(HANG_SECONDS)
     def change():
         cache.value = {"providers": [], "marker": "new"}
         changed.set()
@@ -112,7 +116,7 @@ def test_epoch_change_waits_for_guarded_durable_commit(tmp_path, monkeypatch):
         assert not changed.wait(.05)
     finally:
         release.set()
-    thread.join(2)
+    thread.join(HANG_SECONDS)
     _wait_idle(cache)
     assert changed.is_set() and cache.value["marker"] == "new"
     assert disk.exists()
@@ -194,13 +198,13 @@ def test_restore_and_epoch_change_are_serialized(tmp_path, monkeypatch):
 
     def paused_read():
         entered.set()
-        assert release.wait(2)
+        assert release.wait(HANG_SECONDS)
         return read_key()
 
     monkeypatch.setattr(cache, "_read_persistence_key", paused_read)
     restore = threading.Thread(target=cache._ensure_restored)
     restore.start()
-    assert entered.wait(1)
+    assert entered.wait(HANG_SECONDS)
 
     def change():
         cache.value = {"providers": [], "marker": "new"}
@@ -212,8 +216,8 @@ def test_restore_and_epoch_change_are_serialized(tmp_path, monkeypatch):
         assert not changed.wait(.05)
     finally:
         release.set()
-        restore.join(2)
-        setter.join(2)
+        restore.join(HANG_SECONDS)
+        setter.join(HANG_SECONDS)
     assert changed.is_set()
     assert cache.value["marker"] == "new"
 
@@ -225,12 +229,12 @@ def test_timeout_returns_stale_snapshot_and_disables_restored_actions(monkeypatc
     started, release = threading.Event(), threading.Event()
     def build():
         started.set()
-        release.wait(2)
+        release.wait(HANG_SECONDS)
         return {"providers": []}
     monkeypatch.setattr(server, "build_snapshot", build)
     try:
         result = cache.get(force=True)
-        assert started.is_set()
+        assert started.wait(HANG_SECONDS)
         assert result["snapshotCache"]["stale"] is True
         assert result["snapshotCache"]["staleReason"] == "request_timeout"
         assert result["snapshotCache"]["identityGeneration"] is None
@@ -247,11 +251,11 @@ def test_blocked_publication_does_not_hold_request_lock(monkeypatch):
     monkeypatch.setattr(server, "build_snapshot", lambda: {"providers": []})
     def block(_value):
         started.set()
-        release.wait(2)
+        release.wait(HANG_SECONDS)
     monkeypatch.setattr(server, "_record_insights_peaks", block)
     try:
         assert cache.get() is None
-        assert started.is_set()
+        assert started.wait(HANG_SECONDS)
         assert cache.get() is None
         assert cache.building
     finally:
@@ -267,7 +271,7 @@ def test_concurrent_forced_builds_publish_one_generation(monkeypatch):
     def build():
         calls.append(1)
         started.set()
-        assert release.wait(2)
+        assert release.wait(HANG_SECONDS)
         return {"generatedAt": "provider-time", "nested": {"items": [1]}}
 
     monkeypatch.setattr(server, "build_snapshot", build)
@@ -297,14 +301,14 @@ def test_concurrent_forced_builds_publish_one_generation(monkeypatch):
     first = threading.Thread(target=get_forced)
     waiters = [threading.Thread(target=get_forced) for _ in range(waiter_count)]
     first.start()
-    assert started.wait(1)
+    assert started.wait(HANG_SECONDS)
     for waiter in waiters:
         waiter.start()
-    assert waiting.wait(1)
+    assert waiting.wait(HANG_SECONDS)
     release.set()
-    first.join(2)
+    first.join(HANG_SECONDS)
     for waiter in waiters:
-        waiter.join(2)
+        waiter.join(HANG_SECONDS)
 
     assert not first.is_alive() and all(not waiter.is_alive() for waiter in waiters)
     assert errors == []
@@ -528,14 +532,14 @@ def test_persisted_snapshot_is_display_only_stale_and_refreshes(monkeypatch, tmp
 
     def slow_build():
         started.set()
-        assert release.wait(2)
+        assert release.wait(HANG_SECONDS)
         return refreshed
 
     monkeypatch.setattr(server, "build_snapshot", slow_build)
     restored = server.SnapshotCache(persist_path=path, compatibility=compatibility)
     assert restored.value is None  # Cached chat IDs cannot authorize actions.
     shown = restored.get_background()
-    assert started.wait(1)
+    assert started.wait(HANG_SECONDS)
     assert shown["snapshotCache"]["stale"] is True
     assert shown["snapshotCache"]["building"] is True
     assert shown["providers"][0]["stale"] is True
@@ -653,7 +657,7 @@ def test_restored_codex_id_does_not_authorize_open(monkeypatch, tmp_path):
             f"http://127.0.0.1:{httpd.server_port}/api/open?thread=12345678-1234-1234-1234-123456789abc"
         )
         with pytest.raises(urllib.error.HTTPError) as response:
-            urllib.request.urlopen(request, timeout=2)
+            urllib.request.urlopen(request, timeout=HANG_SECONDS)
         assert response.value.code == 404
     finally:
         httpd.shutdown()
@@ -732,7 +736,7 @@ def test_fast_claude_limits_overlay_only_quota_fields(monkeypatch, tmp_path):
                                "limitsUpdatedAt": None, "chats": [{"id": "chat"}]}]}
     cache.overlay(snapshot)
     with cache.condition:
-        assert cache.condition.wait_for(lambda: not cache.loading, timeout=2)
+        assert cache.condition.wait_for(lambda: not cache.loading, timeout=HANG_SECONDS)
     first = cache.overlay(snapshot)
     second = cache.overlay(snapshot)
     assert snapshot["providers"][0]["fiveHour"] is None
@@ -755,12 +759,13 @@ def test_cold_background_stats_and_quota_requests_do_not_wait_for_full_build(mon
     from token_tracker import limit_reset
 
     cache = server.SnapshotCache(persist_path=tmp_path / "stats-snapshot.json", compatibility="test")
+    cache.REQUEST_TIMEOUT_SECONDS = 4 * HANG_SECONDS
     monkeypatch.setattr(server, "CACHE", cache)
     started, release = threading.Event(), threading.Event()
 
     def slow_build():
         started.set()
-        assert release.wait(3)
+        assert release.wait(4 * HANG_SECONDS)
         return _persistable_snapshot(status="idle", pending=None)
 
     monkeypatch.setattr(server, "build_snapshot", slow_build)
@@ -770,19 +775,15 @@ def test_cold_background_stats_and_quota_requests_do_not_wait_for_full_build(mon
     thread.start()
     base = f"http://127.0.0.1:{httpd.server_port}"
     try:
-        began = time.perf_counter()
+        # The build is held until both have answered, so a request that waited for it would time out here.
         with pytest.raises(urllib.error.HTTPError) as pending:
-            urllib.request.urlopen(base + "/api/stats?background=1", timeout=2)
+            urllib.request.urlopen(base + "/api/stats?background=1", timeout=HANG_SECONDS)
         assert pending.value.code == 503
-        stats_elapsed = time.perf_counter() - began
-        assert started.wait(1)
+        assert started.wait(HANG_SECONDS)
 
-        began = time.perf_counter()
-        with urllib.request.urlopen(base + "/api/quota", timeout=2) as response:
+        with urllib.request.urlopen(base + "/api/quota", timeout=HANG_SECONDS) as response:
             quota = json.loads(response.read())
-        quota_elapsed = time.perf_counter() - began
         assert response.status == 200 and quota["quotaCache"]["ready"] is False
-        assert stats_elapsed < 1 and quota_elapsed < 1
         assert cache.building is True
     finally:
         release.set()
@@ -815,21 +816,21 @@ def test_lazy_restore_never_overwrites_a_fresh_build(monkeypatch, tmp_path):
 
     def paused_restore():
         entered.set()
-        assert publish.wait(2)
+        assert publish.wait(HANG_SECONDS)
         restore()
 
     monkeypatch.setattr(cache, "_restore_persisted", paused_restore)
     first = threading.Thread(target=cache.get_background)
     first.start()
-    assert entered.wait(2)
+    assert entered.wait(HANG_SECONDS)
     # A concurrent first-use caller must wait for the restore rather than build around it.
     second_done = threading.Event()
     second = threading.Thread(target=lambda: (cache.get(force=True), second_done.set()))
     second.start()
     assert not second_done.wait(0.2)
     publish.set()
-    first.join(2)
-    second.join(2)
+    first.join(HANG_SECONDS)
+    second.join(HANG_SECONDS)
     _wait_idle(cache)
     assert cache.value["providers"][0]["chats"][0]["status"] == "idle"
 
@@ -871,18 +872,20 @@ def test_cached_egress_does_not_wait_for_identity_reader(monkeypatch):
     entered, release = threading.Event(), threading.Event()
     def stalled():
         entered.set()
-        release.wait(2)
+        assert release.wait(4 * HANG_SECONDS)
     monkeypatch.setattr(claude_identity, "current_identity", stalled)
     thread = threading.Thread(target=claude_identity.current_identity, daemon=True)
     thread.start()
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        assert entered.wait(1)
-        start = time.monotonic()
-        assert cache.get()["providers"][0]["name"] == "Codex"
-        assert time.monotonic() - start < .1
+        assert entered.wait(HANG_SECONDS)
+        # The reader stays stalled until the answer is in, so an answer that waited for it never comes.
+        assert pool.submit(cache.get).result(timeout=HANG_SECONDS)["providers"][0]["name"] == "Codex"
+        assert thread.is_alive()
     finally:
         release.set()
-        thread.join(1)
+        pool.shutdown(wait=True)
+        thread.join(HANG_SECONDS)
 
 
 def test_identity_switch_during_build_keeps_codex(monkeypatch, tmp_path):

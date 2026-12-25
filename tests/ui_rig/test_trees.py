@@ -40,6 +40,7 @@ SETUP = """agents => {
 
 
 def prepare(page):
+    page.wait_for_function("window.__tokenTrackerTest.state.snapshot")  # SETUP rewrites the page's first data
     page.clock.install()
     page.clock.pause_at(dt.datetime.now() + dt.timedelta(seconds=2))
     page.set_viewport_size(SIZE)
@@ -288,6 +289,7 @@ def settle(page, ms=1200):
 
 
 def hosted(page, keep_open=False):
+    page.wait_for_function("window.__tokenTrackerTest.state.snapshot")  # SETUP rewrites the page's first data
     # The page load's pop-up timer is a real one, which the fake clock installed next could not clear.
     page.evaluate("() => { const n = window.__tokenTrackerTest.notch; clearTimeout(n.autoTimer); n.autoTimer = null; }")
     page.clock.install()
@@ -409,11 +411,11 @@ def test_the_pop_up_closing_its_tree_does_not_collapse_a_resting_pointer(page):
     born(page, "b2", "b")
     assert opened(page) == [B]
     settle(page, 1500)  # the window has finished growing for the tree
-    page.clock.run_for(400)  # just short of the pop-up's end, so the tree is still open when the card is measured
-    assert opened(page) == [B]
+    page.clock.run_for(400)
     x, y = card(page, F)
     assert bottom(page) > y
     page.mouse.move(x, y)
+    assert opened(page) == [B], "the pointer comes to rest while the pop-up still shows the tree"
     # The pop-up's two seconds end before the pointer's own 200 ms would close the tree.
     page.clock.run_for(120)
     assert opened(page) == []

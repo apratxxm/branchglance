@@ -69,17 +69,35 @@ def test_opening_moves_nothing_sideways_in_the_list(fixed):
 
 def test_a_running_chat_can_start_waiting(fixed):
     # Its timer turns into a button, the first time a slot changes element while the row is being patched in place.
-    fixed.evaluate("""async () => {
+    seen = fixed.evaluate("""async () => {
+      // One row either way, holding a button only while the chat waits.
+      const shown = () => { const rows = document.querySelectorAll('#chat-list .runway-agent[data-key="Codex:question"]');
+        return [rows.length, rows[0]?.querySelectorAll('[data-action="runway-question"]').length, rows[0]?.querySelectorAll('[data-runway-slot="elapsed"]').length]; }, seen = [];
       const t = window.__tokenTrackerTest, data = await (await fetch('/api/stats')).json();
       const ask = data.providers[0].chats.find(chat => chat.id === 'question');
       const question = {...ask};
       Object.assign(ask, {status: 'running', executionStatus: 'running', pendingQuestion: null, pendingQuestionAt: null});
-      t.render(data);
+      t.render(data); seen.push(shown());
       Object.assign(ask, question);
-      t.render(data);
+      t.render(data); seen.push(shown());
       Object.assign(ask, {status: 'running', executionStatus: 'running', pendingQuestion: null, pendingQuestionAt: null});
-      t.render(data);
+      t.render(data); seen.push(shown());
+      return seen;
     }""")
+    assert seen == [[1, 0, 1], [1, 1, 1], [1, 0, 1]]
+
+
+def test_a_named_part_of_a_row_can_change_element(page):
+    # No sample chat swaps one of these today, so the row patcher is called directly.
+    swaps = page.evaluate("""() => {
+      const row = document.createElement('div');
+      const part = tag => `<${tag} data-runway-slot="fold">x</${tag}><span data-runway-slot="title">Title</span>`;
+      runwayPatchContent(row, part('span'));
+      const title = row.lastElementChild, seen = [];
+      for (const tag of ['button', 'span']) { runwayPatchContent(row, part(tag)); seen.push(row.innerHTML === part(tag) && row.lastElementChild === title); }
+      return seen;
+    }""")
+    assert swaps == [True, True], "the new element takes the old one's place and the rest of the row stays"
 
 
 def test_closing_keeps_the_list_in_place_until_the_window_is_small(fixed):
