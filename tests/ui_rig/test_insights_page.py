@@ -1306,6 +1306,16 @@ def test_an_older_payload_shows_none_of_the_newer_figures(page):
 
 
 def test_the_longest_chats_are_one_key_away_and_keep_the_selection(page):
+    def every_claude_chat_sized(data):
+        # At some hours the sample has a chat with only subagent work in range, which rightly has no size.
+        at = {name: i for i, name in enumerate(data["columns"])}
+        named = {i for i, chat in enumerate(data["chats"]) if chat["provider"] == "Claude" and chat["id"]}
+        sized = {row[at["chat"]] for row in data["rows"] if row[at["peak"]]}
+        for row in data["rows"]:
+            if row[at["chat"]] in named - sized:
+                row[at["peak"]] = 60_000
+
+    patch_breakdown(page, every_claude_chat_sized)
     open_insights(page)
     click(page, '.i-pv [data-s="p:Claude"]')
     chats, longest = page.locator(TABS).nth(0), page.locator(TABS).nth(1)
