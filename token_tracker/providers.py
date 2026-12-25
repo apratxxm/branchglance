@@ -506,16 +506,6 @@ def _banked_resets(result: Any, now: float | None = None) -> dict[str, Any] | No
     return {"available": len(items), "items": items[:5]}
 
 
-def _walk(value: Any) -> Iterable[tuple[str, Any]]:
-    if isinstance(value, dict):
-        for key, child in value.items():
-            yield key, child
-            yield from _walk(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _walk(child)
-
-
 CLAUDE_PRICING = {
     # USD per 1M tokens: (input, cache hit/refresh, 5m cache write, 1h cache write, output).
     # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-22).
@@ -1846,8 +1836,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                 observed_at = stamp
         previous_status = status
         clock_transition = False
-        matched_activity_call = False
-        matched_question_reply = False
         resolved_blocking_question = False
         payload = item.get("payload") or {}
         payload_type = str(payload.get("type") or "").lower()
@@ -2105,7 +2093,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                 identity = _observed_question_id(raw_id, question_aliases)
                 if identity in pending_questions:
                     matched = _drop_pending_question(identity, pending_questions, question_aliases) or matched
-            matched_question_reply = matched
             if matched:
                 question_resolution_at = item.get("timestamp") or payload.get("timestamp")
             else:
@@ -2228,7 +2215,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                 output_call_id = payload.get("call_id") or payload.get("id")
                 output_call_id = str(output_call_id) if output_call_id is not None else None
                 matched_call = bool(output_call_id and output_call_id in pending_activity_calls)
-                matched_activity_call = matched_call
                 if matched_call:
                     pending_activity_calls.pop(output_call_id, None)
                     activity = next(reversed(pending_activity_calls.values()), None) if pending_activity_calls else None
@@ -2274,7 +2260,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                     identity = _observed_question_id(answer.get("questionItemId"), question_aliases)
                     if identity in pending_questions:
                         matched = _drop_pending_question(identity, pending_questions, question_aliases) or matched
-                matched_question_reply = matched
                 if matched:
                     question_resolution_at = item.get("timestamp") or payload.get("timestamp")
                 if not matched:
@@ -3957,7 +3942,6 @@ class ClaudeDesktopProvider:
     @_in_build_scope
     def snapshot(self) -> dict[str, Any]:
         samples, latest = self._usage()
-        usage = latest.get("u") or {}
         transcript = self._transcript_usage()
         totals = transcript["totals"]
         cache_denominator = sum(int(totals[key]) for key in ("input_tokens", "cached_tokens", "cache_5m_tokens", "cache_1h_tokens"))
@@ -4001,89 +3985,6 @@ class ClaudeLimitsProvider(ClaudeDesktopProvider):
 
     No transcript scan: this stays cheap while Claude chats are not tracked.
     """
-
-    # Chromium rewrites its cache index, so a scan can briefly miss the newest
-    # usage response and find only an older one. Never step back to it.
-    _last_live: dict[str, dict[str, Any]] = {}
-    _last_live_lock = threading.Lock()
-    _auth_cache: tuple[float, str | None] | None = None
-    _auth_cache_lock = threading.Lock()
-
-    def __init__(self, local_app_data: str | None = None, *, auth_status=None, monotonic=None) -> None:
-        super().__init__(local_app_data)
-        self._auth_status = auth_status
-        self._auth_clock = monotonic or time.monotonic
-
-    def _current_cli_org(self, cwd: Path) -> str | None:
-        with ClaudeLimitsProvider._auth_cache_lock:
-            now = self._auth_clock()
-            cached = ClaudeLimitsProvider._auth_cache
-            if cached is not None and 0 <= now - cached[0] < 300:
-                return cached[1]
-            try:
-                if self._auth_status is None:
-                    # Local import avoids the providers / limit_reset import cycle.
-                    from .limit_reset import _claude_auth_status
-                    auth = _claude_auth_status(cwd)
-                else:
-                    auth = self._auth_status(cwd)
-                org = auth.get("orgId") if isinstance(auth, dict) and auth.get("ok") is True else None
-                if not isinstance(org, str) or not org.strip():
-                    org = None
-            except Exception:
-                org = None
-            ClaudeLimitsProvider._auth_cache = (self._auth_clock(), org)
-            return org
-
-    def _newest_live(self, info: dict[str, Any], now: float | None = None,
-                     *, watermarks: bool = False, identity_generation: object = None) -> dict[str, Any]:
-        """Retain each window's identity, high-water usage and its observation time."""
-        now = time.time() if now is None else now
-        key = (str(self.root), identity_generation)
-        result = dict(info)
-        fresh_times = []
-        with self._last_live_lock:
-            records = self._last_live.setdefault(key, {})
-            for field in ("fiveHour", "weekly"):
-                reset, used = info.get(field), info.get(field + "Percent")
-                observed = info.get("observedAt")
-                valid_reset = (isinstance(reset, (int, float)) and not isinstance(reset, bool)
-                               and math.isfinite(reset) and reset > 0)
-                valid_observed = (isinstance(observed, (int, float)) and not isinstance(observed, bool)
-                                  and math.isfinite(observed) and observed <= now + 60)
-                valid_used = (isinstance(used, (int, float)) and not isinstance(used, bool)
-                              and math.isfinite(used) and 0 <= used <= 100)
-                previous = records.get(field)
-                if valid_reset and valid_observed:
-                    candidate = {"resets_at": reset, "used_percentage": used if valid_used else None,
-                                 "receivedAt": observed}
-                    if previous is None or (reset > previous["resets_at"] + 60 and reset > now):
-                        records[field] = candidate
-                    elif abs(reset - previous["resets_at"]) <= 60 and valid_used:
-                        previous_used = previous["used_percentage"]
-                        if previous_used is None or used > previous_used:
-                            records[field] = candidate
-                        elif used == previous_used and observed > previous["receivedAt"]:
-                            # A newer response confirming the same usage keeps the meter fresh.
-                            records[field] = {**previous, "receivedAt": observed}
-                record = records.get(field)
-                if record is None:
-                    continue
-                if watermarks:
-                    result["_" + field + "Watermark"] = dict(record)
-                if record["resets_at"] <= now:
-                    result[field] = None
-                    result[field + "Percent"] = None
-                    result["lastKnown" + field[0].upper() + field[1:]] = record["resets_at"]
-                    continue
-                result[field] = record["resets_at"]
-                fresh = now - record["receivedAt"] <= CLAUDE_DISPLAY_USAGE_AGE_SECONDS
-                result[field + "Percent"] = record["used_percentage"] if fresh else None
-                if result[field + "Percent"] is not None:
-                    fresh_times.append(record["receivedAt"])
-            if fresh_times:
-                result["observedAt"] = min(fresh_times)
-        return result
 
     @_in_build_scope
     def snapshot(self) -> dict[str, Any]:
@@ -4852,24 +4753,6 @@ class CodexProvider:
             return None
         path = Path(path_value)
         return _incremental_jsonl_reduce(**_codex_turn_count_spec(), path=path)
-
-    @staticmethod
-    def _read_turn_count(path: Path) -> int | None:
-        try:
-            with path.open("r", encoding="utf-8", errors="ignore") as handle:
-                count = 0
-                for line in handle:
-                    _raise_if_snapshot_shutdown()
-                    if "turn_context" not in line:
-                        continue
-                    try:
-                        if json.loads(line).get("type") == "turn_context":
-                            count += 1
-                    except json.JSONDecodeError:
-                        continue
-                return count or None
-        except OSError:
-            return None
 
     def _local_usage(self, days: int = 31, *, session_paths: tuple[Path, ...] | None = None) -> dict[str, Any]:
         window_dates = _last_calendar_dates(days)
@@ -5716,14 +5599,6 @@ def _has_entry(path: Path, name: str, listings: dict, *, directory: bool = False
     fold = os.path.normcase
     return any(fold(entry) == fold(name) and (is_dir or not directory)
                for entry, is_dir in _directory_listing(path, listings, True))
-
-
-def _subdirectories(path: Path) -> list[Path]:
-    try:
-        with os.scandir(path) as entries:
-            return [Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False)]
-    except OSError:
-        return []
 
 
 def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: str | None = None) -> None:

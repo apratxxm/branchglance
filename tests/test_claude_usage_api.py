@@ -49,7 +49,6 @@ def test_success_into_all_consumers(setup_api, tmp_path, monkeypatch):
     monkeypatch.setattr(identity, "read_claude_code_usage", lambda *a, **k: {"five_hour": old, "seven_day": old})
     monkeypatch.setattr(sl, "read", lambda *a, **k: {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, "_usage", lambda self: ([], {}))
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, "_last_live", {})
     cache.poll()
     assert calls == ["/api/oauth/profile", "/api/oauth/usage"]
     result = providers.ClaudeLimitsProvider(str(tmp_path)).snapshot()
@@ -248,7 +247,6 @@ def test_stale_live_sample_does_not_verify_identity(setup_api, tmp_path, monkeyp
     monkeypatch.setattr(identity, "read_claude_code_usage", lambda *a, **k: {})
     monkeypatch.setattr(sl, "read", lambda *a, **k: {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, "_usage", lambda self: ([], {}))
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, "_last_live", {})
     cache.poll()
     for window in cache._sample.values():
         window["receivedAt"] = state["now"] - 1000

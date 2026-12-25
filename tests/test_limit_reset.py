@@ -71,7 +71,6 @@ def no_real_cli(monkeypatch):
 
     monkeypatch.setattr(limit_reset, "_claude_auth_status", lambda cwd: {"ok": True, "orgId": "test-org"})
     monkeypatch.setattr(limit_reset.LimitResetService, "_claude_account_sample", lambda self, org, now: LimitSample(None, None, now, identity_generation="test-generation"))
-    monkeypatch.setattr(limit_reset, "_run_command", forbidden)
     monkeypatch.setattr(limit_reset.subprocess, "run", forbidden)
 
 
@@ -1136,10 +1135,6 @@ def test_greeting_commands_use_low_cost_models_without_tools(monkeypatch, tmp_pa
                         seen.append(([executable.path, *command], kwargs["cwd"])) or
                         type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})())
     monkeypatch.setattr(limit_reset, "_claude_process", lambda command, cwd, timeout: seen.append((command, cwd)) or {"started": True, "returnCode": 0, "data": b'{"type":"system","subtype":"init","apiKeySource":"none"}\n{"type":"result","is_error":false}'})
-    monkeypatch.setattr(
-        limit_reset, "_run_command",
-        lambda command, cwd, timeout=180: seen.append((command, cwd)) or {"ok": True},
-    )
     assert limit_reset.send_claude_greeting(tmp_path, policies=TEST_POLICIES)["ok"]
     assert limit_reset.send_codex_greeting(tmp_path, policies=TEST_POLICIES)["ok"]
     claude, codex = seen[0][0], seen[1][0]

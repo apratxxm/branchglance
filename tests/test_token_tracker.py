@@ -158,35 +158,6 @@ def test_claude_provider_prefers_relocated_claude_data_root(tmp_path):
     assert ClaudeDesktopProvider(str(tmp_path)).root == stale
 
 
-def test_claude_limits_never_step_back_to_an_older_cached_response(tmp_path, monkeypatch):
-    from token_tracker.providers import ClaudeLimitsProvider, CLAUDE_DISPLAY_USAGE_AGE_SECONDS
-    monkeypatch.setattr(ClaudeLimitsProvider, "_last_live", {})
-    provider = ClaudeLimitsProvider(str(tmp_path))
-    newest = {"observedAt": 1000.0, "fiveHourPercent": 51, "weeklyPercent": 50, "fiveHour": 9000, "weekly": 99000}
-    older = {"observedAt": 400.0, "fiveHourPercent": None, "weeklyPercent": None, "fiveHour": 9000, "weekly": 99000}
-    assert provider._newest_live(newest, now=1010) == newest
-    assert provider._newest_live(older, now=1020) == newest  # index briefly missed the newest response
-    assert provider._newest_live({**older, "observedAt": None}, now=1030) == newest
-    newer = {**newest, "observedAt": 1100.0, "fiveHourPercent": 55}
-    assert provider._newest_live(newer, now=1110)["fiveHourPercent"] == 55
-    expired = 1100 + CLAUDE_DISPLAY_USAGE_AGE_SECONDS + 1
-    assert provider._newest_live(older, now=expired) == older  # never resurrect beyond the display window
-
-
-def test_claude_limits_stay_fresh_when_a_newer_response_repeats_the_same_usage(tmp_path, monkeypatch):
-    from token_tracker.providers import ClaudeLimitsProvider, CLAUDE_DISPLAY_USAGE_AGE_SECONDS
-    monkeypatch.setattr(ClaudeLimitsProvider, "_last_live", {})
-    provider = ClaudeLimitsProvider(str(tmp_path))
-    first = {"observedAt": 1000.0, "fiveHourPercent": 70, "weeklyPercent": 40, "fiveHour": 90000, "weekly": 990000}
-    provider._newest_live(first, now=1000)
-    later = 1000 + CLAUDE_DISPLAY_USAGE_AGE_SECONDS + 1
-    repeat = {**first, "observedAt": float(later)}
-    assert provider._newest_live(repeat, now=later)["fiveHourPercent"] == 70
-    # A replayed older response with the same value doesn't refresh the age.
-    provider._newest_live(first, now=later + 1)
-    assert provider._last_live[(str(provider.root), None)]["fiveHour"]["receivedAt"] == later
-
-
 def test_usage_limits_preserve_zero_and_expose_absent_values_as_unknown(tmp_path):
     package = tmp_path / "Packages" / "Claude_test" / "LocalCache" / "Roaming" / "Claude"
     package.mkdir(parents=True)
@@ -6500,7 +6471,6 @@ def test_claude_limits_come_from_claude_code_cache_without_desktop(tmp_path, mon
     from datetime import datetime as _dt, timezone as _tz
     from token_tracker import claude_identity
     from token_tracker.providers import ClaudeLimitsProvider
-    monkeypatch.setattr(ClaudeLimitsProvider, "_last_live", {})
     config_dir = tmp_path / "claude-config"
     config_dir.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
@@ -6525,7 +6495,6 @@ def test_claude_limits_come_from_claude_code_cache_without_desktop(tmp_path, mon
     assert snapshot["identityGeneration"] == authority.capture()[0]
     # Another account selected: the cache for acct-a must not be shown as current.
     write("acct-b")
-    monkeypatch.setattr(ClaudeLimitsProvider, "_last_live", {})
     switched = ClaudeLimitsProvider(str(tmp_path / "no-desktop"))
     try:
         result = switched.snapshot()
