@@ -41,6 +41,16 @@ jobs:
         with:
           node-version: "22"
 
+      # The tests write many small files and npx unpacks ESLint, both much faster on D: than on C:.
+      # Only the Windows machines have a D: drive.
+      - name: Put temporary files on drive D
+        shell: bash
+        run: |
+          if [ -d /d ]; then
+            mkdir -p /d/fast/tmp /d/fast/npm
+            printf '%s\n' 'TEMP=D:\fast\tmp' 'TMP=D:\fast\tmp' 'npm_config_cache=D:\fast\npm' >> "$GITHUB_ENV"
+          fi
+
       - name: Install dependencies
         run: python -m pip install -r requirements-token-tracker.txt ruff==0.14.4
 

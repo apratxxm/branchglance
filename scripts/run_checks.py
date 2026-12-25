@@ -11,28 +11,37 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV = os.environ.copy()
 for name in ("TOKEN_TRACKER_LEDGER", "TOKEN_TRACKER_CLAUDE_SEND"):
     ENV.pop(name, None)
-# Test files are shared out by size, a fair guess at their time. These run longer or shorter than they look
-# (measured on Windows CI; the number is how many times longer than their size suggests).
-SLOW = {"test_ledger_ingest.py": 6, "test_debug_report.py": 12, "test_ledger_fast_parity.py": 24, "test_limit_reset.py": 12,
-        "test_bg_codex.py": 10, "test_claude_keepalive.py": 8, "test_installer_launcher.py": 7, "test_claude_usage_transport.py": 6,
-        "test_core_lifecycle.py": 4, "test_ledger_accounting.py": 3.5, "test_ledger_breakdown.py": 2.5, "test_config_docs.py": 5,
-        "test_token_tracker.py": 0.3, "test_no_panel.py": 7, "test_trees.py": 4, "test_widget_look.py": 4}
+# Seconds each test file takes on Windows CI, measured in runs 51779994222 and 51781211797.
+# A file not listed is short or new: its size is a fair guess.
+SECONDS = {"test_debug_report.py": 72, "test_ledger_ingest.py": 30, "test_reset_action_api.py": 19,
+           "test_installer_launcher.py": 15, "test_run_checks.py": 11, "test_token_tracker.py": 10,
+           "test_claude_usage_transport.py": 9, "test_bg_codex.py": 9, "test_ledger_endpoints.py": 9, "test_live_delta.py": 8,
+           "test_claude_collection_api.py": 8, "test_core_lifecycle.py": 6, "test_ledger_purge.py": 5,
+           "test_installer_release.py": 5, "test_widget_bridge_authority.py": 4, "test_claude_hooks.py": 3.5,
+           "test_branchglance_runtime.py": 3.4, "test_claude_statusline.py": 3.3, "test_ledger_breakdown.py": 3,
+           "test_limit_reset.py": 3, "test_ledger_accounting.py": 2.5, "test_ledger_fast_parity.py": 2.5,
+           "test_config_docs.py": 2.4, "test_macos_host_proof.py": 2,
+           # The browser rig:
+           "test_insights_page.py": 130, "test_trees.py": 57, "test_widget_look.py": 46, "test_reset_panel.py": 29,
+           "test_no_panel.py": 25, "test_widget.py": 21, "test_fixed_page.py": 17, "test_bar.py": 12,
+           "test_open_close.py": 10, "test_tooltips.py": 5}
+BYTES_PER_SECOND = 70_000
 # More groups than run at once, so one slow group doesn't leave the rest waiting.
 PYTHON_GROUPS = 12
 # Files too long for one process: their tests are shared out between this many.
-PARTS = {"test_ledger_ingest.py": 4, "test_debug_report.py": 2, "test_limit_reset.py": 2, "test_insights_page.py": 2}
+PARTS = {"test_debug_report.py": 3, "test_ledger_ingest.py": 2, "test_insights_page.py": 2}
 # The tests that read files a docs-only pull request can change. test_run_checks.py looks for missing ones, and
 # is one itself: its answer depends on which docs exist.
 DOC_TESTS = ("test_config_docs.py", "test_repo_hygiene.py", "test_run_checks.py", "test_version_consistency.py")
 # Markdown in these folders sits next to code or tests, so it doesn't count as docs.
 CODE_FOLDERS = {".github", "macos", "packaging", "scripts", "tests", "token_tracker"}
-# For checks that aren't Python files, on the same scale.
-NODE_WEIGHT = 3_000
-ESLINT_WEIGHT = 540_000 if os.name == "nt" else 40_000  # npx unpacks it in 75 s or more on Windows CI, 5 s on macOS
+# Seconds for the checks that aren't Python files.
+NODE_SECONDS = 1
+ESLINT_SECONDS = 14 if os.name == "nt" else 5  # mostly npx unpacking it
 
 
 def weight(path):
-    return path.stat().st_size * SLOW.get(path.name, 1)
+    return SECONDS.get(path.name) or path.stat().st_size / BYTES_PER_SECOND
 
 
 def share(files, count):
@@ -118,12 +127,12 @@ def checks(only, shard):
                   ] or [("Python (none found)", None, 0)]
     if only in (None, "main", "node"):
         files = sorted((ROOT / "tests").glob("*.mjs"), key=lambda path: (-weight(path), path.name))
-        found += [(f"Node: {path.name}", ["node", str(path)], NODE_WEIGHT) for path in files
+        found += [(f"Node: {path.name}", ["node", str(path)], NODE_SECONDS) for path in files
                   ] or [("Node tests (none found)", None, 0)]
     if only in (None, "main", "lint"):
         npx = "npx.cmd" if os.name == "nt" else "npx"
-        found += [("Ruff", [sys.executable, "-m", "ruff", "check", "."], NODE_WEIGHT),
-                  ("ESLint", [npx, "--yes", "eslint@9.39.1", "token_tracker/static/*.js"], ESLINT_WEIGHT)]
+        found += [("Ruff", [sys.executable, "-m", "ruff", "check", "."], NODE_SECONDS),
+                  ("ESLint", [npx, "--yes", "eslint@9.39.1", "token_tracker/static/*.js"], ESLINT_SECONDS)]
     if only == "rig":
         files = rig_files()
         parts = sum(PARTS.get(path.name, 1) for path in files if path.name in PARTS)
