@@ -25,7 +25,6 @@ LONG_CONTEXT_TIER = "long-context"
 
 # Nullable breakdowns (None = not reported). Reasoning output never changes the cost,
 # because it is already inside outputTotal.
-NULLABLE_FIELDS = ("cached_read", "cache_write_5m", "cache_write_1h", "cache_write_unknown", "reasoning_output")
 COST_NULLABLE_FIELDS = {
     CLAUDE: ("cached_read", "cache_write_5m", "cache_write_1h", "cache_write_unknown"),
     CODEX: ("cached_read",),

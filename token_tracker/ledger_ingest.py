@@ -34,8 +34,6 @@ _HASH_CHUNK = 64 * 1024
 # Keep the recurring cursor and missing-source scans in this writer's page cache.
 # SQLite's default cache is smaller than the sources table on typical installations.
 _WRITER_CACHE_KIB = 16 * 1024
-# A prefix whose verification restarted this many times (the file kept growing) is verified in one pass.
-_VERIFY_RESTART_LIMIT = 8
 IDLE_VERIFY_SECONDS = 120
 DEADLINE_VERIFY_SECONDS = 300
 DEBT_BACKLOG_BYTES = 64 * 1024 * 1024
@@ -1209,7 +1207,6 @@ class Ingestor:
                         state_changed = True
                     else:
                         verify = state.get("verify")
-                        restarts = int(verify.get("restarts") or 0) if verify else 0
                         if verify and verify.get("stamp") != stamp:
                             cache_key = (provider, self._path_key(path))
                             partial = self._partial_verification.get(cache_key)
@@ -1217,9 +1214,6 @@ class Ingestor:
                                                      or (partial and partial.get("position")))
                             self._partial_verification.pop(cache_key, None)
                             state.pop("verify", None)
-                            restarts += 1
-                            if info.st_size > int(verify.get("size") or 0):
-                                restarts += 0  # preserve the historical growth count in the checkpoint
                             if scan_progress_lost:
                                 delay = min(VERIFY_RETRY_MAX_SECONDS,
                                             int(debt.get("retry_delay_seconds") or VERIFY_RETRY_START_SECONDS))
@@ -1245,7 +1239,7 @@ class Ingestor:
                         verify = state.get("verify")
                         if not verify or verify.get("stamp") != stamp:
                             verify = {"stamp": stamp, "next": 0, "boundary": False, "count": len(spans),
-                                      "restarts": restarts, "size": info.st_size}
+                                      "size": info.st_size}
                         verify.setdefault("count", len(spans))
                         checkpoint_before = (bool(verify.get("boundary")), int(verify.get("next", 0)))
                     else:
