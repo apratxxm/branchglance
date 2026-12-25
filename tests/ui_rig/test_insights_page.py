@@ -271,8 +271,9 @@ def test_the_whole_of_a_selection_fits_beside_the_title(page, wide):
         page.keyboard.press("Escape")
 
 
-@pytest.mark.parametrize("others, said", [(0, "All"), (40, "99%")], ids=["every chat listed", "nearly all"])
-def test_the_listed_share_of_a_chosen_hour_fits_beside_the_title(page, others, said):
+@pytest.mark.parametrize("others, small, said", [(0, 100, "All"), (1, 1, "99%"), (40, 100, "99%")],
+                         ids=["every chat listed", "all but a sliver", "nearly all"])
+def test_the_listed_share_of_a_chosen_hour_fits_beside_the_title(page, others, small, said):
     """Which chats an hour holds depends on the clock, so one hour of Codex chats is set here."""
     def one_hour(data):
         at = {name: i for i, name in enumerate(data["columns"])}
@@ -284,7 +285,7 @@ def test_the_listed_share_of_a_chosen_hour_fits_beside_the_title(page, others, s
             copy = list(row)
             copy[at["chat"]] = big + i
             for name in ("tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead"):
-                copy[at[name]] = 1_000_000 if i == 0 else 100
+                copy[at[name]] = 1_000_000 if i == 0 else small
             data["rows"].append(copy)
 
     patch_breakdown(page, one_hour)
@@ -308,7 +309,9 @@ def test_opening_leaves_focus_where_the_reader_moved_it(page):
     }""")
     page.locator(ui.OPEN).click()
     page.locator(ui.SETTINGS_TAB).focus()
-    page.wait_for_timeout(800)
+    # Queued after the opening's own frame with the same delay, so it runs once that one has.
+    page.evaluate("() => { requestAnimationFrame(() => { window.openingDone = true; }); }")
+    page.wait_for_function("() => window.openingDone")
     expect(page.locator(ui.SETTINGS_TAB)).to_be_focused()
 
 
