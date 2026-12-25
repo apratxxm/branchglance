@@ -466,6 +466,19 @@ WEBVIEW2_ARGUMENTS_ENV = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
 WEBVIEW2_MEMORY_ARGUMENTS = "--js-flags=--optimize-for-size"
 
 
+def _drop_response_listener(adapter, control) -> None:
+    """Remove pywebview's response listener, which nothing here uses.
+
+    While anything listens to WebResourceResponseReceived, WebView2 keeps a copy of every answer
+    the page downloads until the page closes: about 0.1 MB for each refresh of the chat list.
+    """
+    try:
+        control.CoreWebView2.WebResourceResponseReceived -= adapter.on_web_resource_response
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Could not remove the response listener; the page's memory will grow", exc_info=True)
+
+
 def apply_webview2_memory_arguments(environ=None) -> None:
     """Ask WebView2 for V8's size mode unless the user already passes their own V8 flags."""
     environ = os.environ if environ is None else environ
@@ -4137,7 +4150,9 @@ class WidgetApp:
                     return original_load_url(target)
 
                 adapter.load_url = activate_before_initial_navigation
-                return original_ready(sender, args)
+                result = original_ready(sender, args)
+                _drop_response_listener(adapter, sender)
+                return result
 
             def navigation_completed(sender, args):
                 try:
