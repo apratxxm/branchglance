@@ -54,7 +54,7 @@ Read a Claude chat's question right there and copy the command that takes you ba
 
 ## Know if your limits will last
 
-The arrow warns you when you're going too fast. On Windows you can use a banked reset here.
+The arrow warns you when you're going too fast. On Windows, use a banked reset here.
 
 <p>
 <picture>
@@ -88,12 +88,12 @@ Chats and kinds of work need [usage history](docs/CONFIGURATION.md#usage-ledger-
 </picture>
 </p>
 
-One person's 30 days, at API prices. Yours will differ. It also shows what a finished job costs:
+One person's 30 days, at API prices. Yours will differ. It also shows what a finished job costs (sample data):
 
 <p>
 <picture>
   <source media="(max-width: 600px)" srcset="docs/images/waste-phone.webp">
-  <img alt="Insights: 42% of output was thinking and $30 was sent again after breaks over an hour. A finished build cost $2.10, a review $1.00 and research $0.71. The longest chats reached 234K to 255K tokens" src="docs/images/waste.webp" width="860">
+  <img alt="Insights on sample data: the share of output that was thinking, the cost of text sent again after breaks over an hour, what a finished build, review and research job cost, and the longest chats" src="docs/images/waste.webp" width="860">
 </picture>
 </p>
 
