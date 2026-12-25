@@ -273,12 +273,6 @@ function thinking(facts){
   for(const f of facts){n+=f.think||0;of+=f.thinkOf||0}
   return of>0?n/of:null;
 }
-// Each chat's biggest context, for the chats that have one and a name of their own.
-function peaks(facts){
-  const m=new Map();
-  for(const f of facts)if(f.peak&&f.c!=='other'&&!f.c.startsWith('agents:'))m.set(f.c,Math.max(m.get(f.c)||0,f.peak));
-  return m;
-}
 
 // ---- formatting
 const usd=v=>v>=10?'$'+Math.round(v).toLocaleString('en-US'):'$'+v.toFixed(2);
@@ -323,7 +317,7 @@ function planMultiple(M,prices){
   return plans>0&&total>0?{times:total/plans,atLeast,...(uncounted&&{only:[...used]})}:null;
 }
 
-return{perJob,thinking,peaks,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
+return{perJob,thinking,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
   usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares,agentCount,agentText};
 })();
 /* insights-core:end */
@@ -339,15 +333,16 @@ const InsightsPage=(()=>{
   const PART=["Output","New input","Cached input"],PART_FACT=["what the models wrote","text sent the first time","old text again"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"],PART_TEXT=["#b3c1f0","#f2f5ff","#d3ddfb"];
   const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
   // How a job ended: the column's name, its colour, and its right edge within the results.
-  const RESULT=["ok","mid","bad"],ENDED=[["Done","grn",30],["To fix","yel",78],["Blocked","red",134]],ENDW=134,JOBW=64,CAP=5,OWN={b:"days",s:"days",q:"days",c:"chats"};
+  const RESULT=["ok","mid","bad"],ENDED=[["Done","grn",30],["To fix","yel",78],["Blocked","red",134]],ENDW=134,JOBW=64,CAP=5,VIEW=145,PAST=16,OWN={b:"days",s:"days",q:"days",c:"chats"};
   const still=()=>reducedMotion();
   const $=(q,r)=>r.querySelector(q),$$=(q,r)=>[...r.querySelectorAll(q)];
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
   const kindOfSel=s=>s.slice(0,s.indexOf(":")),arg=s=>s.slice(s.indexOf(":")+1);
 
   let drawn=null,host=null,view=null,root=null,pins=[],stamps=new Map(),hourlyPins=false,panels={},facts=[],total=0,cost=true,narrow=false,width=0,lastWidth=0;
-  // others: what "Other models" and "Other work" stand for; folded: what is drawn folded now.
-  let others={m:null,k:null},unfolded=false,folded={m:null,k:null},providers=[],partBase=[0,0,0],partShare=0,play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
+  let providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
+  // Where each list was scrolled to, and the range and unit that was for. ours: a scroll made here to show a focused row.
+  let lists=new Map(),listsFor="",ours=null;
   // The selections a replay runs inside, given back when it ends.
   let kept=[];
   let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null,waiting=null,widthFrame=0;
@@ -364,26 +359,19 @@ const InsightsPage=(()=>{
   const textTip=text=>{const [first,second]=text.split("\n");return tipMarkup(first,"",second?[esc(second)]:[]);};
   // A row's label replaces its contents for a screen reader, so a floor is said there too.
   const describe=(e,money,more,count="")=>e.setAttribute("aria-label",label(e.dataset.s)+(count?`, ${count}`:"")+(more?`, at least ${money}. Some usage could not be fully priced.`:""));
-  const modelKeyOf=f=>folded.m?.has(f.m)?"~":f.m,kindKeyOf=f=>folded.k?.has(f.k)?"~":f.k;
-  const modelLabel=m=>m==="~"?"Other models":m,kindLabelOf=k=>k==="~"?"Other work":k;
   const providerOfModel=m=>M().models.get(m)?.provider||null;
   const chatName=key=>M().chats.get(key)?.name||"Other chats",chatProvider=key=>M().chats.get(key)?.provider||null;
   const bucketDate=i=>M().buckets[i]?.date;
   const bucketName=i=>{const d=bucketDate(i);return !d?"":M().hourly?clockLabel(d.getHours()):shortDate(d);};
 
-  // A selection as a weight per fact (or job). "~" stands for the folded rows, whether or not they are listed now.
-  function weight(s){
-    const t=kindOfSel(s),v=arg(s);
-    if(t==="m"&&v==="~")return f=>others.m?.has(f.m)?1:0;
-    if(t==="k"&&v==="~")return f=>others.k?.has(f.k)?1:0;
-    if(t==="r"){const[m,k]=v.split("|");return f=>(m==="~"?others.m?.has(f.m):f.m===m)&&(k==="~"?others.k?.has(f.k):f.k===k)?1:0;}
-    return C.weight(s,cost);
-  }
+  // A selection as a weight per fact (or job).
+  const weight=s=>C.weight(s,cost);
   const narrowedBy=sels=>C.combine(sels,weight);
   // One item's own figure: what the other selections leave of it. Its own dimension never hides it, so a sibling keeps a figure.
-  function own(s){
+  // from: the rows to look through, when the caller already has the item's own.
+  function own(s,from=facts){
     const mine=weight(s),skip=["m","k"].includes(kindOfSel(s))?[C.dim(s),"r"]:[C.dim(s)];
-    const read=sels=>{const g=narrowedBy(sels),rows=[];let v=0;for(const f of facts){const x=mine(f)*g(f);if(x>0){rows.push(f);v+=value(f)*x;}}return {v,rows};};
+    const read=sels=>{const g=narrowedBy(sels),rows=[];let v=0;for(const f of from){const x=mine(f)*g(f);if(x>0){rows.push(f);v+=value(f)*x;}}return {v,rows};};
     // A part is a share of every row, not a set of rows: with a part chosen, its share would count twice.
     const lit=kindOfSel(s)==="x"?null:read(pins);
     if(lit?.rows.length)return {...lit,sels:pins};
@@ -402,9 +390,9 @@ const InsightsPage=(()=>{
     if(t==="b")return bucketName(+v);
     if(t==="s"){const[i,q]=v.split("_");return `${bucketName(+i)}, ${QUARTER[+q].toLowerCase()}`;}
     if(t==="q")return QUARTER[+v]+"s";
-    if(t==="m")return modelLabel(v);
-    if(t==="k")return kindLabelOf(v);
-    if(t==="r"){const[m,k]=v.split("|");return `${modelLabel(m)}, ${kindLabelOf(k)}`;}
+    if(t==="m")return v;
+    if(t==="k")return v;
+    if(t==="r"){const[m,k]=v.split("|");return `${m}, ${k}`;}
     if(t==="c")return chatName(v);
     if(t==="x")return PART[+v];
     if(t==="t"){const d=new Date(+v*1000);return "Up to "+(M().hourly?clockLabel(d.getHours()):shortDate(d));}
@@ -464,49 +452,17 @@ const InsightsPage=(()=>{
         for(const e of $$("[data-c]",this.el)){const v=part.get(e.dataset.c)||0;e.style.fill=HEAT[C.heatLevel(v,sorted)];e.style.opacity=v?1:0;}
         const top=C.rank(C.group(facts,f=>f.i,g))[0];
         if(kept)return top?`Most ${hourly?"at":"on"} <b>${esc(bucketName(top[0]))}</b>`:"Nothing";
-        const lead=narrow&&busy?esc(busy):`<b>${fmt(total/n)}</b> ${hourly?"an hour":"a day"}${busy?`<span class="i-busy">, ${busy.toLowerCase()}</span>`:""}`;
+        const lead=narrow&&busy?esc(busy):`<b>${fmt(total/n)}</b> ${hourly?"an hour":"a day"}`;
         return lead+(limitNote?", "+limitNote:"");
       }};
   }
 
   // ---- Chats: cost per chat; the pale end is what was spent once that chat was past 100K
   const longRow=f=>f.p==="Claude"&&f.past===1;
-  // The Chats card answers two questions: which chats cost most, and which grew longest.
-  let longest=false;
-  const chatTabs=()=>`<button type="button" class="i-tab" data-i="chats" aria-pressed="${!longest}">Chats</button><button type="button" class="i-tab" data-i="longest" aria-pressed="${longest}">Longest</button>`;
-  function longestPanel(){
-    const max=Math.max(1,...C.peaks(facts).values());
-    return {
-      title:"Chats",tabs:chatTabs(),cols:1,html:"",id:null,
-      say:(s,short)=>{const v=C.peaks(facts).get(arg(s));return v?`${short?"":", "}biggest context ${C.tokens(v)}`:short?"size not recorded":", size not recorded";},
-      place(s){const all=C.rank(C.peaks(facts)),n=all.findIndex(x=>x[0]===arg(s))+1;return n?`<b>${C.tokens(all[n-1][1])}</b>, ${n===1?"the longest":`${n} of ${all.length}`}`:"Size not recorded";},
-      paint(g){
-        // By the selections alone: use on an unpriced model has no amount, but its size is known. A size has no parts either.
-        const sels=pins.filter(p=>kindOfSel(p)!=="x"),w=narrowedBy(sels),lit=C.peaks(facts.filter(f=>w(f)>0)),h=narrowedBy(sels.filter(p=>C.dim(p)!=="c")),listed=C.peaks(facts.filter(f=>h(f)>0));
-        const chosen=pins.filter(p=>kindOfSel(p)==="c").map(arg),ranked=C.rank(listed);
-        let top=ranked.slice(0,CAP);
-        const missing=chosen.filter(k=>!top.some(x=>x[0]===k)).slice(0,CAP);
-        if(missing.length)top=[...top.filter(x=>chosen.includes(x[0])),...top.filter(x=>!chosen.includes(x[0]))].slice(0,CAP-missing.length).sort((a,b)=>b[1]-a[1]).concat(missing.map(k=>[k,listed.get(k)||0]));
-        const id=JSON.stringify(top.map(x=>x[0])),body=$(".i-b",this.el);
-        if(this.id!==id){
-          this.id=id;
-          body.innerHTML=top.map(([key])=>`<div class="li" data-s="c:${esc(key)}"><div><span>${esc(chatName(key))}</span><b></b></div><u style="--c:${colorOf(chatProvider(key))}"><i class="gh"></i><i class="gh"></i><i></i><i></i></u></div>`).join("")||'<p class="i-none">No chat sizes in this range.</p>';
-          roving(this.el);
-        }
-        $$(".li",body).forEach((e,i)=>{
-          const [key,v]=top[i],on=lit.get(key)||0,at=n=>n/max*100+"%",cut=Math.min(v,1e5),bars=$$("u i",e);
-          [[0,cut],[cut,v-cut],[0,Math.min(on,1e5)],[Math.min(on,1e5),Math.max(0,on-1e5)]].forEach(([a,b],q)=>{bars[q].style.left=at(a);bars[q].style.width=at(b);});
-          e.classList.toggle("no",!on);
-          const money=v?C.tokens(v):"unknown";$("b",e).textContent=money;describe(e,money,false,"biggest context "+money);
-        });
-        const unknown=new Set(facts.filter(f=>h(f)>0&&f.c!=="other"&&!f.c.startsWith("agents:")&&!listed.has(f.c)).map(f=>f.c)).size;
-        return unknown?`<span tabindex="0" data-i="sizes" data-tip="Biggest context each chat reached, its agents left out&#10;Codex doesn't record it">${unknown.toLocaleString("en-US")} unknown</span>`:"";
-      }};
-  }
   function chatsPanel(){
     const all=C.rank(C.group(facts,f=>f.c,value)),max=all[0]?.[1]||1,whole=new Map(all),long=C.group(facts.filter(longRow),f=>f.c,value),verb=()=>cost?"spent":"used";
     return {
-      title:"Chats",tabs:chatTabs(),cols:1,html:"",id:null,
+      title:"Chats",cols:1,html:'<div class="sc" data-sc="chats"></div>',id:null,
       say(s,short){
         const key=arg(s);
         if(chatProvider(key)==="Codex")return short?"size not recorded":"Size not recorded";
@@ -517,41 +473,38 @@ const InsightsPage=(()=>{
       paint(g){
         const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g);
         const h=narrowedBy(pins.filter(p=>C.dim(p)!=="c")),listed=C.group(facts,f=>f.c,f=>value(f)*h(f)),chosen=pins.filter(p=>kindOfSel(p)==="c").map(arg);
-        let top=(pins.some(p=>C.dim(p)!=="c")?C.rank(listed):all).slice(0,CAP);
-        // A chosen chat stays on the list, taking the place of the smallest unchosen one.
-        const missing=chosen.filter(k=>!top.some(x=>x[0]===k));
-        if(missing.length){
-          const room=Math.max(0,CAP-missing.length-top.filter(x=>chosen.includes(x[0])).length),others=new Set(top.filter(x=>!chosen.includes(x[0])).slice(0,room).map(x=>x[0]));
-          top=[...top.filter(x=>chosen.includes(x[0])||others.has(x[0])),...missing.map(k=>[k,0])].slice(0,CAP);
-        }
+        // Every chat, biggest first. A chosen one stays listed with nothing left of it; the ones without a name come last.
+        const ranked=pins.some(p=>C.dim(p)!=="c")?C.rank(listed):all,have=new Set(ranked.map(x=>x[0])),full=[...ranked,...chosen.filter(k=>!have.has(k)).map(k=>[k,0])];
+        const top=[...full.filter(x=>x[0]!=="other"),...full.filter(x=>x[0]==="other")];
         const id=JSON.stringify(top.map(x=>x[0]));
         if(this.id!==id){
           this.id=id;
-          const body=$(".i-b",this.el),was=new Map($$(".li",body).map(e=>[e.dataset.s,e.getBoundingClientRect().top]));
+          // Only rows in view move, and none do while a replay steps through.
+          const body=$(".sc",this.el),moves=!play&&!still(),inView=()=>{const i=Math.floor(body.scrollTop/34);return $$(".li",body).slice(i,i+7);};
+          const was=new Map(moves?inView().map(e=>[e.dataset.s,e.getBoundingClientRect().top]):[]);
           body.innerHTML=top.map(([key])=>`<div class="li" data-s="c:${esc(key)}"><div><span>${esc(chatName(key))}</span><b></b></div><u style="--c:${colorOf(chatProvider(key))}"><i class="gh"></i><i class="gh"></i><i></i><i></i></u></div>`).join("");
-          roving(this.el);
-          if(was.size&&!still())for(const e of $$(".li",body)){
+          if(!play)body.scrollTop=0;
+          roving(this.el);scrolled(body);
+          if(was.size)for(const e of inView()){
             const o=was.get(e.dataset.s),now=e.getBoundingClientRect().top;
             if(o===undefined)e.animate?.([{opacity:0,transform:"translateY(8px)"},{}],{duration:260,easing:EO});
             else if(Math.abs(o-now)>1)e.animate?.(o<now?[{transform:`translateY(${o-now}px)`,opacity:1},{opacity:.15,offset:.4},{}]:[{transform:`translateY(${o-now}px)`},{}],{duration:320,easing:EO});
           }
         }
+        const mine=new Map();for(const f of facts){const rows=mine.get(f.c);if(rows)rows.push(f);else mine.set(f.c,[f]);}
         $$(".li",this.el).forEach((e,i)=>{
           const key=top[i][0],v=lit.get(key)||0,l=litLong.get(key)||0,v0=whole.get(key)||0,l0=long.get(key)||0,at=n=>n/max*100+"%",bars=$$("u i",e);
           [[0,v0-l0],[v0-l0,l0],[0,v-l],[v-l,l]].forEach(([a,b],q)=>{bars[q].style.left=at(a);bars[q].style.width=at(b);});
           e.classList.toggle("no",!v);
-          const {money,more}=figure(own("c:"+key));
+          const {money,more}=figure(own("c:"+key,mine.get(key)||[]));
           $("b",e).textContent=money+(more?"+":"");describe(e,money,more);
         });
         if(!C.sum(lit))return "Nothing";
-        const sumOf=(map,keys)=>keys.reduce((a,[key])=>a+(map.get(key)||0),0);
-        const claude=top.filter(([key])=>chatProvider(key)!=="Codex"),base=sumOf(lit,claude);
-        const codexShown=top.some(([key])=>chatProvider(key)==="Codex"&&lit.get(key));
+        // All Claude use counts, in named chats or not.
+        const claude=facts.filter(f=>f.p==="Claude"),base=claude.reduce((a,f)=>a+g(f),0),past=claude.filter(longRow).reduce((a,f)=>a+g(f),0);
         // "<1%" here: "under 1%" is cut off beside the title.
-        if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of ${codexShown?"Claude":"these chats'"} ${cost?"cost":"use"}&#10;with over 100K of context">${C.pct(sumOf(litLong,claude)/base).replace("under ","&lt;")} past 100K</span>`;
-        // "100%" is cut off beside the title, and "All" is only said when it is all.
-        const share=sumOf(lit,top)/(C.sum(lit)||1),shown=new Set(top.map(([key])=>key)),complete=[...lit].every(([key,n])=>!(n>0)||shown.has(key));
-        return `<b>${complete?"All":C.pct(Math.min(share,.99)).replace("under ","&lt;")}</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
+        if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of Claude ${cost?"cost":"use"}&#10;with over 100K of context">${C.pct(past/base).replace("under ","&lt;")} past 100K</span>`;
+        return `<b>All</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
       }};
   }
 
@@ -559,24 +512,30 @@ const InsightsPage=(()=>{
   // One line per model and kind, as thick as its spend. Names and amounts are plain text at its ends.
   const LINE=3,LIGHTS=7,LIGHT_MS=2300,LIGHT_GAP=170,TAIL=120;
   let light=null,lineFrame=0,hoverWork=false,fresh=true,flows=[],span=[0,0];
+  // What of a Haiku 5.5 figure was spent past 100K of context, where it costs more; null when none is known.
+  function haikuPast(o,s){
+    const mine=weight(s),g=narrowedBy(o.sels),rows=o.rows.filter(f=>longRow(f)&&/haiku\D*5\D?5/i.test(f.m)),v=rows.reduce((a,f)=>a+value(f)*mine(f)*g(f),0);
+    return v>0?fmt(v)+(floor(rows)?"+":""):null;
+  }
   function workPanel(w){
     const m=M(),jobs=m.jobs,tagged=m.tagged,results=tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
-    const key=f=>modelKeyOf(f)+"|"+kindKeyOf(f),edges=C.group(facts,key,value),byModel=C.group(facts,modelKeyOf,value),byKind=C.group(facts,kindKeyOf,value);
+    const key=f=>f.m+"|"+f.k,edges=C.group(facts,key,value),byModel=C.group(facts,f=>f.m,value),byKind=C.group(facts,f=>f.k,value);
     // A model or kind whose use is all unpriced has no amount to draw but keeps its block, marked "unpriced".
-    for(const f of facts)if(f.t>0)for(const[map,k]of [[byModel,modelKeyOf(f)],[byKind,kindKeyOf(f)]])if(!map.has(k))map.set(k,0);
-    // By spend; the rows that stand for "everything else" come last.
-    const rest=k=>k==="~"||k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
+    for(const f of facts)if(f.t>0)for(const[map,k]of [[byModel,f.m],[byKind,f.k]])if(!map.has(k))map.set(k,0);
+    // By spend; work of no known kind comes last.
+    const rest=k=>k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
     const mo=order(byModel),ko=order(byKind);
-    // Listed out, the models take as many rows as they need, plus one to fold them again.
-    const open=unfolded&&Boolean(others.m),modelRows=mo.length+(open?1:0),size=list=>list===mo?modelRows:list.length;
-    // Column names sit in a line of their own above the rows.
-    const rcol=results&&!nar&&w>=640,rows=Math.max(modelRows,ko.length),HEAD=nar?0:20,H=nar?rows*40:open?Math.max(CAP,rows)*27:CAP*27,pitch=nar?40:Math.min(38,H/rows),bh=nar?34:22;
+    // Column names stay put above the rows, which scroll once they are more than fit. A Haiku row with use past 100K has a second line.
+    const rcol=results&&!nar&&w>=640,rows=Math.max(mo.length,ko.length),HEAD=20,bh=nar?34:22;
+    const pastRows=new Set(mo.filter(n=>haikuPast({rows:facts.filter(f=>f.m===n),sels:[]},"m:"+n))),more=pastRows.size*PAST,fits=!nar&&rows<=CAP;
+    const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):27,tall=names=>names.length*pitch+(names===mo?more:0),H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
     const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0;
     const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?ENDW+jw:0,x1=w-kw-(rw?rw+14:0);
-    // The shorter side sits centred against the longer one.
-    const top=(list,n)=>HEAD+(H-size(list)*pitch)/2+list.indexOf(n)*pitch+(pitch-bh)/2,cy=(list,n)=>top(list,n)+bh/2;
-    const providerOf=n=>n==="~"?null:providerOfModel(n);
+    // The shorter side sits centred against the longer one, or starts level with it when they scroll.
+    const spots=new Map([mo,ko].map(names=>{let y=(H>VIEW?0:(H-tall(names))/2)+(pitch-bh)/2;return [names,new Map(names.map(n=>{const at=y;y+=pitch+(names===mo&&pastRows.has(n)?PAST:0);return [n,at];}))];}));
+    const top=(names,n)=>spots.get(names).get(n),cy=(list,n)=>top(list,n)+bh/2;
+    const providerOf=providerOfModel;
     // Lines leave and arrive in the order of the row at the other end, so they do not cross at a name.
     const list=[...edges].filter(e=>e[1]>0).map(([k,v])=>{const[a,b]=k.split("|");return {k,a,b,v,c:providerOf(a)};}).sort((a,b)=>b.v-a.v),big=list[0]?.v||1;
     const thick=v=>Math.max(.9,v/big*LINE);
@@ -587,34 +546,32 @@ const InsightsPage=(()=>{
     }};
     ports("a","b",mo,ko,"p");ports("b","a",ko,mo,"q");
     span=[lw,x1];
-    const cx=(lw+x1)/2,wires=new Map(list.map(e=>[e.k,{...e,d:`M${lw} ${e.p}C${cx} ${e.p} ${cx} ${e.q} ${x1} ${e.q}`}]));
+    const cx=(lw+x1)/2,line=(p,q)=>`M${lw} ${p}C${cx} ${p} ${cx} ${q} ${x1} ${q}`,wires=new Map(list.map(e=>[e.k,{...e,d:line(e.p,e.q)}]));
     // A floor's "+" sits in the gap beside the figures, so digits and names stay put. Without results the kinds end at the edge.
     const hangs=t=>!nar&&(t==="m"||rcol);
     const block=(names,t,x,bw)=>names.map(n=>{
-      const y=top(names,n),name=t==="m"?modelLabel(n):kindLabelOf(n),own=facts.filter(f=>(t==="m"?modelKeyOf:kindKeyOf)(f)===n),tail=t==="k"?cw:0,max=Math.floor((bw-tail-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
+      const y=top(names,n),name=n,own=facts.filter(f=>(t==="m"?f.m:f.k)===n),tail=t==="k"?cw:0,max=Math.floor((bw-tail-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
       // A narrow column too small for both keeps the count in the tooltip.
       const agents=t==="k"&&m.agents&&(!nar||bw>=120)?`<text class="ct e2" x="${x+bw}" y="${y+(nar?32:16)}"></text>`:"";
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"${n==="~"&&t==="m"?' aria-expanded="false"':""}><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${agents}</g>`;
+      return `<g class="lb" data-s="${t}:${esc(n)}"><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh+(t==="m"&&pastRows.has(n)?PAST:0)}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${t==="m"&&pastRows.has(n)?`<text class="x hp" x="${x}" y="${y+(nar?47:32)}"></text>`:""}${agents}</g>`;
     }).join("");
-    const lessY=HEAD+(H-modelRows*pitch)/2+mo.length*pitch+(pitch-bh)/2;
-    const less=open?`<g class="i-fold" data-i="fold" tabindex="0" role="button" aria-expanded="true" aria-label="Show fewer models"><rect class="hit" x="0" y="${lessY}" width="${lw-10}" height="${Math.max(24,bh)}"/><text x="0" y="${lessY+16}">Show fewer</text></g>`:"";
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
     const inks=[null,...PROVIDERS].map((p,i)=>`<linearGradient id="i-ink-${i}" gradientUnits="userSpaceOnUse" x1="${lw}" x2="${x1}" y1="0" y2="0">${[[0,.15],[.16,1],[.84,1],[1,.15]].map(([at,o])=>`<stop offset="${at}" style="stop-color:${p?colorOf(p):"#98a3c7"};stop-opacity:${o}"/>`).join("")}</linearGradient>`).join("");
-    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join("");
+    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join(""),headLine=nar?"":svg(heads,w,HEAD);
     // Small flows are drawn first and fainter, so the big ones read at a glance.
-    const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.42+.58*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
-      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10)+less+heads,w,H+HEAD);
+    const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.2+.8*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
+      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10),w,H);
     // How each kind's jobs ended, in figures under the column names.
-    const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>kindKeyOf(j)===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
+    const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>j.k===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>tot(count(k,()=>true))):[];
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
     const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px">${ENDED.map(([,color,edge])=>`<b class="${color}" style="right:${ENDW-edge}px"></b>`).join("")}${jw?`<em class="pj" style="right:${ENDW+14}px"></em>`:""}</div>`).join(""):"";
     // Parts of an answer do not narrow jobs.
     const matches=sels=>{const g=narrowedBy(sels.filter(p=>kindOfSel(p)!=="x"));return j=>g(j)>0;};
     // A lead never reports a result, so it isn't one that is missing.
-    const each=(k,on)=>C.perJob(jobs.filter(j=>kindKeyOf(j)===k&&(j.end||j.k!=="Lead")&&on(j)),cost),eachText=p=>p.value==null?"unpriced":fmt(p.value)+(p.atLeast?"+":"");
+    const each=(k,on)=>C.perJob(jobs.filter(j=>j.k===k&&(j.end||j.k!=="Lead")&&on(j)),cost),eachText=p=>p.value==null?"unpriced":fmt(p.value)+(p.atLeast?"+":"");
     const jobText=p=>`${p.done} finished, ${p.failed} not${p.none?`, ${p.none} no result`:""}`;
     // Where more than a fifth of the jobs have no result, the figure rests on the others, so the page says so.
     const gaps=p=>p.none>.2*(p.done+p.failed+p.none);
@@ -622,9 +579,22 @@ const InsightsPage=(()=>{
     const reviewText=(v,short)=>`${short?"":"Problems found: "}<span class="red">${v[0]} serious</span>, ${v[1]} medium, ${v[2]} minor`;
     const counts=a=>[[a[0],"grn","done"],[a[1],"yel","to fix"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
     return {
-      title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`<div class="wk">${flow}${resultRows}</div>`,
+      title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`${headLine}<div class="sc" data-sc="flow" style="height:${VIEW}px"><div class="wk">${flow}${resultRows}</div></div>`,
+      // How far a side moves for each pixel scrolled: the shorter one less, so both reach their ends together.
+      speed:(t,box)=>{const view=box.clientHeight,room=box.scrollHeight-view;return room>0?Math.max(0,tall(t==="k"?ko:mo)-view)/room:0;},
+      follow(box){
+        const shift=t=>+(box.scrollTop*(1-this.speed(t,box))).toFixed(1),dm=shift("m"),dk=shift("k");
+        if(box.scrollHeight<=box.clientHeight||this.at===dm+"|"+dk)return;
+        this.at=dm+"|"+dk;
+        for(const e of $$(".lb",box))e.setAttribute("transform",`translate(0 ${e.dataset.s[0]==="m"?dm:dk})`);
+        for(const e of $$(".rs",box))e.style.transform=`translateY(${dk}px)`;
+        for(const r of wires.values())r.d=line(r.p+dm,r.q+dk);
+        for(const e of $$('g[data-s^="r:"]',box)){const r=wires.get(arg(e.dataset.s));for(const p of $$("path",e))p.setAttribute("d",r.d);}
+        for(const r of flows)r.d=wires.get(r.k).d;
+        $$(".i-fl>g",box).forEach((e,i)=>{for(const p of $$("path",e))p.setAttribute("d",flows[i].d);});
+      },
       say(s,short){
-        const t=kindOfSel(s);if(!results||(t!=="k"&&t!=="r"))return "";
+        const t=kindOfSel(s);if(short&&t==="m")return haikuPast(own(s),s)?'<span class="pe">past 100K costs 5× as much</span>':"";if(!results||(t!=="k"&&t!=="r"))return "";
         const other=matches(own(s).sels),mine=weight(s),on=j=>other(j)&&mine(j)>0;
         const v=found(on),ended=t==="k"?counts(count(arg(s),other)):"";
         // The tooltip has room for one: the worst finding, or the worst way a job ended.
@@ -639,7 +609,7 @@ const InsightsPage=(()=>{
         return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} serious</span>, ${v[1]} medium, ${v[2]} minor`:ended&&", "+ended;
       },
       paint(g,kept){
-        const lit=C.group(facts,key,g),mm=C.group(facts,modelKeyOf,g),kk=C.group(facts,kindKeyOf,g);
+        const lit=C.group(facts,key,g),mm=C.group(facts,f=>f.m,g),kk=C.group(facts,f=>f.k,g);
         // A partly chosen flow lights that share of its thickness.
         for(const e of $$("[data-r]",this.el)){
           const r=wires.get(e.dataset.r),v=lit.get(e.dataset.r)||0;
@@ -649,12 +619,13 @@ const InsightsPage=(()=>{
         flows=C.rank(lit).filter(x=>x[1]>0&&wires.has(x[0])).slice(0,LIGHTS).map(([k])=>({...wires.get(k),w:thick(wires.get(k).v)}));
         if(hoverWork&&!play&&before!==flows.map(r=>r.d).join())pulse(Infinity);
         for(const e of $$(".lb",this.el)){
-          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,all=facts.filter(f=>(model?modelKeyOf:kindKeyOf)(f)===n);
+          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,all=facts.filter(f=>(model?f.m:f.k)===n);
           e.classList.toggle("no",!v&&(kept||!unpriced(all)));
           const o=own(id),{money,more}=figure(o),agents=agentsOf(id,o),slot=$(".ct",e);
           $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);const p=!model&&jw?each(n,matches(o.sels)):null;
           describe(e,money,more,[agents,p?.done?`${eachText(p)} per finished job, ${jobText(p)}`:""].filter(Boolean).join(", "));
           if(slot)slot.textContent=agents;
+          const line=$(".hp",e);if(line){const past=haikuPast(o,id);line.textContent=past?`${past} ${nar?"":"of it "}past 100K`:"";if(past)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${past} of it past 100K of context, which costs 5 times as much`);}
         }
         const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
@@ -673,16 +644,16 @@ const InsightsPage=(()=>{
         const work=pins.filter(p=>p[0]==="k"||p[0]==="r");
         const v=found(on),reviews=results&&work.length&&work.every(p=>p.endsWith("Review"))&&tot(v)>0;
         // The columns already say how jobs ended, so the head says what the reviews found.
-        const serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(kindKeyOf))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
+        const serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(j=>j.k))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
         const said=[reviews?reviewText(v,narrow||open>0):serious?`Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
           open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"Nothing per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
         if(results)return counts(ended)||"No finished jobs";
         if(!b)return "";
-        if(pins.some(p=>p[0]==="m"))return `Mostly <b>${esc(kindLabelOf(b[0]))}</b>`;
-        if(nar)return `Mostly <b>${esc(modelLabel(a[0]))}</b>`;
-        const doing=C.rank(C.group(facts.filter(f=>modelKeyOf(f)===a[0]),kindKeyOf,g))[0]?.[0];
-        return `Mostly <b>${esc(modelLabel(a[0]))}</b>${doing&&doing!=="Other"&&doing!=="~"?`, on ${esc(kindLabelOf(doing).toLowerCase())}`:""}`;
+        if(pins.some(p=>p[0]==="m"))return `Mostly <b>${esc(b[0])}</b>`;
+        if(nar)return `Mostly <b>${esc(a[0])}</b>`;
+        const doing=C.rank(C.group(facts.filter(f=>f.m===a[0]),f=>f.k,g))[0]?.[0];
+        return `Mostly <b>${esc(a[0])}</b>${doing&&doing!=="Other"?`, on ${esc(doing.toLowerCase())}`:""}`;
       }};
   }
   // ---- the light in the lines: a soft streak runs along each of the largest chosen flows, from model to work
@@ -731,10 +702,8 @@ const InsightsPage=(()=>{
   }
   function modelsOff(){
     const list=(M().modelTotals||[]).map(m=>({name:m.name,provider:m.provider,v:cost?m.usd:m.t,partial:m.partial})).filter(m=>m.v==null||m.v>0).sort((a,b)=>(b.v||0)-(a.v||0));
-    const folds=list.length>CAP,open=folds&&unfolded,shownRows=open?list.slice():list.slice(0,CAP);
-    if(folds&&!open)shownRows[CAP-1]={fold:true,name:"Other models",provider:null,v:list.slice(CAP-1).reduce((a,m)=>m.v==null?a:(a||0)+m.v,null),partial:list.slice(CAP-1).some(m=>m.partial||m.v==null)};
-    const max=Math.max(...shownRows.map(m=>m.v||0),1e-9);
-    const html=`<div class="i-totals">${shownRows.map(m=>`<div><span style="color:${textOf(m.provider)}">${m.fold?'<button type="button" class="i-less" data-i="fold" aria-expanded="false">Other models</button>':esc(m.name)}</span><i><u style="width:${(m.v||0)/max*100}%;--c:${colorOf(m.provider)}"></u></i><b>${m.v==null?"unpriced":(cost&&m.partial?"at least ":"")+fmt(m.v)}</b></div>`).join("")}${open?'<button type="button" class="i-less" data-i="fold" aria-expanded="true">Show fewer</button>':""}</div>`;
+    const max=Math.max(...list.map(m=>m.v||0),1e-9);
+    const html=`<div class="sc" data-sc="models" style="height:${VIEW+20}px"${list.length>CAP?' tabindex="0" role="group" aria-label="Models"':""}><div class="i-totals">${list.map(m=>`<div><span style="color:${textOf(m.provider)}">${esc(m.name)}</span><i><u style="width:${(m.v||0)/max*100}%;--c:${colorOf(m.provider)}"></u></i><b>${m.v==null?"unpriced":(cost&&m.partial?"at least ":"")+fmt(m.v)}</b></div>`).join("")}</div></div>`;
     return {title:"Models",cols:1,html,say:()=>"",paint:()=>""};
   }
 
@@ -809,15 +778,20 @@ const InsightsPage=(()=>{
   const groupsOf=sels=>{const m=new Map();sels.forEach((p,i)=>{const d=C.dim(p);if(!m.has(d))m.set(d,[]);m.get(d).push([p,i]);});return [...m.values()];};
   // In plain words: "or" within one dimension, "only" before each further one. While replaying there is nothing to remove.
   const chosen=()=>groupsOf(pins).map(g=>g.map(([p,i])=>play?`<span>${esc(label(p))}</span>`:`<button type="button" class="i-chip" data-i="drop" data-drop="${i}" aria-label="Remove ${esc(label(p))}"><span>${esc(label(p))}</span></button>`).join("<em>or</em>")).join("<em>only</em>");
-  // Two notes under the parts: how much of the output was thinking, and what coming back after a break cost.
-  function underParts(mine,g){
-    const think=C.thinking(mine),b=M().breaks,rows=b?b.rows.filter(f=>g(f)>0):[],known=rows.filter(f=>!cost||f.usd!=null),v=known.reduce((a,f)=>a+value(f)*g(f),0),share=b?.requests?b.tracked/b.requests:0;
-    // A model with only a base price makes its breaks a floor as well.
-    const base=cost&&rows.some(r=>facts.some(f=>f.m===r.m&&f.flags&2));
-    const said=mine.reduce((a,f)=>a+f.thinkOf,0),out=mine.reduce((a,f)=>a+(f.tok?f.tok[0]:0),0),times=rows.reduce((a,f)=>a+f.n,0);
-    return `<div style="flex-basis:${partShare}%">`+(think==null?"":`<span tabindex="0" data-i="thinking" data-tip="Output spent thinking&#10;${said<out*.995?`known for ${C.pct(said/out)} of the output`:"known for all of the output"}">${C.pct(think)} thinking</span>`)+"</div>"
-      // Until most requests carry the count, the figure is only a floor.
-      +(v>0?`<span tabindex="0" data-i="breaks" data-tip="Old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}&#10;Claude only, ${C.pct(share)} checked">${fmt(v)}${share<.8||known.length<rows.length||base?"+":""} after breaks over 1 hour</span>`:"");
+  // What a part's tooltip adds: how much of the output was thinking, and what coming back after a break cost.
+  // full: the whole of it, for a screen reader.
+  function partSaid(i,full=false){
+    const g=narrowedBy(pins.filter(p=>kindOfSel(p)!=="x")),mine=facts.filter(f=>g(f)>0);
+    if(i===0){
+      const think=C.thinking(mine);if(think==null)return "";
+      const said=mine.reduce((a,f)=>a+f.thinkOf,0),out=mine.reduce((a,f)=>a+(f.tok?f.tok[0]:0),0);
+      return `${C.pct(think)} thinking${said<out*.995?`, known for ${C.pct(said/out)}${full?" of the output":""}`:""}`;
+    }
+    const b=M().breaks;if(i!==1||!b)return "";
+    const rows=b.rows.filter(f=>g(f)>0),known=rows.filter(f=>!cost||f.usd!=null),v=known.reduce((a,f)=>a+value(f)*g(f),0),share=b.requests?b.tracked/b.requests:0,times=rows.reduce((a,f)=>a+f.n,0);
+    // A model with only a base price makes its breaks a floor as well. Until most requests carry the count, so is the figure.
+    const base=cost&&rows.some(r=>facts.some(f=>f.m===r.m&&f.flags&2)),plus=share<.8||known.length<rows.length||base;
+    return v>0?`${fmt(v)}${plus?"+":""} after breaks over ${full?`1 hour, old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}, Claude only, ${C.pct(share)} checked`:"1h"}`:"";
   }
   // New words for a note keep the focus that was on it.
   function rewrite(el,html){
@@ -842,11 +816,10 @@ const InsightsPage=(()=>{
       C.r100(part).forEach((p,i)=>{$$(".i-px b",root)[i].textContent=p+"%";});fit();
       $$(".i-px div",root).forEach((e,i)=>e.classList.toggle("no",!litPart[i]));
     }
-    const under=$(".i-under",root);if(under)rewrite(under,underParts(mine,whole));
+    $$(".i-px [data-s]",root).forEach((e,i)=>e.setAttribute("aria-label",[PART[i],partSaid(i,true)].filter(Boolean).join(", ")));
     const me=new Set(pins);
     for(const p of pins){
       if(p[0]==="r"){const[m,k]=arg(p).split("|");me.add("m:"+m);me.add("k:"+k);}
-      if(p[0]==="m"&&folded.m?.has(arg(p)))me.add("m:~");
     }
     $$("[data-s]",root).forEach(e=>e.classList.toggle("me",me.has(e.dataset.s)));
     const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
@@ -859,7 +832,7 @@ const InsightsPage=(()=>{
     const tail=kept
       // A narrow line has no room for the names beside the total, so they and the note go under it.
       ?`${share}${narrow?`<span class="i-sel">${name}${part}</span>`:part+name}${clear}`
-      :`<span>${esc(unit(facts))}</span>${note()}${planHTML()}`;
+      :`<span class="i-unit">${esc(unit(facts))}</span>${note()}${planHTML()}`;
     hl.innerHTML=`<b>${empty?"No match":unknown?"unpriced":fmt(v)+(more?"+":"")}</b>`+(empty?'<span>No usage has all of these</span>':"")+tail;
     if(empty){cancelAnimationFrame(countFrame);countFrame=0;shown=0;}else if(!unknown)count(v,more?"+":"");
     // What the pointer is on may be gone, or a price may have nothing left to say.
@@ -869,7 +842,6 @@ const InsightsPage=(()=>{
   }
   // A kept item's value is already in the total, so its own panel says where it ranks.
   function place(s,id){
-    if(panels[id].place)return panels[id].place(s);
     const t=kindOfSel(s),key={b:f=>f.i,c:f=>f.c,s:f=>f.i+"_"+f.q,q:f=>f.q}[t],ranked=C.rank(C.group(facts,key,value));
     const n=ranked.findIndex(x=>String(x[0])===arg(s))+1;
     if(!n)return "";
@@ -878,8 +850,7 @@ const InsightsPage=(()=>{
     const extra=panels[id].say?.(s)||"";
     return lead+what+(t==="c"?narrow?", "+extra.replace("Size","size"):"":extra);
   }
-  // A head too long for its panel drops the busiest part of the day; the white row label still shows it.
-  const head=(id,html)=>{const el=panels[id]?.el,a=el&&$(".i-a",el);if(!a)return;rewrite(a,html??panels[id].a??"");if(a.scrollWidth>a.clientWidth)$(".i-busy",a)?.remove();};
+  const head=(id,html)=>{const a=panels[id]?.el&&$(".i-a",panels[id].el);if(a)rewrite(a,html??panels[id].a??"");};
   // The pointer or keyboard preview of one item: its own figures in one small tooltip. Nothing else changes.
   let tipAt=null;
   function tipHTML(item){
@@ -887,7 +858,7 @@ const InsightsPage=(()=>{
     const extra=(panels[item.closest(".i-p")?.dataset.id]?.say?.(s,true)||"").replace(/^, /,"");
     // A count already beside the row is not said again, and a part of an answer shows its own share.
     const agents=item.classList.contains("rs")||$(".ct",item)?.textContent?"":agentsOf(s,o);
-    const name=label(s),figureText=money+(more?"+":""),facts=[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",part?PART_FACT[+arg(s)]+($(".sh,.brk",item)?", drawn short":""):"",agents,extra].filter(Boolean).slice(0,2);
+    const said=part?partSaid(+arg(s)):"",name=label(s),figureText=money+(more?"+":""),facts=said?[esc(said)]:[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",part?PART_FACT[+arg(s)]+($(".sh,.brk",item)?", drawn short":""):"",agents,extra].filter(Boolean).slice(0,2);
     // A tooltip that only says what the item already shows is left out.
     if(!facts.length&&item.textContent.includes(name)&&item.textContent.includes(figureText))return "";
     return tipMarkup(name,figureText,facts);
@@ -920,6 +891,21 @@ const InsightsPage=(()=>{
     if(el===hovered){tipPlace();return;}
     hovered=el;
     if(el)tipShow();else{const tip=root&&$(".i-tip",root);if(tip)tip.hidden=true;}
+  }
+  // A list was scrolled: its fade goes at the end, and the lines follow their rows.
+  function scrolled(box){
+    box.classList.toggle("end",box.scrollTop+box.clientHeight>=box.scrollHeight-2);
+    if(box.dataset.sc==="flow")panels.work?.follow?.(box);
+  }
+  // Bring a focused row into view, clear of the fade. A line is shown by its model's row.
+  function reveal(el){
+    const box=el.closest(".sc"),scale=root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1,t=kindOfSel(el.dataset.s);
+    const off=(view,e,pad)=>{const a=view.getBoundingClientRect(),b=e.getBoundingClientRect();return (b.top<a.top?b.top-a.top-3:Math.max(0,b.bottom+pad*scale-a.bottom))/scale;};
+    if(box){
+      const row=t==="r"?$$(".lb",box).find(e=>e.dataset.s==="m:"+arg(el.dataset.s).split("|")[0])||el:el,speed=box.dataset.sc==="flow"?panels.work.speed(t,box):1,by=off(box,row,15);
+      if(by&&speed){box.scrollTop+=by/speed;scrolled(box);ours=[box,box.scrollTop];}
+    }
+    const by=t==="r"?0:off(host,el,4);if(by)host.scrollTop+=by;
   }
   function roving(el){
     $$("[data-s]:not(.rs)",el).forEach((e,i)=>{e.setAttribute("tabindex",i?"-1":"0");e.setAttribute("role","button");e.setAttribute("aria-label",label(e.dataset.s));});
@@ -1017,15 +1003,8 @@ const InsightsPage=(()=>{
   function wakeLight(){if(!lightFrame&&root&&typeof requestAnimationFrame==="function")lightFrame=requestAnimationFrame(lightStep);}
 
   // ---- input
-  // "Other models" opens in place to list them, and closes again. It is not a filter.
-  function expand(){
-    unfolded=!unfolded;over(null);draw(0);
-    // The page scrolls once the list is longer; show what just appeared.
-    if(unfolded)host.scrollTo?.({top:host.scrollHeight,behavior:still()?"auto":"smooth"});
-  }
   const relight=()=>pulse(hoverWork?Infinity:1);
   function pick(s,target){
-    if(s==="m:~"){expand();return;}
     if(!pins.includes(s)&&!valid(s))return;
     pins=C.toggle(pins,s);remember();
     const box=target?.getBoundingClientRect?.();
@@ -1057,14 +1036,11 @@ const InsightsPage=(()=>{
   function bind(el){
     el.addEventListener("click",event=>{
       if(!root||!panels.days)return;
-      const all=event.target.closest("[data-i=all]"),chip=event.target.closest("[data-i=drop]"),fold=event.target.closest("[data-i=fold]");
+      const all=event.target.closest("[data-i=all]"),chip=event.target.closest("[data-i=drop]");
       const item=event.target.closest("[data-s]"),other=event.target.closest("button");
       if(play){stop();if(all||(!other&&!item))return;}
       if(all){clearPins();return;}
       if(chip){drop(+chip.dataset.drop,chip);return;}
-      if(fold){expand();return;}
-      const tab=event.target.closest(".i-tab");
-      if(tab){const next=tab.dataset.i==="longest";if(next!==longest){longest=next;draw(0);}return;}
       if(other)return;
       if(drag===2){drag=0;return;}
       if(item){const s=event.pointerType==="touch"&&item.dataset.s[0]==="s"?"b:"+parseInt(arg(item.dataset.s),10):item.dataset.s;pick(s,item);}
@@ -1086,11 +1062,9 @@ const InsightsPage=(()=>{
     // Scrolling moves the item away from its tooltip; the browser reports what is under the pointer afterwards.
     host.addEventListener?.("scroll",()=>{if(hovered)over(null);},{passive:true});
     document.addEventListener?.("visibilitychange",()=>{if(document.hidden&&panels.days)rest();});
-    el.addEventListener("focusin",event=>{if(root&&event.target.matches?.("[data-s]:focus-visible,[data-tip]:focus-visible"))over(event.target);});
+    el.addEventListener("focusin",event=>{if(root&&event.target.matches?.("[data-s]:focus-visible,[data-tip]:focus-visible")){if(event.target.dataset.s)reveal(event.target);over(event.target);}});
     el.addEventListener("focusout",()=>{if(root)over(null);});
     el.addEventListener("keydown",event=>{
-      const fold=event.target.closest("g[data-i=fold]");
-      if(fold&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.stopPropagation();expand();return;}
       const item=event.target.closest("[data-s]");if(!item||!panels.days)return;
       if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();pick(item.dataset.s,item);return;}
       const group=item.closest(".i-p,.i-hero"),list=$$("[data-s]:not(.rs)",group),i=list.indexOf(item),up=panels[group.dataset.id]?.cols||1;
@@ -1098,7 +1072,7 @@ const InsightsPage=(()=>{
       if(!step)return;
       event.preventDefault();event.stopPropagation();
       const next=list[i+step];
-      if(next){item.setAttribute("tabindex","-1");next.setAttribute("tabindex","0");next.focus();}
+      if(next){item.setAttribute("tabindex","-1");next.setAttribute("tabindex","0");next.focus({preventScroll:true});}
     });
     const follow=document.getElementById?.("dashboard-view")||el;
     follow.addEventListener("pointermove",event=>{if(still()||event.pointerType==="touch")return;pointer={x:event.clientX,y:event.clientY};wakeLight();});
@@ -1117,7 +1091,7 @@ const InsightsPage=(()=>{
 
   // ---- draw
   const TIPBOX='<div class="i-tip" role="tooltip" aria-hidden="true" hidden></div>';
-  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h">${p.tabs?`<span class="t" role="group" aria-label="Chats by">${p.tabs}</span>`:`<span class="t">${esc(p.title)}</span>`}<span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
+  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h"><span class="t">${esc(p.title)}</span><span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
   function skeleton(){
     const blank=(id,title,full)=>panel(id,{title,html:""},full);
     return `<div class="iw loading" aria-busy="true"><div class="i-hero dash-hero dash-hero-loading"><div class="i-hl"><b class="i-blank" aria-hidden="true"></b></div></div><div class="i-g">${blank("days","Each day")}${blank("chats","Chats")}${blank("work","Models, work and results",true)}</div></div>`;
@@ -1127,7 +1101,10 @@ const InsightsPage=(()=>{
     waiting=null;
     if(!host||!view)return;
     const active=host.contains?.(document.activeElement)?document.activeElement:null,focused=active?.dataset?.s,keptButton=active?.dataset?.i,onHint=active?.dataset?.tip;
-    hovered=null;
+    hovered=null;ours=null;
+    // New data keeps each list where it was; another range or unit starts at the top.
+    if(root)for(const box of $$(".sc",root))lists.set(box.dataset.sc,box.scrollTop);
+    const listsNow=[view.mode,view.range,cost].join();if(listsNow!==listsFor){lists=new Map();listsFor=listsNow;}
     const glow=new Map(lights.map(s=>[s.el.dataset?.id,s]));
     drawn={M:view.M,key:keyOf(view),frame:keyOf(view,null)};
     lastWidth=host.clientWidth||0;width=(lastWidth||720)-32;narrow=width<600;panels={};lights=[];
@@ -1135,11 +1112,6 @@ const InsightsPage=(()=>{
     facts=M().facts;total=facts.reduce((a,f)=>a+value(f),0);
     const byProvider=C.group(facts,f=>f.p,f=>f.t);
     providers=[...PROVIDERS.filter(p=>byProvider.has(p)),...[...byProvider.keys()].filter(p=>!PROVIDERS.includes(p))];
-    // Past five models or five kinds, the smallest share one row.
-    // Review always keeps its own row: it carries what the reviews found.
-    const fold=key=>{const ranked=C.rank(C.group(facts,key,f=>f.t));if(ranked.length<=CAP)return null;const i=ranked.findIndex(x=>x[0]==="Review");if(i>=CAP-1)ranked.splice(CAP-2,0,...ranked.splice(i,1));return new Set(ranked.slice(CAP-1).map(x=>x[0]));};
-    others={m:view.mode==="full"?fold(f=>f.m):null,k:view.mode==="full"?fold(f=>f.k):null};
-    folded={m:unfolded?null:others.m,k:others.k};
     restorePins();
     const state=`iw${narrow?" nar":""}`;
     if(!facts.some(f=>f.t>0)){
@@ -1149,17 +1121,17 @@ const InsightsPage=(()=>{
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
-    panels={days:daysPanel(half),chats:full?longest?longestPanel():chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
+    panels={days:daysPanel(half),chats:full?chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
     const values=C.group(facts,f=>f.p,value);
     partBase=full?PART.map((_,i)=>facts.reduce((a,f)=>a+value(f)*C.weight("x:"+i,cost)(f),0)):[0,0,0];
     const bar=(cls,s,flex,color,extra="")=>`<i ${s?`data-s="${esc(s)}" `:""}style="flex:${flex} 1 0;--c:${color}"><u></u>${extra}</i>`;
     // Cached input is most of every range, so past half the bar it is drawn shorter, marked and said; the figures stay true.
-    const drawnPart=C.drawnShares(partBase),widths=drawnPart.widths.map(x=>+(x*100).toFixed(3));partShare=widths[0];
+    const drawnPart=C.drawnShares(partBase),widths=drawnPart.widths.map(x=>+(x*100).toFixed(3));
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${M().range==="24h"&&!M().hourly?"today":RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
       +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART[i]} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
-      +(full?'<div class="i-under"></div>':"")+`</div>`;
+      +`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div>${TIPBOX}</div>`;
     root=host.firstElementChild;
     if(!root)return;
@@ -1169,6 +1141,14 @@ const InsightsPage=(()=>{
     // The new page starts in its final state: nothing transitions up from unset values.
     root.classList.add("built");
     paint();
+    for(const box of $$(".sc",root)){
+      box.scrollTop=lists.get(box.dataset.sc)||0;scrolled(box);
+      box.addEventListener("scroll",()=>{
+        scrolled(box);
+        // The row a key moved to keeps its tooltip; any other scroll moves the item away from it.
+        if(ours?.[0]===box&&Math.abs(ours[1]-box.scrollTop)<1)tipPlace();else if(hovered&&box.contains(hovered))over(null);
+      },{passive:true});
+    }
     void root.offsetWidth;root.classList.remove("built");
     if(how)intro={open:how===2,t0:clockNow()};
     if(intro){const at=clockNow()-intro.t0;if(at<INTRO_MS)enter(intro.open,how?0:at);else intro=null;}
@@ -1177,9 +1157,7 @@ const InsightsPage=(()=>{
     else if(light)dress();
     else if(hoverWork)pulse(Infinity);
     replayButton();wakeLight();
-    if(keptButton==="fold")($("[data-i=fold]",root)||$('[data-s="m:~"]',root))?.focus();
-    else if(focused==="m:~"&&unfolded)$("[data-i=fold]",root)?.focus();
-    else if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus();
+    if(focused!=null)$$("[data-s]",root).find(e=>e.dataset.s===focused)?.focus({preventScroll:true});
     else if(keptButton&&$(`[data-i=${keptButton}]`,root))$(`[data-i=${keptButton}]`,root).focus();
     else if(onHint!=null)refocusHint(onHint);
   }
@@ -1222,7 +1200,7 @@ const InsightsPage=(()=>{
     if(play){cancelAnimationFrame(play);play=0;}
     kept=[];
     cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);countFrame=0;
-    pins=[];stamps=new Map();unfolded=false;hovered=null;pointer=null;wave=null;shown=0;
+    pins=[];stamps=new Map();lists=new Map();hovered=null;pointer=null;wave=null;shown=0;
   }
   // ---- the header's and Settings' tooltips: the page's own look, under the control (above when there is no room)
   function chromeTips(view){
