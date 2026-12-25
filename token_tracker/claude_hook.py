@@ -8,6 +8,11 @@ must not be able to slow down or break a Claude session.
 Privacy: only the fields in ``_build_record`` are ever written. Prompt text,
 tool inputs and outputs, messages, file names and full paths are never kept.
 Nothing is written unless the user's consent marker exists.
+
+On Windows an installed Branchglance.exe records events itself (ClaudeHook in
+scripts/launcher/Branchglance.cs); this module serves macOS, Linux, source checkouts and older
+launchers, and is the reference for that class. The launcher can be newer than the release that
+reads the lines: fields may be added, never renamed, and always in both files.
 """
 
 from __future__ import annotations
@@ -160,7 +165,7 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
 _MODEL = re.compile(r"claude-[a-z0-9.\-]{1,48}")
 _AGENT_TYPE = re.compile(r"[A-Za-z0-9_\-]{1,40}")
 _LEAF_MAX = 48
-_T3_SCRATCH = re.compile(r"/\.t3/scratch/[^/]+$", re.I)
+_T3_SCRATCH = re.compile(r"/\.t3/scratch/[^/]+$", re.I | re.A)
 _LEAF = re.compile(r"[A-Za-z0-9 _.+\-]+")  # folder name: no shell or control characters
 _ENUMS = {
     "source": {"startup", "resume", "clear", "compact", "fork", "other"},
@@ -331,7 +336,7 @@ def workspace_label(cwd: Any) -> str | None:
     if not isinstance(cwd, str) or not cwd.strip():
         return None
     text = cwd.strip().replace("\\", "/").rstrip("/")
-    drive = text[:2] if len(text) >= 2 and text[1] == ":" and text[0].isalpha() else ""
+    drive = text[:2] if len(text) >= 2 and text[1] == ":" and text[0].isascii() and text[0].isalpha() else ""
     # Only an absolute working directory names a folder; anything else is not a cwd.
     if not (drive and (len(text) == 2 or text[2] == "/")) and not cwd.strip().startswith(("/", "\\")):
         return None
