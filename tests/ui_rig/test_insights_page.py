@@ -271,7 +271,7 @@ def test_the_whole_of_a_selection_fits_beside_the_title(page, wide):
         page.keyboard.press("Escape")
 
 
-@pytest.mark.parametrize("others, small, said", [(0, 100, "All"), (1, 1, "99%"), (40, 100, "99%")],
+@pytest.mark.parametrize("others, small, said", [(0, 100, "All"), (1, 1, "All"), (40, 100, "All")],
                          ids=["every chat listed", "all but a sliver", "nearly all"])
 def test_the_listed_share_of_a_chosen_hour_fits_beside_the_title(page, others, small, said):
     """Which chats an hour holds depends on the clock, so one hour of Codex chats is set here."""
@@ -331,14 +331,13 @@ def many_models(data):
 
 
 @pytest.mark.parametrize("height", [608, 478])
-def test_folded_names_fit_at_compact_width(page, height):
+def test_every_name_fits_at_compact_width(page, height):
     patch_breakdown(page, many_models)
     page.set_viewport_size({"width": 720, "height": height})
     open_insights(page)
-    expect(page.locator(f'{ui.INSIGHTS} .lb[data-s="m:~"] .nn')).to_have_text("Other models")
-    assert page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']").count() == 5
-    expect(page.locator(f"{ui.INSIGHTS} .lb[data-s='k:~'] .nn")).to_have_text("Other work")
+    assert page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']").count() > 8
     expect(page.locator(f"{ui.INSIGHTS} .lb[data-s='k:Review']")).to_have_count(1)
+    expect(page.locator(f"{ui.INSIGHTS} [data-s$=':~']")).to_have_count(0)
     assert not page.evaluate(OVERFLOW)
     # A name never reaches the amount beside it.
     assert page.locator(f"{ui.INSIGHTS} .lb").evaluate_all("""els => els.filter(e => {
@@ -367,7 +366,7 @@ def test_every_visible_button_is_known_and_works(page):
     open_insights(page)
     known = page.locator(f"{ui.INSIGHTS} button:visible").evaluate_all(
         "els => els.map(e => e.getAttribute('data-dashboard-action') || e.getAttribute('data-dashboard-range') || e.getAttribute('data-i'))")
-    assert all(name in ("set-plan", "30d", "chats", "longest") for name in known), known
+    assert all(name in ("set-plan", "30d") for name in known), known
     click(page, '.li[data-s^="c:"]')
     expect(page.locator(SHOW_ALL)).to_be_visible()
     page.locator(SHOW_ALL).click()
@@ -866,30 +865,121 @@ def test_a_reload_keeps_selections_and_drops_one_that_has_gone(page):
     expect(page.locator(CHIPS)).to_have_text(["Opus 5.6", "Review"])
 
 
-def test_other_models_opens_in_place_and_each_can_be_chosen(page):
+@pytest.mark.parametrize("name", ["chats", "flow"])
+def test_a_whole_list_is_reached_by_wheel_and_keyboard(page, name):
     patch_breakdown(page, many_models)
     settle(page)
-    names = page.locator(f"{ui.INSIGHTS} .lb[data-s^='m:']")
-    other = page.locator(f"{ui.INSIGHTS} .lb[data-s='m:~']")
-    total = page.locator(HERO_VALUE).inner_text()
-    expect(names).to_have_count(5)
-    other.focus()
-    page.keyboard.press("Enter")
-    expect(other).to_have_count(0)
-    assert names.count() > 8
-    expect(page.locator(f"{PAGE}.kept")).to_have_count(0)
-    expect(page.locator(HERO_VALUE)).to_have_text(total)
+    box = page.locator(f"{ui.INSIGHTS} .sc[data-sc={name}]")
+    assert box.evaluate("e => e.scrollHeight > e.clientHeight + 20 && e.offsetWidth === e.clientWidth && getComputedStyle(e).scrollbarWidth === 'none'")
+    ends = """e => { const v = e.getBoundingClientRect(), of = q => [...e.querySelectorAll(q)].pop()?.getBoundingClientRect().bottom - v.bottom;
+      return e.dataset.sc === 'chats' ? [of('.li')] : [of('.lb[data-s^="m:"]'), of('.lb[data-s^="k:"]')]; }"""
+    assert max(box.evaluate(ends)) > 20
+    box.hover()
+    expect(page.locator(TIPBOX)).to_be_visible()
+    page.mouse.wheel(0, 5000)
+    expect(box).to_have_class(re.compile(r"\bend\b"))
+    assert all(-20 < end <= 1 for end in box.evaluate(ends)), "each side ends with the scroll"
+    page.mouse.move(2, 2)
+    box.evaluate("e => { e.scrollTop = 0; }")
+    expect(box).not_to_have_class(re.compile(r"\bend\b"))
+    items = box.locator("[data-s]:not(.rs)")
+    count = items.count()
+    items.first.focus()
+    for step in range(1, count):
+        page.keyboard.press("ArrowDown")
+        seen = page.evaluate("""() => { const e = document.activeElement, box = e.closest('.sc'), a = box.getBoundingClientRect(), b = e.getBoundingClientRect();
+          return {s: e.dataset.s, top: b.top - a.top, bottom: a.bottom - (box.classList.contains('end') ? 0 : 12) - b.bottom}; }""")
+        assert seen["s"] == items.nth(step).get_attribute("data-s")
+        assert seen["s"].startswith("r:") or (seen["top"] >= -1 and seen["bottom"] >= -1), seen
+    assert box.evaluate("e => e.classList.contains('end')")
+    page.wait_for_timeout(100)
+    expect(page.locator(TIPBOX)).to_be_visible()
     assert not page.evaluate(OVERFLOW)
-    click(page, '.lb[data-s="m:claude-extra-model-3"]')
-    expect(page.locator(CHIPS)).to_have_text(["claude-extra-model-3"])
-    fewer = page.locator(f"{ui.INSIGHTS} [data-i=fold]")
-    assert fewer.bounding_box()["height"] >= 24
-    fewer.focus()
-    page.keyboard.press("Space")
-    expect(names).to_have_count(5)
-    expect(page.locator(CHIPS)).to_have_text(["claude-extra-model-3"])
-    expect(page.locator(f"{ui.INSIGHTS} .lb[data-s='m:~'].me")).to_have_count(1)
-    assert page.evaluate("document.activeElement.dataset.s") == "m:~"
+
+
+def test_lines_stay_with_their_rows_while_scrolling(page):
+    patch_breakdown(page, many_models)
+    settle(page)
+    box = page.locator(f"{WORK} .sc")
+    off = """e => { const mid = s => { const r = [...e.querySelectorAll('.lb')].find(x => x.dataset.s === s).querySelector('.hit').getBoundingClientRect(); return [r.top - 1, r.bottom + 1]; };
+      const bad = [], top = e.querySelector('svg').getBoundingClientRect().top;
+      for (const g of e.querySelectorAll('g[data-s^="r:"]')) { const [m, k] = g.dataset.s.slice(2).split('|'), n = g.querySelector('.rb').getAttribute('d').match(/[\\d.]+/g).map(Number);
+        for (const [y, s] of [[n[1], 'm:' + m], [n[7], 'k:' + k]]) { const [a, b] = mid(s); if (top + y < a || top + y > b) bad.push(s); } }
+      for (const r of e.querySelectorAll('.rs')) { const [a, b] = mid(r.dataset.s), c = r.getBoundingClientRect(); if (c.top < a - 1 || c.top > b) bad.push('rs ' + r.dataset.s); }
+      return bad; }"""
+    assert box.evaluate(off) == []
+    for part in (.4, 1):
+        box.evaluate("(e, part) => { e.scrollTop = (e.scrollHeight - e.clientHeight) * part; }", part)
+        page.wait_for_timeout(100)
+        assert box.evaluate(off) == []
+
+
+def test_a_refresh_keeps_the_scroll_and_another_range_starts_at_the_top(page):
+    grown = []
+    def change(data):
+        many_models(data)
+        if grown:
+            data["rows"].append(list(data["rows"][0]))
+
+    patch_breakdown(page, change)
+    settle(page)
+    tops = lambda: page.locator(f"{ui.INSIGHTS} .sc").evaluate_all("els => els.map(e => Math.round(e.scrollTop))")
+    scroll = lambda: page.locator(f"{ui.INSIGHTS} .sc").evaluate_all("els => els.forEach(e => { e.scrollTop = 40; })")
+    scroll()
+    grown.append(1)
+    total = page.locator(HERO_VALUE).inner_text()
+    page.locator("#dashboard-refresh").dispatch_event("click")
+    expect(page.locator(HERO_VALUE)).not_to_have_text(total)
+    assert tops() == [40, 40]
+    pick_metric(page, "tokens")
+    assert tops() == [0, 0]
+    scroll()
+    pick_range(page, "7d")
+    assert tops() == [0, 0]
+
+
+def test_the_page_itself_does_not_scroll_at_its_usual_size(page):
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    pick_range(page, "30d")
+    for metric in ("tokens", "cost"):
+        pick_metric(page, metric)
+        assert page.locator(ui.INSIGHTS).evaluate("e => e.scrollHeight - e.clientHeight") <= 0
+
+
+@pytest.mark.parametrize("width", (720, 360))
+def test_haiku_past_100k_has_its_own_line(page, width):
+    if width == 360:
+        page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        settle(page)
+    data = response.value.json()
+    model = next(i for i, m in enumerate(data["models"]) if m[1] == "claude-haiku-5-5")
+    line = page.locator(f"{WORK} .hp")
+    expect(line).to_have_count(1)
+    said = lambda kind=None: cost_of(data, lambda r: r["model"] == model and r["past"] == 1 and kind in (None, data["kinds"][r["kind"]]))
+    tail = "past 100K" if width == 360 else "of it past 100K"
+    amount = lambda: (line.text_content() or "").replace("+", "")
+    assert amount() == f"{shown(said())} {tail}"
+    assert "past 100K costs 5× as much" in hover_tip(page, "m:Haiku 5.5")
+    assert page.evaluate("""() => { const rows = [...document.querySelectorAll('#dashboard-insights .lb[data-s^="m:"]')], i = rows.findIndex(e => e.querySelector('.hp'));
+      const a = rows[i].querySelector('.hp').getBoundingClientRect(), hit = rows[i].querySelector('.hit').getBoundingClientRect(), next = rows[i + 1]?.querySelector('.nn').getBoundingClientRect(), v = rows[i].querySelector('.v').getBoundingClientRect();
+      return a.right <= hit.right + 1 && a.top >= v.bottom - 4 && (!next || a.bottom <= next.top + 1); }""")
+    click(page, '.lb[data-s="k:Review"]')
+    review = said("review")
+    assert amount() == (f"{shown(review)} {tail}" if review else "")
+
+
+def test_haiku_without_use_past_100k_has_no_line(page):
+    def short(data):
+        at = data["columns"].index("past")
+        for row in data["rows"]:
+            row[at] = 0 if row[at] == 1 else row[at]
+
+    patch_breakdown(page, short)
+    settle(page)
+    expect(page.locator(f"{WORK} .lb[data-s='m:Haiku 5.5']")).to_have_count(1)
+    expect(page.locator(f"{WORK} .hp")).to_have_count(0)
 
 
 @pytest.mark.parametrize("range_name", ["24h", "7d", "30d"])
@@ -1130,7 +1220,7 @@ def test_a_chosen_midnight_hour_never_turns_into_its_day(browser, server):
         context.close()
 
 
-def test_folded_models_without_a_price_say_so_with_history_off(page):
+def test_every_model_is_listed_with_history_off_and_says_when_it_has_no_price(page):
     def unprice(route):
         data = route.fetch().json()
         claude = next(p for p in data["providers"] if p["name"] == "Claude")
@@ -1144,8 +1234,13 @@ def test_folded_models_without_a_price_say_so_with_history_off(page):
     page.route("**/api/ledger/breakdown?*", lambda route: route.fulfill(json={"available": False, "reason": "Usage history is off"}))
     page.locator(ui.OPEN).click()
     pick_metric(page, "cost")
-    fold = page.locator(f"{ui.INSIGHTS} .i-totals > div", has_text="Other models").locator("b")
-    expect(fold).to_have_text("unpriced")
+    rows = page.locator(f"{ui.INSIGHTS} .i-totals > div")
+    expect(rows).to_have_count(9)
+    expect(rows.last.locator("b")).to_have_text("unpriced")
+    box = page.locator(f"{ui.INSIGHTS} .sc[data-sc=models]")
+    box.focus()
+    page.keyboard.press("End")
+    expect(box).to_have_class(re.compile(r"\bend\b"))
 
 
 def test_a_moving_history_time_leaves_focus_on_replay(page):
@@ -1163,8 +1258,7 @@ def test_a_moving_history_time_leaves_focus_on_replay(page):
 
 
 TIP_BOX = f"{ui.INSIGHTS} .i-tip"
-UNDER = f"{ui.INSIGHTS} .i-under span"
-TABS = f"{ui.INSIGHTS} .i-tab"
+PARTS = f"{ui.INSIGHTS} .i-px [data-s]"
 WHOLE = "els => els.every(e => e.scrollWidth <= e.clientWidth)"
 
 
@@ -1258,9 +1352,9 @@ def test_breaks_stay_visible_and_say_when_their_price_is_a_floor(page):
     patch_breakdown(page, mostly_output)
     open_insights(page)
     pick_metric(page, "cost")
-    note = page.locator(f"{ui.INSIGHTS} [data-i=breaks]")
-    expect(note).to_have_text(re.compile(r"^\$[\d,.]+\+ after breaks over 1 hour$"))
-    assert note.evaluate("e => e.getBoundingClientRect().right <= document.querySelector('#dashboard-insights .i-hero').getBoundingClientRect().right")
+    hover_tip(page, "x:1")
+    expect(page.locator(f"{TIP_BOX} .t2")).to_have_text(re.compile(r"^\$[\d,.]+\+ after breaks over 1h$"))
+    assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
 
 
 def test_large_review_counts_fit_beside_jobs_without_a_result(page):
@@ -1298,7 +1392,7 @@ def test_what_a_finished_job_cost_is_said_from_the_keyboard(page):
     assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
 
 
-@pytest.mark.parametrize("note", ("thinking", "breaks", "open-jobs"))
+@pytest.mark.parametrize("note", ("past", "open-jobs"))
 def test_a_note_keeps_focus_when_its_figures_move(page, note):
     from fixture_server import breakdown
 
@@ -1335,35 +1429,6 @@ def test_a_note_keeps_focus_when_its_figures_move(page, note):
     expect(spot).to_be_focused()
 
 
-def test_the_longest_chat_on_an_unpriced_model_is_not_dimmed_in_cost(page):
-    def unprice(data):
-        at = {name: i for i, name in enumerate(data["columns"])}
-        peaks = {}
-        for row in data["rows"]:
-            peaks[row[at["chat"]]] = max(peaks.get(row[at["chat"]], 0), row[at["peak"]] or 0)
-        longest = max(peaks, key=peaks.get)
-        for row in data["rows"]:
-            if row[at["chat"]] == longest:
-                row[at["costOut"]] = row[at["costNew"]] = row[at["costRead"]] = None
-
-    patch_breakdown(page, unprice)
-    open_insights(page)
-    pick_metric(page, "cost")
-    page.locator(f"{ui.INSIGHTS} [data-i=longest]").click()
-    rows = page.locator(f"{ui.INSIGHTS} [data-id=chats] .li")
-    expect(rows).to_have_count(5)
-    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
-    # A part of the answer changes no size.
-    names = rows.all_inner_texts()
-    click(page, '.i-px [data-s="x:1"]')
-    assert rows.all_inner_texts() == names
-    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li.no")).to_have_count(0)
-    click(page, '.i-px [data-s="x:1"]')
-    assert rows.first.locator("u i").nth(2).evaluate("e => e.getBoundingClientRect().width") > 0
-    click(page, '.i-pv [data-s="p:Codex"]')
-    expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .li:not(.no)")).to_have_count(0)
-
-
 def test_an_older_payload_shows_none_of_the_newer_figures(page):
     def older(data):
         for name, rows, keep in (("columns", "rows", 13), ("jobColumns", "jobs", 9)):
@@ -1373,68 +1438,40 @@ def test_an_older_payload_shows_none_of_the_newer_figures(page):
 
     patch_breakdown(page, older)
     open_insights(page)
-    expect(page.locator(UNDER)).to_have_count(0)
+    for part in ("x:0", "x:1"):
+        assert not re.search("thinking|breaks", hover_tip(page, part))
+    assert not re.search("thinking|breaks", "".join(page.locator(PARTS).evaluate_all("els => els.map(e => e.ariaLabel)")))
+    expect(page.locator(f"{WORK} .hp")).to_have_count(1)
     assert not "".join(page.locator(f"{WORK} .pj").all_text_contents()).strip()
     assert page.locator(f"{WORK} .rs b").count(), "how jobs ended still shows"
-    page.locator(f"{ui.INSIGHTS} [data-i=longest]").click()
-    expect(page.locator(PAGE)).to_be_visible()
-
-
-def test_the_longest_chats_are_one_key_away_and_keep_the_selection(page):
-    def every_claude_chat_sized(data):
-        # At some hours the sample has a chat with only subagent work in range, which rightly has no size.
-        at = {name: i for i, name in enumerate(data["columns"])}
-        named = {i for i, chat in enumerate(data["chats"]) if chat["provider"] == "Claude" and chat["id"]}
-        sized = {row[at["chat"]] for row in data["rows"] if row[at["peak"]]}
-        for row in data["rows"]:
-            if row[at["chat"]] in named - sized:
-                row[at["peak"]] = 60_000
-
-    patch_breakdown(page, every_claude_chat_sized)
-    open_insights(page)
-    click(page, '.i-pv [data-s="p:Claude"]')
-    chats, longest = page.locator(TABS).nth(0), page.locator(TABS).nth(1)
-    expect(chats).to_have_attribute("aria-pressed", "true")
-    chats.focus()
-    page.keyboard.press("Tab")
-    expect(longest).to_be_focused()
-    page.keyboard.press("Enter")
-    expect(longest).to_have_attribute("aria-pressed", "true")
-    expect(longest).to_be_focused()
-    unknown = page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")
-    expect(unknown).to_have_text("")  # every Claude chat has a size
-    sizes = [int(text.rstrip("K")) for text in page.locator(f"{ui.INSIGHTS} [data-id=chats] .li b").all_inner_texts()]
-    assert sizes and sizes == sorted(sizes, reverse=True), sizes
-    expect(page.locator(f"{ui.INSIGHTS} .i-hl .nm")).to_have_text("Claude")
-    page.keyboard.press("Shift+Tab")
-    page.keyboard.press("Space")
-    expect(chats).to_have_attribute("aria-pressed", "true")
-    longest.click()
-    click(page, '.i-pv [data-s="p:Claude"]')
-    expect(unknown).to_have_text(re.compile(r"^\d+ unknown$"))  # Codex records none
 
 
 @pytest.mark.parametrize("width", (720, 360))
-def test_the_notes_under_the_parts_fit_and_explain_themselves(page, width):
+def test_the_parts_say_thinking_and_breaks_in_their_tooltips(page, width):
     if width == 360:
         page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
     open_insights(page)
-    pick_metric(page, "cost")
-    notes = page.locator(UNDER)
-    expect(notes).to_have_count(2)
-    expect(notes.nth(0)).to_have_text(re.compile(r"^\d+% thinking$"))
-    expect(notes.nth(1)).to_have_text(re.compile(r"^\$[\d,.]+\+? after breaks over 1 hour$"))
-    box = page.evaluate("""() => { const b = q => document.querySelector('#dashboard-insights ' + q).getBoundingClientRect();
-      const n = [...document.querySelectorAll('#dashboard-insights .i-under span')].map(e => e.getBoundingClientRect()), bar = b('.i-sp2'), hero = b('.i-hero');
-      return {gap: n[1].left - n[0].right, below: n[0].top - bar.bottom, right: hero.right - n[1].right, wide: bar.width / hero.width}; }""")
-    assert box["gap"] >= 8 and box["below"] >= 0 and box["right"] >= 0, box
-    assert box["wide"] > (.8 if width == 360 else .4), "the parts bar keeps its width"
-    for index, text in enumerate(("Output spent thinking", "Old text re-sent")):
-        notes.nth(index).hover()
-        expect(page.locator(f"{TIP_BOX} .tn")).to_contain_text(text)
-        assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
-    pick_metric(page, "tokens")
-    expect(notes.nth(1)).to_have_text(re.compile(r"^[\d.]+[KMB]\+? after breaks over 1 hour$"))
+    for metric, money in (("cost", r"\$[\d,.]+"), ("tokens", r"[\d.]+[KMB]")):
+        pick_metric(page, metric)
+        for part, said, full in (("x:0", r"\d+% thinking(, known for (under )?\d+%)?", r"\d+% thinking"),
+                                 ("x:1", money + r"\+? after breaks over 1h", r"after breaks over 1 hour, old text re-sent [\d,]+ times?, Claude only, \d+% checked")):
+            hover_tip(page, part)
+            expect(page.locator(f"{TIP_BOX} .t2")).to_have_text(re.compile(f"^{said}$"))
+            assert page.locator(f"{TIP_BOX} .tn, {TIP_BOX} .t2").evaluate_all(WHOLE)
+            expect(page.locator(f"{ui.INSIGHTS} .i-px [data-s='{part}']")).to_have_attribute("aria-label", re.compile(full))
     # Codex has no break data, so its own view leaves the note out.
     click(page, '.i-pv [data-s="p:Codex"]')
-    expect(page.locator(UNDER).filter(has_text="after breaks")).to_have_count(0)
+    assert "breaks" not in hover_tip(page, "x:1")
+
+
+def test_a_partly_known_thinking_share_says_how_much_is_known(page):
+    def half(data):
+        at = {name: i for i, name in enumerate(data["columns"])}
+        for row in data["rows"]:
+            row[at["thinkTok"]], row[at["thinkOf"]] = row[at["thinkTok"]] // 2, row[at["thinkOf"]] // 2
+
+    patch_breakdown(page, half)
+    open_insights(page)
+    hover_tip(page, "x:0")
+    expect(page.locator(f"{TIP_BOX} .t2")).to_have_text(re.compile(r"^\d+% thinking, known for \d+%$"))
+    assert page.locator(f"{TIP_BOX} .t2").evaluate_all(WHOLE)

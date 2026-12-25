@@ -429,7 +429,7 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
   const old = IC.decode(p);
   assert.equal(old.breaks, null);
   assert.equal(IC.thinking(old.facts), null);
-  assert.equal(IC.peaks(old.facts).size, 0);
+  assert.ok(old.facts.every(f => f.peak === null));
   assert.equal(old.jobs[0].end, null);
   assert.equal(IC.perJob(old.jobs, true).value, null);
 
@@ -441,7 +441,7 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
     rows: [[h, 0, 0, 1, 1, 5000, 2e6, 3], [h, 2, 1, 0, 0, 70, null, 1]] };
   const M = IC.decode(p);
   assert.equal(IC.thinking(M.facts), 0.25, "of the output that says so");
-  assert.deepEqual([...IC.peaks(M.facts)], [[M.facts[0].c, 720000]], "the biggest one, and Codex has none");
+  assert.deepEqual(M.facts.map(f => f.peak), [150000, 720000, null], "Codex has none");
   assert.deepEqual([M.jobs[0].usd, M.jobs[0].t, M.jobs[0].end], [3, 900, "finished"]);
   assert.deepEqual([M.breaks.tracked, M.breaks.requests], [9, 10]);
   const [one, two] = M.breaks.rows;
