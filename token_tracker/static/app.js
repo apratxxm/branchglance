@@ -1869,7 +1869,7 @@ function contextHTML(chat,warning=null) {
   const windowTone=pct==null?'':pct>75?'err':pct>50?'attn':'',tone=[windowTone,warning?.tone].includes('err')?'err':windowTone||warning?.tone||'';
   const delta=runwayContextDelta(chat,pair),deltaText=delta==null?'':'; change since previous sample '+(delta>0?'+':'')+fmt(delta)+' tokens';
   const title='Context occupancy: '+String(tokens)+' / '+(windowSize==null?'window size unknown':String(windowSize))+' tokens'+deltaText;
-  return '<span class="ctx-tokens" role="img" aria-label="'+esc(title)+'"><span class="runway-context-fraction"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span><span class="runway-context-separator"> / </span><span class="runway-context-total">'+(windowSize==null?'—':fmt(windowSize))+'</span></span></span>';
+  return '<span class="ctx-tokens" role="img" aria-label="'+esc(title)+'"><span class="runway-context-fraction"><span class="runway-context-used'+(tone?' t-'+tone:'')+'">'+fmt(tokens)+'</span>'+(windowSize==null?'':'<span class="runway-context-separator"> / </span><span class="runway-context-total">'+fmt(windowSize)+'</span>')+'</span></span>';
 }
 function runwayStatus(chat, rolled=rollup(chat)) {
   if(rolled.word&&rolled.word!=="—")return rolled.word;

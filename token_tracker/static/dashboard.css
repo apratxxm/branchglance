@@ -45,7 +45,7 @@ body.runway-refined.runway-compact[data-notch-mode="dashboard"]:not(.phone) .wid
 body.runway-refined.runway-compact:not(.phone)[data-notch-mode] .compact-toolbar #toolbar-clock{flex:0 0 auto;width:auto;min-width:max-content;max-width:none;padding:0 6px;white-space:nowrap;overflow:visible;}
 
 /* Insights and Settings. One grid: 20px outer margins, a 36px gutter, a 240px right column. Colour and glow identify the provider; structure comes from alignment, not rules. */
-#dashboard-view{--d-ink:#f3f4f6;--d-sub:#b7bcc8;--d-mute:#8d929c;--d-faint:#7f8593;--d-track:#1a1d27;--d-edge:#1d2130;--d-well:#080a10;--d-codex:#6c72ff;--d-codex-text:#b3a8ff;--d-claude:#e8813f;--d-codex-glow:#7040ff;--d-claude-text:#f0a06e;--d-side:minmax(0,1fr);--d-right:232px;--d-gutter:36px;--d-pitch:22px;--d-link:#9bb0ff;--d-font:Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-family:var(--d-font);}
+#dashboard-view{--d-ink:#f3f4f6;--d-sub:#b7bcc8;--d-mute:#8d929c;--d-faint:#7f8593;--d-track:#1a1d27;--d-edge:#1d2130;--d-well:#080a10;--d-codex:var(--codex);--d-codex-text:#b3a8ff;--d-claude:#e8813f;--d-codex-glow:var(--codex);--d-claude-text:#f0a06e;--d-side:minmax(0,1fr);--d-right:232px;--d-gutter:36px;--d-pitch:22px;--d-link:#9bb0ff;--d-font:Inter,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-family:var(--d-font);}
 #dashboard-view button,#dashboard-view select,#dashboard-view input{font-family:var(--d-font);}
 
 /* The 24h panel has no hourly chart, so it is shorter; the window follows (dashboard.js windowHeight). */

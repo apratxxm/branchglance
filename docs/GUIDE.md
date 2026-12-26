@@ -161,7 +161,7 @@ The **Settings** tab sits next to Insights:
 
 1. **Widget:** the monitor (when you have more than one), 12- or 24-hour time, **Hold position** (stops the widget being dragged or recentred), and the shortcut that opens the tree.
 2. **Providers:** show or hide each provider's limits (**Auto** leaves out limits your plan doesn't have), and what you pay for it each month.
-3. **More:** **Resets, Claude and history** opens a page inside Settings, with the [reset actions](#reset-actions), [Claude options](#claude-code) and saved usage history. **Report a bug** builds a privacy-filtered report to copy; see [Attaching a debug report](CONTRIBUTING.md#attaching-a-debug-report).
+3. **More:** **Resets and tracking** opens a page inside Settings, with the [reset actions](#reset-actions), [Claude options](#claude-code) and saved usage history. **Report a bug** builds a privacy-filtered report to copy; see [Attaching a debug report](CONTRIBUTING.md#attaching-a-debug-report).
 
 Keep open and Recenter are on the widget's own toolbar.
 
@@ -169,7 +169,7 @@ Close the panel with **×** or **Escape** to return to the widget. Focus returns
 
 ## Reset actions
 
-Off by default. Set them in **Settings › Resets, Claude and history**. Each applies to a verified reset. The greeting recurs while enabled (Claude may send a first greeting to establish a window); `continue` is one-shot:
+Off by default. Set them in **Settings › Resets and tracking**. Each applies to a verified reset. The greeting recurs while enabled (Claude may send a first greeting to establish a window); `continue` is one-shot:
 
 - **Greeting:** sends a short greeting through the provider's own CLI once a real reset is observed. This sends a request to that provider. A greeting does not reset your allowance and does not prove work finished.
 - **Continue selected chats once:** with the needed Codex permissions, queues the exact message `continue` for eligible chats you pick, after the next verified reset. Chats that are active or can't be verified are skipped. Queued doesn't mean started.
@@ -178,7 +178,7 @@ Before acting, Branchglance checks again that the reset is real and records each
 
 ## Claude Code
 
-Claude collection is off until you turn it on in **Settings › Resets, Claude and history › Track Claude chats**.
+Claude collection is off until you turn it on in **Settings › Resets and tracking › Track Claude chats**.
 
 - Turning it on backs up your existing Claude Code settings file, then adds Branchglance-owned hooks. Your other hooks stay as they are.
 - The hooks record event metadata only: identifiers, model and tool categories, state, and the workspace drive and final folder name. They never record prompts, tool inputs or outputs, full paths or chat titles. Titles are read from local transcripts for display only.

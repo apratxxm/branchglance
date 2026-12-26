@@ -14,6 +14,8 @@ from token_tracker import claude_hook, claude_hook_install as installer
 
 CMD = '"C:/Program Files/Branchglance/branchglance.exe" --claude-hook --branchglance-hook'
 REAL_FIND_GIT_BASH = installer.find_git_bash  # captured before the autouse stub
+REAL_SESSION_VERSIONS = installer._session_versions
+REAL_INSTALLED_VERSION = installer._installed_version
 USER_GROUP = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine", "timeout": 5}]}
 
 
@@ -74,6 +76,9 @@ def ours(data, event):
 def git_bash_present(monkeypatch):
     """Deterministic default; the G2 tests override it."""
     monkeypatch.setattr(installer, "find_git_bash", lambda: "C:/Program Files/Git/bin/bash.exe")
+    # Never this PC's real transcripts or Claude Code.
+    monkeypatch.setattr(installer, "_session_versions", lambda stop, now=None: installer._SessionVersions())
+    monkeypatch.setattr(installer, "_installed_version", lambda: (False, None))
 
 
 def test_install_into_missing_file(env):
@@ -627,18 +632,19 @@ def test_every_branchglance_entry_pins_bash(env):
             assert hook["shell"] == "bash"
 
 
-def test_missing_git_bash_blocks_install_and_status(env, monkeypatch):
-    """G2: without Git Bash the PowerShell fallback would run a bash-quoted command; refuse."""
+def test_source_checkout_without_git_bash_refuses(env, monkeypatch):
+    """A bare python.exe would run the hook's input, so a checkout never gets the exec form."""
     settings, data_dir = env
     settings.write_text('{"model": "x"}', encoding="utf-8")
     monkeypatch.setattr(installer, "find_git_bash", lambda: None)
-    with pytest.raises(installer.HookInstallError, match="Git Bash not found"):
+    with pytest.raises(installer.HookInstallError, match="bash not found|Git Bash not found") as refusal:
         installer.install(settings, CMD, data_dir)
     assert settings.read_text(encoding="utf-8") == '{"model": "x"}'
     assert not (data_dir / claude_hook.CONSENT_NAME).exists()
     report = installer.status(settings, data_dir)
-    assert report["state"] == "blocked" and report["reason"] == "blocked: Git Bash not found"
-    assert report["gitBash"] is False
+    assert report["state"] == "blocked" and report["gitBash"] is False
+    if sys.platform == "win32":
+        assert refusal.value.code == report["reasonCode"] == installer.SOURCE_NEEDS_GIT_BASH
 
 
 def test_wsl_bash_is_not_git_bash(monkeypatch, tmp_path):
@@ -871,3 +877,277 @@ def test_frozen_default_command_targets_the_stable_install_launcher(monkeypatch,
         or command.startswith(f"{launcher} --claude-hook")
     assert "BranchglanceApp" not in command and "releases" not in command
     assert installer._executable_of(command) in installer.default_executables()
+
+
+# ------------------------------------------------- the exec form (no shell)
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="the exec form is Windows only")
+NEW, OLD = (2, 1, 139), (2, 1, 99)
+EXEC_HOOK = {"type": "command", "command": "C:\\Program Files\\Branchglance\\branchglance.exe",
+             "args": ["--claude-hook", "--branchglance-hook"], "shell": "bash", "async": True, "timeout": 10}
+BASH_HOOK = {"type": "command", "command": CMD, "shell": "bash", "async": True, "timeout": 10}
+
+
+@pytest.fixture()
+def installed_app(monkeypatch):
+    """An installed build; returns a setter for Git Bash and the versions found."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(installer, "_launcher_supports_hook", lambda: True)
+
+    def world(git_bash=True, sessions=(), copy=None, found=None, complete=True):
+        monkeypatch.setattr(installer, "find_git_bash", lambda: "C:/Git/bin/bash.exe" if git_bash else None)
+        monkeypatch.setattr(installer, "_session_versions",
+                            lambda stop, now=None: installer._SessionVersions(set(sessions), complete))
+        monkeypatch.setattr(installer, "_installed_version",
+                            lambda: (copy is not None if found is None else found, copy))
+    return world
+
+
+def written(settings, event="Stop"):
+    return [hook for group in load(settings)["hooks"][event] for hook in group["hooks"]]
+
+
+@windows_only
+@pytest.mark.parametrize("world,expected", [
+    (dict(git_bash=False), EXEC_HOOK),                                   # nothing known: only exec can run
+    (dict(git_bash=False, sessions=[OLD, NEW]), EXEC_HOOK),              # the newest decides
+    (dict(git_bash=False, sessions=[OLD], copy=(2, 2, 0)), EXEC_HOOK),
+    (dict(git_bash=True, sessions=[NEW]), EXEC_HOOK),
+    (dict(git_bash=True, sessions=[NEW, (2, 1, 355)], copy=NEW), EXEC_HOOK),
+    (dict(git_bash=True), BASH_HOOK),                                    # no session seen: not proven
+    (dict(git_bash=True, copy=NEW), BASH_HOOK),
+    (dict(git_bash=True, sessions=[NEW, OLD]), BASH_HOOK),               # mixed
+    (dict(git_bash=True, sessions=[NEW], copy=OLD), BASH_HOOK),
+    (dict(git_bash=True, sessions=[NEW], found=True), BASH_HOOK),        # a copy that names no version
+    (dict(git_bash=True, sessions=[NEW], complete=False), BASH_HOOK),    # capped
+])
+def test_form_follows_git_bash_and_versions(env, installed_app, world, expected):
+    settings, data_dir = env
+    installed_app(**world)
+    installer.install(settings, CMD, data_dir)
+    for event in installer.EVENTS:
+        assert written(settings, event) == [expected]
+    assert installer.status(settings, data_dir, CMD)["state"] == "installed"
+    assert installer.install(settings, CMD, data_dir)["changed"] is False
+
+
+@windows_only
+@pytest.mark.parametrize("world,version", [(dict(sessions=[OLD, (2, 1, 9)]), "2.1.99"),
+                                           (dict(copy=(2, 1, 138)), "2.1.138")])
+def test_too_old_without_git_bash_refuses_and_leaves_the_file_alone(env, installed_app, world, version):
+    settings, data_dir = env
+    original = b'\xef\xbb\xbf{"model":"x",\r\n "hooks":{"Stop":[]}}'
+    settings.write_bytes(original)
+    installed_app(git_bash=False, **world)
+    with pytest.raises(installer.HookInstallError, match=version) as refusal:
+        installer.install(settings, CMD, data_dir)
+    assert (refusal.value.code, refusal.value.version) == (installer.TOO_OLD, version)
+    assert settings.read_bytes() == original and list(settings.parent.iterdir()) == [settings]
+    assert not (data_dir / claude_hook.CONSENT_NAME).exists()
+
+
+@windows_only
+def test_upgrade_to_exec_and_back_keeps_other_hooks(env, installed_app):
+    settings, data_dir = env
+    settings.write_text(json.dumps({"hooks": {"Stop": [USER_GROUP]}}), encoding="utf-8")
+    installed_app(git_bash=True)
+    installer.install(settings, CMD, data_dir)
+    assert written(settings) == [USER_GROUP["hooks"][0], BASH_HOOK]
+    installed_app(git_bash=False)
+    report = installer.status(settings, data_dir, CMD)
+    assert (report["state"], report["reasonCode"]) == ("partial", installer.GIT_BASH_REMOVED)
+    assert report["cannotRun"] == list(installer.EVENTS) and report["missing"] == []
+    installer.install(settings, CMD, data_dir)
+    assert written(settings) == [USER_GROUP["hooks"][0], EXEC_HOOK]
+    report = installer.status(settings, data_dir, CMD)
+    assert report["state"] == "installed" and report["cannotRun"] == [] and report["gitBash"] is False
+    installed_app(git_bash=True)
+    installer.install(settings, CMD, data_dir)
+    assert written(settings) == [USER_GROUP["hooks"][0], BASH_HOOK]
+    installer.uninstall(settings, data_dir)
+    assert load(settings) == {"hooks": {"Stop": [USER_GROUP]}}
+
+
+@windows_only
+def test_both_forms_collapse_into_one_and_disconnect_removes_both(env, installed_app):
+    settings, data_dir = env
+    both = {"hooks": {"Stop": [{"hooks": [BASH_HOOK]}, USER_GROUP, {"hooks": [EXEC_HOOK]}, {"hooks": [EXEC_HOOK]}]}}
+    installed_app(git_bash=False)
+    settings.write_text(json.dumps(both), encoding="utf-8")
+    installer.install(settings, CMD, data_dir)
+    assert written(settings) == [USER_GROUP["hooks"][0], EXEC_HOOK]
+    settings.write_text(json.dumps(both), encoding="utf-8")
+    result = installer.uninstall(settings, data_dir)
+    assert result["ok"] and result["hooksLeft"] == [] and load(settings) == {"hooks": {"Stop": [USER_GROUP]}}
+
+
+@pytest.mark.parametrize("change", [
+    {"args": []}, {"args": None}, {"args": "--claude-hook --branchglance-hook"}, {"args": {"0": "--claude-hook"}},
+    {"args": ["--claude-hook", "--branchglance-hook", 1]}, {"args": ["--claude-hook"]},
+    {"args": ["--branchglance-hook"]}, {"command": None}, {"command": "C:\\Other\\branchglance.exe"},
+    {"command": CMD, "args": []}, {"command": CMD}])
+def test_exec_lookalikes_are_not_ours(env, change):
+    settings, data_dir = env
+    group = {"hooks": [{**EXEC_HOOK, **change}]}
+    assert installer.is_ours(group, TEST_EXES) is False
+    settings.write_text(json.dumps({"hooks": {"Stop": [group]}}), encoding="utf-8")
+    installer.install(settings, CMD, data_dir)
+    assert load(settings)["hooks"]["Stop"][0] == group
+    installer.uninstall(settings, data_dir)
+    assert load(settings) == {"hooks": {"Stop": [group]}}
+
+
+def test_mixed_exec_group_stays_and_its_marker_is_reported(env):
+    settings, data_dir = env
+    assert installer.is_ours({"hooks": [EXEC_HOOK]}, TEST_EXES) and not installer.is_ours({"hooks": [EXEC_HOOK]})
+    mixed = {"hooks": [EXEC_HOOK, {"type": "command", "command": "echo theirs"}]}
+    installer.install(settings, CMD, data_dir)
+    data = load(settings)
+    data["hooks"]["Stop"] = [mixed]
+    settings.write_text(json.dumps(data), encoding="utf-8")
+    result = installer.uninstall(settings, data_dir)
+    assert load(settings) == {"hooks": {"Stop": [mixed]}}
+    assert result["mixedGroupsLeft"] == ["Stop"]
+
+
+@windows_only
+@pytest.mark.parametrize("folder", ["C:/Program Files/A & B", "C:/Users/O'Brien", 'C:/a"b', "C:/Users/\u0905\u092a\u0930",
+                                    "C:/$(x) `y` %TEMP%", "//server/share"])
+def test_exec_form_keeps_any_path_as_one_word(env, installed_app, folder):
+    settings, data_dir = env
+    installed_app(git_bash=False)
+    command = installer._bash_quote(folder + "/Branchglance.exe") + " --claude-hook " + installer.MARKER
+    installer.install(settings, command, data_dir)
+    hook = written(settings)[0]
+    assert hook["command"] == folder.replace("/", "\\") + "\\Branchglance.exe" and hook["args"] == EXEC_HOOK["args"]
+    record = json.loads((data_dir / claude_hook.CONSENT_NAME).read_text(encoding="utf-8"))
+    assert record["executable"] == installer._norm_exe(hook["command"])
+    assert installer.uninstall(settings, data_dir)["ok"] and load(settings) == {}
+
+
+# ------------------------------------------------- finding Claude Code's version
+
+def transcript(root, name, *records, age_days=0):
+    path = root / "projects" / "p" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join((r if isinstance(r, str) else json.dumps(r, separators=(",", ":"))) + "\n" for r in records),
+                    encoding="utf-8")
+    stamp = time.time() - age_days * 86400
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+@pytest.fixture()
+def config(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    return tmp_path / "config"
+
+
+def never(_version):
+    return False
+
+
+def test_versions_come_from_recent_records_own_field(config):
+    transcript(config, "a.jsonl", {"version": "2.1.200"}, {"version": "2.1.99", "x": 1}, {"version": "2.1.200"},
+               {"tool": {"version": "1.0.0"}}, {"tool": {"version": "9.9.9"}, "version": "2.1.201"},
+               {"text": '{"version":"0.0.1"}'}, '{"version":"0.0.2"')
+    transcript(config, "sub/old.jsonl".replace("sub/", ""), {"version": "2.0.1"}, age_days=31)
+    transcript(config, "notes.txt", {"version": "0.1.0"})
+    found = REAL_SESSION_VERSIONS(never)
+    assert found.seen == {(2, 1, 200), (2, 1, 99), (2, 1, 201)} and found.complete
+
+
+def test_no_projects_folder_is_no_evidence(config):
+    found = REAL_SESSION_VERSIONS(never)
+    assert found.seen == set() and found.complete
+
+
+def test_unreadable_version_or_reached_limit_is_incomplete(config, monkeypatch):
+    path = transcript(config, "a.jsonl", {"version": "nightly"}, {"version": "2.1.200"})
+    assert REAL_SESSION_VERSIONS(never).complete is False
+    path.unlink()
+    transcript(config, "b.jsonl", {"version": "2.1.200"}, {"version": "2.1.201"})
+    assert REAL_SESSION_VERSIONS(never).complete is True
+    monkeypatch.setattr(installer, "SCAN_BYTES", 30)
+    capped = REAL_SESSION_VERSIONS(never)
+    assert capped.complete is False and capped.seen == {(2, 1, 200)}
+    monkeypatch.undo()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.setattr(installer, "SCAN_SECONDS", -1)
+    assert REAL_SESSION_VERSIONS(never).complete is False
+
+
+def test_versions_compare_as_numbers():
+    parse = installer._parse_version
+    assert parse("2.1.99") < installer.EXEC_FORM_MINIMUM == parse("2.1.139") < parse("2.1.1000 (Claude Code)")
+    assert parse("2.1") is parse("") is parse("Claude 2.1.139") is parse("2.1.139.4") is None
+
+
+@windows_only
+def test_installed_copy_skips_the_desktop_alias_and_unparseable_output(tmp_path, monkeypatch):
+    def copy(folder, output):
+        folder.mkdir(parents=True)
+        (folder / "claude.cmd").write_text(f"@echo {output}\n@echo ran>\"%~dp0ran\"\n", encoding="utf-8")
+        return folder
+    alias = copy(tmp_path / "Microsoft" / "WindowsApps", "9.9.9")
+    broken = copy(tmp_path / "broken", "not a version")
+    home = tmp_path / "home"
+    monkeypatch.setattr(installer.Path, "home", lambda: home)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(alias), ".", ""]))
+    assert REAL_INSTALLED_VERSION() == (False, None)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(alias), str(broken)]))
+    assert REAL_INSTALLED_VERSION() == (True, None)
+    copy(tmp_path / "roaming" / "npm", "2.1.150 (Claude Code)")
+    assert REAL_INSTALLED_VERSION() == (True, (2, 1, 150))
+    copy(home / ".local" / "bin", "2.1.140 (Claude Code)")
+    assert REAL_INSTALLED_VERSION() == (True, (2, 1, 140))
+    assert not (alias / "ran").exists() and (broken / "ran").exists()
+
+
+@windows_only
+@pytest.mark.parametrize("name", ["a&b", "a^b", "a%b"])
+def test_cmd_copy_in_a_folder_cmd_exe_would_misread_is_not_run(tmp_path, monkeypatch, name):
+    folder = tmp_path / name
+    folder.mkdir()
+    copy = folder / "claude.cmd"
+    copy.write_text("@echo 2.1.150\n", encoding="utf-8")
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start"))
+    assert installer._version_output(copy, 5) == ""
+
+
+def test_status_starts_nothing_and_reads_no_transcripts(env, installed_app, monkeypatch):
+    settings, data_dir = env
+    installed_app(git_bash=False)
+    for name in ("_session_versions", "_installed_version"):
+        monkeypatch.setattr(installer, name, lambda *a, **k: pytest.fail("status() must stay cheap"))
+    assert installer.status(settings, data_dir)["state"] in {"missing", "blocked"}
+
+
+@windows_only
+@pytest.mark.parametrize("setting", ["disableAllHooks", "allowManagedHooksOnly"])
+def test_settings_that_stop_hooks_are_named_before_missing_git_bash(env, installed_app, setting):
+    settings, data_dir = env
+    installed_app(git_bash=True)
+    installer.install(settings, CMD, data_dir)
+    settings.write_text(json.dumps({**load(settings), setting: True}), encoding="utf-8")
+    installed_app(git_bash=False)
+    report = installer.status(settings, data_dir, CMD)
+    assert report["state"] == "blocked" and setting in report["reason"] and report["reasonCode"] is None
+
+
+@windows_only
+def test_a_slow_npm_copy_cannot_outlast_the_limit(tmp_path, monkeypatch):
+    """claude.cmd starts node below cmd.exe; ending only cmd.exe would leave node running."""
+    done = tmp_path / "done.txt"
+    (tmp_path / "slow.py").write_text(
+        f"import time\ntime.sleep(8)\nopen({str(done)!r}, 'w').close()\n", encoding="utf-8")
+    slow = tmp_path / "claude.cmd"
+    slow.write_text(f'@"{sys.executable}" "{tmp_path / "slow.py"}"\n', encoding="utf-8")
+    monkeypatch.setattr(installer, "_claude_copies", lambda: [slow])
+    monkeypatch.setattr(installer, "VERSION_SECONDS", 1.0)
+    started = time.monotonic()
+    assert REAL_INSTALLED_VERSION() == (True, None)
+    assert time.monotonic() - started < 5
+    time.sleep(max(0.0, started + 10 - time.monotonic()))
+    assert not done.exists()  # the child was ended too
