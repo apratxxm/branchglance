@@ -365,14 +365,21 @@ def _local_range_start(range_name: str, now: float) -> float:
     return insights._range_window(range_name, local_now)["start"]
 
 
-def _wall_epoch(wall: datetime, now: float) -> float:
-    """A local wall time as an instant, with the offset in force on that date."""
+def _dated_zone(now: float) -> Any:
+    """The local zone, or None for the system's own rules.
+
+    The system zone comes as today's fixed offset; only the system's own rules know another date's.
+    """
     from . import providers  # late, as in insights
     zone = providers._local_timezone()
-    # The system zone comes as today's fixed offset; only the system's own rules know another date's.
     if isinstance(zone, timezone) and zone.utcoffset(None) == providers._local_hour_at(now).utcoffset():
-        return wall.timestamp()
-    return wall.replace(tzinfo=zone).timestamp()
+        return None
+    return zone
+
+
+def _wall_epoch(wall: datetime, now: float) -> float:
+    """A local wall time as an instant, with the offset in force on that date."""
+    return wall.replace(tzinfo=_dated_zone(now)).timestamp()
 
 
 def _previous_window(now: float) -> tuple[int, int]:
@@ -389,8 +396,7 @@ def _previous_payload(found: Mapping[str, Any], health: Mapping[str, Any], cover
     since = coverage.get("verifyingSince")
     settled = health.get("state") == "live" and (
         since is None or now - datetime.fromisoformat(since).timestamp() < VERIFYING_GRACE_SECONDS)
-    from . import providers  # late, as in insights
-    zone = providers._local_timezone()
+    zone = _dated_zone(now)
     days = {datetime.fromtimestamp(hour, zone).date() for hour in found["hours"]}
     return {"start": found["start"], "end": found["end"], "complete": bool(found["observed"] and settled),
             "activeDays": len(days),

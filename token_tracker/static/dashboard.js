@@ -580,7 +580,7 @@ const InsightsPage=(()=>{
         if(this.id!==id){
           this.id=id;
           // Only rows in view move, and none do while a replay steps through.
-          const body=$(".sc",this.el),moves=!play&&!still(),inView=()=>{const i=Math.floor(body.scrollTop/34);return $$(".li",body).slice(i,i+7);};
+          const body=$(".sc",this.el),moves=!play&&!still(),inView=()=>{const rows=$$(".li",body),i=Math.floor(body.scrollTop/(rows[0]?.offsetHeight||32));return rows.slice(i,i+7);};
           const was=new Map(moves?inView().map(e=>[e.dataset.s,e.getBoundingClientRect().top]):[]);
           body.innerHTML=top.map(([key])=>`<div class="li" data-s="c:${esc(key)}"><div><span>${esc(chatName(key))}</span><b></b></div><u style="--c:${colorOf(chatProvider(key))}"><i class="gh"></i><i class="gh"></i><i></i><i></i></u></div>`).join("");
           if(!play)body.scrollTop=0;

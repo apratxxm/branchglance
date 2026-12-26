@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 from test_ledger_breakdown import NOW, Db, Service, call, records, utc_and_fresh_cache  # noqa: F401  (autouse fixture)
 from test_ledger_labels import evidence
 from test_ledger_support import HOUR_START, ledger_guard  # noqa: F401  (autouse)
 
-from token_tracker import ledger_store as store
+from token_tracker import ledger_service, ledger_store as store, providers
 from token_tracker.providers import ChatNames
 
 DAY = 86_400
@@ -133,3 +136,25 @@ def test_the_comparison_hides_while_catching_up(tmp_path, monkeypatch):
     db.fact("Claude", "now", thread="m")
     monkeypatch.setattr(Service, "health", lambda self: {"state": "backfilling"})
     assert previous(db, monkeypatch)["complete"] is False
+
+
+def test_completeness_is_not_kept_with_the_cached_figures(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY)
+    assert previous(db, monkeypatch)["complete"] is True
+    with store.transaction(db.conn) as conn:  # no new revision, so the figures come from the cache
+        store.meta_set(conn, "observedFrom:Claude", int(NOW))
+    assert call(db, monkeypatch=monkeypatch)["previous"]["complete"] is False
+
+
+def test_past_days_use_the_offset_of_their_own_date(monkeypatch):
+    system = timezone(timedelta(hours=-5))
+    monkeypatch.setattr(providers, "_local_hour_at", lambda epoch: datetime.fromtimestamp(epoch, system))
+    monkeypatch.setattr(providers, "_local_timezone", lambda: system)
+    assert ledger_service._dated_zone(NOW) is None  # the system's own rules
+    newyork = ZoneInfo("America/New_York")
+    monkeypatch.setattr(ledger_service, "_dated_zone", lambda now: newyork)
+    midnight = datetime(2026, 10, 20, 4, tzinfo=timezone.utc).timestamp()  # 00:00 EDT, but 23:00 at EST
+    found = {"start": 0, "end": 1, "observed": True, "byProvider": {}, "hours": [midnight - 7200, midnight]}
+    assert ledger_service._previous_payload(found, {"state": "live"}, {}, NOW)["activeDays"] == 2

@@ -126,7 +126,7 @@ Each provider has a **5-hour** band and a **weekly** band. Both show percent use
 
 ## Insights
 
-Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and the split between **Output** (what the models wrote), **New input** (text sent the first time) and **Cached input** (old text sent again). A part past half the bar is drawn short, with a break mark. Two notes can sit under that bar: how much of the output was thinking, and what was sent again after breaks over 1 hour. For 30 days it also says how the total compares with the 30 days before, with the reason when one explains most of it.
+Open **Insights** from the toolbar. The top line is the total for the range and metric you pick, the split between providers, and the split between **Output** (what the models wrote), **New input** (text sent the first time) and **Cached input** (old text sent again). A part past half the bar is drawn short, with a break mark. Point at a part for more: how much of the output was thinking, or what was sent again after breaks over 1 hour. For 30 days it also says how the total compares with the 30 days before, with the reason when one explains most of it.
 
 Below it are three panels:
 

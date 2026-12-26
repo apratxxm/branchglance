@@ -538,6 +538,12 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
                    ledger_model.pricing_version(), agents, previous and (previous[0], previous[1] // 3600))
             aggregate = cache.get(range_name, key,
                                   lambda: _breakdown_aggregate(conn, start, int(end), shown, agents, previous))
+            before = aggregate["previous"]
+            if before is not None:
+                # Read after the cache: where reading began can change without a new revision.
+                since = [store.meta_value(conn, "observedFrom:" + name) for name in before["used"]]
+                aggregate = {**aggregate, "previous": {**before, "observed": all(
+                    value is not None and int(value) <= before["start"] for value in since)}}
         return revision, coverage, aggregate
     except (sqlite3.Error, OSError) as error:
         raise LedgerUnavailable("ledger database could not be read") from error
@@ -780,10 +786,8 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
             if parts is not None:
                 total[1] = (total[1] or 0.0) + sum(parts)
         used = set(by_provider) | {key[1] for key, values in sums.items() if values[0]}
-        observed = {name: store.meta_value(conn, "observedFrom:" + name) for name in used}
         before = {"start": prev_start, "end": prev_end, "byProvider": by_provider,
-                  "hours": [hour for hour, count in days.items() if count > 0],
-                  "observed": all(value is not None and int(value) <= prev_start for value in observed.values())}
+                  "hours": [hour for hour, count in days.items() if count > 0], "used": sorted(used)}
     return {"previous": before, "rows": rows, "jobs": jobs, "runs": runs, "tagged": tagged or bool(jobs),
             "breaks": {key: value for key, value in breaks.items() if value[2]},
             "tracked": tracked, "requests": claude_requests, "threads": store.thread_evidence(conn)}
