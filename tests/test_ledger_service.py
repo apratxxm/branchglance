@@ -16,6 +16,7 @@ from test_ledger_support import (  # ledger_guard is autouse
 
 from token_tracker import ledger_service
 from token_tracker import ledger_store as store
+from token_tracker import widget  # up here: its first import reads real settings, which the guard forbids
 from token_tracker.ledger import Ledger, LedgerUnavailable, read_summary
 from token_tracker.ledger_service import ENV_FLAG, LIVE_INTERVAL_SECONDS, STARTUP_DELAY_SECONDS, LedgerService
 from token_tracker.ledger_ingest import path_key
@@ -384,8 +385,6 @@ class Recorder:
 
 
 def test_widget_starts_ledger_after_http_and_stops_it_on_quit(monkeypatch):
-    from token_tracker import widget
-
     calls = []
     app = widget.WidgetApp()
     app.server = type("BoundServer", (), {"server_address": ("127.0.0.1", 8765)})()
