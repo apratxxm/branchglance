@@ -294,7 +294,9 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 /* Every panel's title row, title and summary alike; the title is told apart by weight. */
 .iw .i-h{position:relative;z-index:2;display:flex;align-items:baseline;justify-content:space-between;gap:12px;height:18px;margin-bottom:6px;font-size:14px;line-height:18px;white-space:nowrap;}
 .iw .i-h .t{color:#fff;font-weight:600;}
-.iw [data-id=chats] .i-h{gap:8px;}
+.iw [data-id=chats] .i-h{gap:6px;}
+/* The result columns carry their own heading on the title row. */
+.iw [data-id=work]:has(.rh) .i-a{margin-right:122px;}
 .iw .i-h .i-a{min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;}
 .iw .i-b{position:relative;z-index:2;min-height:170px;}
 .iw [data-id=work] .i-b{min-height:155px;}

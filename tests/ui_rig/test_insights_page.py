@@ -241,7 +241,7 @@ def test_a_tiny_share_past_100k_fits_beside_the_title(page, codex):
     open_insights(page)
     for metric in ("tokens", "cost"):
         pick_metric(page, metric)
-        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text("<1% past 100K")
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")).to_have_text("Claude <1% past 100K context")
         assert not page.evaluate(OVERFLOW), metric
 
 
@@ -622,19 +622,20 @@ def test_results_are_figures_under_named_columns_and_the_head_says_what_reviews_
 
     patch_breakdown(page, keep)
     open_insights(page)
-    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Per job", "Done", "To fix", "Blocked"]
+    assert page.locator(f"{WORK} svg > text.x").all_text_contents() == ["Model", "Work", "Per job", "Done", "To fix", "Blocked", "Jobs with a result"]
     shown = page.locator(f"{WORK} .rs").evaluate_all("els => els.map(e => [...e.querySelectorAll('b')].map(b => +b.textContent))")
     want = [sum(job["result"] == result for job in jobs) for result in ("ok", "mid", "bad")]
     assert [sum(column) for column in zip(*shown)] == want and all(want), shown
     # Each figure ends under its column's name.
     edges = page.evaluate("""work => { const right = e => e.getBoundingClientRect().right, all = q => [...document.querySelectorAll(work + ' ' + q)];
-      const names = all('svg > text.x').slice(3).map(right);
+      const names = all('svg > text.x').slice(3, 6).map(right);
       return all('.rs').flatMap(row => [...row.querySelectorAll('b')].map((b, i) => Math.abs(right(b) - names[i]))); }""", WORK)
     assert max(edges) < 1.5, edges
     head = page.locator(f"{WORK} .i-a")
     serious = sum(job["high"] or 0 for job in jobs)
     rest = head.inner_text()
-    assert rest == f"Reviews found {serious} serious problem{'s' if serious != 1 else ''}"
+    told = sum(job["high"] is not None for job in jobs)
+    assert rest == f"{told} reviews found {serious} serious problem{'s' if serious != 1 else ''}"
     lead = page.locator(f"{WORK} .lb[data-s='k:Lead']")
     lead.dispatch_event("pointerover", {"pointerType": "mouse"})
     expect(page.locator(f"{ui.INSIGHTS} .i-tip .tn")).to_have_text("Lead")
@@ -734,13 +735,20 @@ def test_cost_part_labels_follow_their_segment_without_overlapping(page, width):
     pick_metric(page, "cost")
     shown = page.locator(LABELS).evaluate_all("""els => els.map(e => {
       const span = e.firstElementChild, box = span.getBoundingClientRect(), own = e.getBoundingClientRect();
-      return {size: parseFloat(getComputedStyle(span).fontSize), width: own.width,
-              hidden: getComputedStyle(span).visibility === 'hidden', over: box.width - own.width};
+      return {size: parseFloat(getComputedStyle(span).fontSize), text: span.innerText, left: box.left, right: box.right,
+              own: [own.left, own.right], hidden: getComputedStyle(span).visibility === 'hidden'};
     })""")
     assert len(shown) == 3
+    # A label may run on a little over the next bar, but it stays over most of its own and clear of the other labels.
     for label in shown:
         assert label["size"] == 12, shown
-        assert label["hidden"] or label["over"] <= .5, shown
+        over = max(label["own"][0] - label["left"], label["right"] - label["own"][1])
+        assert label["hidden"] or over <= 12, shown
+    seen = [label for label in shown if not label["hidden"]]
+    assert all(b["left"] - a["right"] >= 7 for a, b in zip(seen, seen[1:])), shown
+    assert seen[0]["left"] >= shown[0]["own"][0] - .5 and seen[-1]["right"] <= shown[2]["own"][1] + .5, shown
+    if width == 720:
+        assert "of cost" in shown[0]["text"], shown
 
 
 def test_a_narrow_page_still_names_every_cost_part(page):
@@ -751,6 +759,19 @@ def test_a_narrow_page_still_names_every_cost_part(page):
     expect(page.locator(f"{PAGE}.nar")).to_have_count(1)
     texts = page.locator(LABELS).all_inner_texts()
     assert [text.split()[0] for text in texts] == ["Output", "New", "Cached"], texts
+    assert [" ".join(text.split()[:-1]) for text in texts] == ["Output", "New input", "Cached"], texts
+
+
+def test_the_time_grid_key_follows_the_metric_and_the_page_still_fits(page):
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    for metric, words in (("cost", "Brighter = more spent"), ("tokens", "Brighter = more tokens")):
+        pick_metric(page, metric)
+        expect(page.locator(f"{ui.INSIGHTS} [data-id=days] text.key")).to_have_text(words)
+        head = page.locator(f"{ui.INSIGHTS} [data-id=chats] .i-a")
+        expect(head).to_contain_text("past 100K context")
+        assert head.evaluate("e => e.scrollWidth <= e.clientWidth"), metric
+        assert page.locator(ui.INSIGHTS).evaluate("e => e.scrollHeight <= e.clientHeight"), metric
 
 
 def test_the_haiku_line_is_clear_of_the_fade_and_a_sixth_chat_peeks_in(page):
@@ -985,7 +1006,7 @@ def test_haiku_past_100k_has_its_own_line(page, width):
     line = page.locator(f"{WORK} .hp")
     expect(line).to_have_count(1)
     said = lambda kind=None: cost_of(data, lambda r: r["model"] == model and r["past"] == 1 and kind in (None, data["kinds"][r["kind"]]))
-    tail = "past 100K" if width == 360 else "of it past 100K"
+    tail = "past 100K" if width == 360 else "past 100K, at 5× rate"
     amount = lambda: (line.text_content() or "").replace("+", "")
     assert amount() == f"{shown(said())} {tail}"
     assert "past 100K costs 5× as much" in hover_tip(page, "m:Haiku 5.5")
@@ -1329,6 +1350,7 @@ def test_many_jobs_without_a_result_are_said_beside_what_reviews_found(page):
         data["jobs"].append(extra)
         seen["none"] = sum(job[at["end"]] is None for job in data["jobs"]) - 1
         seen["research"] = len(research) - 1
+        seen["told"] = sum(job[at["high"]] is not None for job in data["jobs"])
         seen["serious"] = sum(job[at["high"]] or 0 for job in data["jobs"])
         route.fulfill(json=data)
 
@@ -1336,7 +1358,7 @@ def test_many_jobs_without_a_result_are_said_beside_what_reviews_found(page):
     open_insights(page)
     assert seen["research"] and seen["none"] > seen["research"] and seen["serious"], seen
     head = page.locator(f"{WORK} .i-a")
-    expect(head).to_have_text(f"Reviews found {seen['serious']} serious problem{'s' if seen['serious'] > 1 else ''}, {seen['none']} jobs have no result")
+    expect(head).to_have_text(f"{seen['told']} reviews found {seen['serious']} serious problem{'s' if seen['serious'] > 1 else ''}, {seen['none']} jobs have no result")
     assert head.evaluate("e => e.scrollWidth <= e.clientWidth")
     expect(page.locator(f"{WORK} .pj.part")).to_have_count(1)
     expect(page.locator(f"{WORK} .rs[data-s='k:Research'] .pj")).to_have_text("")

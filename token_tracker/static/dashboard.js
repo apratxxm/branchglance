@@ -406,7 +406,7 @@ const InsightsPage=(()=>{
   // ---- Each day: bars per bucket, and under each day the part of the day it fell in, on one date axis
   function daysPanel(w){
     const m=M(),hourly=m.hourly,n=m.buckets.length,rows=hourly||view.mode!=="full"?0:4;
-    const gx=62,rowH=14,h=rows?84:147,ty=h+7,H=rows?ty+rows*rowH+18:h+18,slot=(w-gx)/n,bw=Math.min(slot*.74,34),x=i=>gx+i*slot+(slot-bw)/2;
+    const gx=62,rowH=14,h=rows?80:147,ty=h+7,H=rows?ty+rows*rowH+18:h+18,KEY=rows?15:0,slot=(w-gx)/n,bw=Math.min(slot*.74,34),x=i=>gx+i*slot+(slot-bw)/2;
     const key=f=>f.i+"|"+f.p,base=C.group(facts,key,value),index=[...Array(n).keys()];
     const sumAt=i=>providers.reduce((a,p)=>a+(base.get(i+"|"+p)||0),0);
     const max=C.nice(Math.max(...index.map(sumAt),cost?.01:1)),y=v=>(v||0)/max*(h-9);
@@ -437,7 +437,7 @@ const InsightsPage=(()=>{
     const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
     const limitNote=hit?`<span class="red" tabindex="0" data-tip="Seen by Branchglance&#10;earlier limits may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`:"";
     return {
-      title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis,w,H),
+      title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis+(rows?`<text class="x key" x="${gx}" y="${H+KEY-2}">Brighter = more ${cost?"spent":"tokens"}</text>`:""),w,H+KEY),
       say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?', <span class="red">limit recorded</span>':"",
       paint(g,kept){
         const lit=C.group(facts,key,g);
@@ -502,7 +502,8 @@ const InsightsPage=(()=>{
         // All Claude use counts, in named chats or not.
         const claude=facts.filter(f=>f.p==="Claude"),base=claude.reduce((a,f)=>a+g(f),0),past=claude.filter(longRow).reduce((a,f)=>a+g(f),0);
         // "<1%" here: "under 1%" is cut off beside the title.
-        if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of Claude ${cost?"cost":"use"}&#10;with over 100K of context">${C.pct(past/base).replace("under ","&lt;")} past 100K</span>`;
+        const share=base?C.pct(past/base).replace("under ","&lt;"):"";
+        if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of Claude ${cost?"cost":"use"}&#10;with over 100K of context">${narrow?`${share} of Claude ${cost?"cost":"use"} after 100K context`:`Claude ${share} past 100K context`}</span>`;
         return `<b>All</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
       }};
   }
@@ -558,7 +559,7 @@ const InsightsPage=(()=>{
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
     const inks=[null,...PROVIDERS].map((p,i)=>`<linearGradient id="i-ink-${i}" gradientUnits="userSpaceOnUse" x1="${lw}" x2="${x1}" y1="0" y2="0">${[[0,.15],[.16,1],[.84,1],[1,.15]].map(([at,o])=>`<stop offset="${at}" style="stop-color:${p?colorOf(p):"#98a3c7"};stop-opacity:${o}"/>`).join("")}</linearGradient>`).join("");
-    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join(""),headLine=nar?"":svg(heads,w,HEAD);
+    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join("")+(rcol?`<text class="x e2 rh" x="${w}" y="-10">Jobs with a result</text><line class="rule" x1="${w-ENDW}" x2="${w}" y1="-3.5" y2="-3.5"/>`:""),headLine=nar?"":svg(heads,w,HEAD);
     // Small flows are drawn first and fainter, so the big ones read at a glance.
     const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.2+.8*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
       +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10),w,H);
@@ -624,7 +625,7 @@ const InsightsPage=(()=>{
           $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);const p=!model&&jw?each(n,matches(o.sels)):null;
           describe(e,money,more,[agents,p?.done?`${eachText(p)} per finished job, ${jobText(p)}`:""].filter(Boolean).join(", "));
           if(slot)slot.textContent=agents;
-          const line=$(".hp",e);if(line){const past=haikuPast(o,id);line.textContent=past?`${past} ${nar?"":"of it "}past 100K`:"";if(past)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${past} of it past 100K of context, which costs 5 times as much`);}
+          const line=$(".hp",e);if(line){const past=haikuPast(o,id);line.textContent=past?`${past} past 100K${nar?"":", at 5× rate"}`:"";if(past)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${past} of it past 100K of context, which costs 5 times as much`);}
         }
         const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
@@ -643,8 +644,8 @@ const InsightsPage=(()=>{
         const work=pins.filter(p=>p[0]==="k"||p[0]==="r");
         const v=found(on),reviews=results&&work.length&&work.every(p=>p.endsWith("Review"))&&tot(v)>0;
         // The columns already say how jobs ended, so the head says what the reviews found.
-        const serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(j=>j.k))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
-        const said=[reviews?reviewText(v,narrow||open>0):serious?`Reviews found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
+        const told=jobs.filter(j=>j.v&&on(j)).length,serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(j=>j.k))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
+        const said=[reviews?reviewText(v,narrow||open>0):serious?`${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
           open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"Nothing per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
         if(results)return counts(ended)||"No finished jobs";
@@ -766,7 +767,17 @@ const InsightsPage=(()=>{
       for(const cut of ["cut1","cutn","cut2","cut3"]){if(e.firstElementChild.offsetWidth<=e.clientWidth+.5)break;e.classList.add(cut);}
     }
     // Output is usually a sliver: its label runs on over the next bar when that bar's own label leaves room.
-    const [out,next]=items;
+    const [out,next,last]=items,free=e=>e.clientWidth-e.firstElementChild.offsetWidth;
+    // New input keeps its whole name where the labels beside it leave room for the overhang.
+    if(next?.classList.contains("cutn")&&!next.classList.contains("cut2")){
+      next.classList.remove("cutn");
+      if(-free(next)/2+5>Math.min(free(out),free(last))/2)next.classList.add("cutn");
+    }
+    // "of cost" may run on over the next bar the same way.
+    if(cost&&out?.classList.contains("cut1")&&!out.classList.contains("cutn")&&!next.classList.contains("cut2")){
+      out.classList.remove("cut1");out.classList.add("over");
+      if(free(out)+free(next)>=7)next.classList.add("end");else{out.classList.remove("over");out.classList.add("cut1");}
+    }
     if(!out?.classList.contains("cut2")||next.classList.contains("cut2"))return;
     const cut=out.className;
     out.classList.remove("cut2","cut3");out.classList.add("over");
@@ -1129,7 +1140,7 @@ const InsightsPage=(()=>{
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${M().range==="24h"&&!M().hourly?"today":RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
       +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
-      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${PART[i].replace(" input",'<span class="in"> input</span>')} </em><b></b>${i||narrow||!cost?"":"<small> of cost</small>"}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
+      +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${(narrow&&i===2?"Cached":PART[i]).replace(" input",'<span class="in"> input</span>')} </em><b></b>${narrow||i!==(cost?0:2)?"":`<small> of ${cost?"cost":"tokens"}</small>`}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
       +`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div>${TIPBOX}</div>`;
     root=host.firstElementChild;
