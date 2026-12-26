@@ -94,7 +94,7 @@ CONTEXT = """([tokens, size, model, hasParent]) => { const now = new Date().toIS
     treeParentKey: hasParent ? 'Claude:p' : null};
   const row = document.createElement('div'); row.innerHTML = window.__tokenTrackerTest.rowHTML(chat);
   const used = row.querySelector('.runway-context-used'), note = row.querySelector('[data-runway-slot="cache"]');
-  return [used.className.replace('runway-context-used', '').trim(), row.querySelector('.runway-context-total').textContent, note ? note.textContent : '']; }"""
+  return [used.className.replace('runway-context-used', '').trim(), row.querySelector('.runway-context-total')?.textContent ?? null, note ? note.textContent : '']; }"""
 
 
 @pytest.mark.parametrize("case, args, shown", [
@@ -103,7 +103,7 @@ CONTEXT = """([tokens, size, model, hasParent]) => { const now = new Date().toIS
     ("over", [214000, 200000, "claude-opus-5-6", True], ["t-err", "200K", "Over limit"]),
     ("over and costly", [214000, 200000, "claude-haiku-5-5", True], ["t-err", "200K", "Over \u00b7 5x price"]),
     ("over, big root", [214000, 200000, "claude-opus-5-6", False], ["t-err", "200K", "Over \u00b7 Past 200K"]),
-    ("unknown limit", [86000, None, "claude-opus-5-6", True], ["", "\u2014", ""]),
+    ("unknown limit", [86000, None, "claude-opus-5-6", True], ["", None, ""]),
 ])
 def test_context_past_its_window_says_so(page, case, args, shown):
     got = page.evaluate(CONTEXT, args)

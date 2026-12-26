@@ -55,6 +55,8 @@ assert.doesNotMatch(css,/^\.t-live,\.t-attn,\.t-err/m); // telemetry overrides c
 assert.match(css,/\.rr-left\.last-known[^{}]*\{[^}]*opacity:\.62/);
 assert.match(css,/\.meter\.last-known i\{background:var\(--muted\)\}/);
 assert.match(refinedCss,/\.meter\.last-known i\{background:var\(--muted\);\}/);
+for(const name of ["codex","claude"])assert.match(refinedCss,new RegExp("\\.rr\\.provider-"+name+" \\.meter\\.last-known i\\{background:color-mix"),"an old "+name+" reading keeps a dimmed "+name+" bar");
+assert.doesNotMatch(refinedCss,/t-info[^{}]*\{color:var\(--(?:source-accent|blue)\)/,"compacting is not Codex blue, which also fails contrast");
 assert.match(refinedCss,/\.rr-left\.last-known i\{display:inline;[^}]*white-space:nowrap;/,"the strip shows the full stale age beside the last-known value");
 assert.match(refinedCss,/\.rr \.rr-left\.last-known b\{color:var\(--muted\);\}/,"a last-known value is grey like its meter");
 assert.match(refinedCss,/body\.runway-refined\.runway-compact:not\(\.phone\) \.rr\{[^}]*grid-template-columns:minmax\(0,1fr\) max-content max-content;[^}]*column-gap:8px/,"compact quota cells keep a fixed gap and allow the value cell to shrink");
@@ -237,6 +239,10 @@ assert.doesNotMatch(unavailableParent,/data-runway-slot="activity"|Activity unav
 assert.doesNotMatch(unavailableParent,/Identifying safe cleanup targets/);
 assert.match(T.rowHTML({...root,status:"unknown",statusSource:"unavailable"}),/runway-refined-status t-mute[^>]*>.*?Status unknown/s,"fresh rows with unknown status explain the missing telemetry in muted ink");
 assert.match(T.rowHTML({...root,status:undefined,executionStatus:undefined}),/runway-refined-status t-mute[^>]*>.*?Status unknown/s,"rows with no status use the muted unknown label");
+const unknownLimitRow=T.rowHTML({...root,contextWindow:null,contextPercent:null});
+assert.match(unknownLimitRow,/runway-context-used[^>]*>160K</,"an unknown context limit still shows the used figure");
+assert.doesNotMatch(unknownLimitRow,/runway-context-(?:separator|total)/,"an unknown context limit leaves no slash or dash");
+assert.match(unknownLimitRow,/window size unknown/,"the accessible name says the limit is unknown");
 const oldParentDoing=T.rowHTML({...root,activeRunStartedAt:ago(1),latestUpdate:parentDoing,latestUpdateAt:ago(3),activity:null});
 assert.doesNotMatch(oldParentDoing,/data-runway-slot="activity"|Activity unavailable|Telemetry unavailable/);
 assert.doesNotMatch(oldParentDoing,/Identifying safe cleanup targets/);

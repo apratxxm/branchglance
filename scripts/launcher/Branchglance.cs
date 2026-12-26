@@ -1,13 +1,14 @@
 // Branchglance.exe: the small native launcher in the install root.
 //
-// It only resolves current.json to a verified release and starts the app, relays
-// Claude Code hooks to the release's console hook entry, and offers the
-// maintenance-exit client. Installing, recovery and uninstall live in the Python
+// It records Claude Code hook events itself (ClaudeHook), resolves current.json to a
+// verified release and starts the app, relays the status line and Codex receipts to the
+// release's console entry, and offers the maintenance-exit client. Installing, recovery and uninstall live in the Python
 // installer core (scripts/branchglance_installer), frozen as the setup and
 // uninstall executables.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -15,10 +16,850 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
+
+/// The Claude Code hook (--claude-hook): one allowlisted JSON line per event, written here
+/// without a release, a child process or Python. It never prints and always exits 0.
+///
+/// token_tracker/claude_hook.py is the reference: same fields, same order, same bytes
+/// (tests/test_native_claude_hook.py compares them). This file can be newer than the
+/// installed release, whose app reads these lines: fields may be added, never renamed.
+///
+/// Rules for this class. Tests hold the first two, and that no other value reaches the file:
+/// - Only mscorlib and P/Invoke, and no static field of BranchglanceLauncher. Regex, Process,
+///   Stopwatch, Stack, HashSet or LINQ would load another assembly on every event.
+/// - Nothing depends on the Windows language: ordinal comparisons, invariant numbers, ASCII case.
+/// - Only top-level keys and the values named in Fields are turned into text; the rest is
+///   checked and skipped.
+public static class ClaudeHook
+{
+    public const int MaxInputBytes = 8 * 1024 * 1024;
+    public const int MaxLineBytes = 4096;
+    public const long MaxDayBytes = 32L * 1024 * 1024;
+    public const long MaxDropLogBytes = 64L * 1024;
+    const int ReadDeadlineMs = 2000;
+    const int DeadlineMs = 5000;
+    const long UnixEpochFileTime = 116444736000000000L;
+
+    // ---------------------------------------------------------------- one event
+
+    static ManualResetEvent inputRead, finished;
+
+    /// Runs one hook event and ends the process with exit code 0, whatever happens.
+    public static void Run()
+    {
+        try
+        {
+            int start = Environment.TickCount;
+            inputRead = new ManualResetEvent(false);
+            finished = new ManualResetEvent(false);
+            var worker = new Thread(Work);
+            worker.IsBackground = true;
+            worker.Start();
+            if (inputRead.WaitOne(TimeLeft(start, ReadDeadlineMs))) finished.WaitOne(TimeLeft(start, DeadlineMs));
+        }
+        catch { }
+        // Not a normal exit: that could wait for a worker blocked on stdin or a hung disk.
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+
+    /// Always 0 to limit, also when TickCount wraps.
+    static int TimeLeft(int start, int limit)
+    {
+        uint elapsed = unchecked((uint)(Environment.TickCount - start));
+        return elapsed >= (uint)limit ? 0 : limit - (int)elapsed;
+    }
+
+    static void Work()
+    {
+        try
+        {
+            // Consent first: without the marker nothing is read, parsed or written.
+            string root = DataRoot();
+            if (!HasConsent(root)) return;
+            int length;
+            byte[] raw = ReadInput(out length);
+            inputRead.Set();
+            if (raw != null) Handle(root, raw, length);
+        }
+        catch { }
+        finally
+        {
+            inputRead.Set();
+            finished.Set();
+        }
+    }
+
+    /// Records one payload: consent (again, it may be gone by now), parse, lookup, append.
+    public static void Handle(string root, byte[] raw, int length)
+    {
+        if (!HasConsent(root)) return;
+        long now = (DateTime.UtcNow.Ticks - 621355968000000000L) / 10;
+        object[] values = Accept(raw, length);
+        if (values == null) return;
+        uint pid;
+        long created;
+        FindClaude(out pid, out created);
+        AppendRecord(root + "\\claude-events", Format(values, now, pid, created,
+            Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID"),
+            Environment.GetEnvironmentVariable("CODEX_THREAD_ID")), now);
+    }
+
+    // ---------------------------------------------------------------- consent and input
+
+    /// The same folder as product.hook_data_root(); null when Windows names no user folder.
+    public static string DataRoot()
+    {
+        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if (String.IsNullOrEmpty(local))
+        {
+            string home = Environment.GetEnvironmentVariable("USERPROFILE");
+            if (String.IsNullOrEmpty(home))
+            {
+                string path = Environment.GetEnvironmentVariable("HOMEPATH");
+                if (String.IsNullOrEmpty(path)) return null;
+                home = Environment.GetEnvironmentVariable("HOMEDRIVE") + path;
+            }
+            local = home + "\\AppData\\Local";
+        }
+        return local + "\\Branchglance";
+    }
+
+    /// The marker must open, following links, and not be a directory. File.Exists says yes to a
+    /// broken link. Attribute access only, so a program holding the file can't cause a false no.
+    static bool HasConsent(string root)
+    {
+        if (root == null) return false;
+        const uint ReadAttributes = 0x80, ShareAll = 7, OpenExisting = 3, BackupSemantics = 0x02000000, Directory = 0x10;
+        IntPtr handle = CreateFileW(root + "\\claude-consent.json", ReadAttributes, ShareAll, IntPtr.Zero,
+            OpenExisting, BackupSemantics, IntPtr.Zero);
+        if (Invalid(handle)) return false;
+        try
+        {
+            var info = new uint[13];  // BY_HANDLE_FILE_INFORMATION, attributes first
+            return GetFileInformationByHandle(handle, info) && (info[0] & Directory) == 0;
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    /// Everything on stdin, or null when it fails or is larger than MaxInputBytes.
+    static byte[] ReadInput(out int length)
+    {
+        const int StdInput = -10, EndOfFile = 38, BrokenPipe = 109;
+        length = 0;
+        IntPtr input = GetStdHandle(StdInput);
+        if (Invalid(input)) return null;
+        var chunk = new byte[64 * 1024];
+        var all = new byte[64 * 1024];
+        while (true)
+        {
+            uint got;
+            if (!ReadFile(input, chunk, (uint)chunk.Length, out got, IntPtr.Zero))
+            {
+                int error = Marshal.GetLastWin32Error();
+                return error == BrokenPipe || error == EndOfFile ? all : null;
+            }
+            if (got == 0) return all;
+            if (length + (int)got > MaxInputBytes) return null;
+            if (length + (int)got > all.Length)
+            {
+                var larger = new byte[Math.Max(all.Length * 2, length + (int)got)];
+                Buffer.BlockCopy(all, 0, larger, 0, length);
+                all = larger;
+            }
+            Buffer.BlockCopy(chunk, 0, all, length, (int)got);
+            length += (int)got;
+        }
+    }
+
+    // ---------------------------------------------------------------- JSON
+
+    const int Event = 0, Session = 1, AgentId = 2, PromptId = 3, AgentType = 4, ToolName = 5, ToolUseId = 6,
+        Source = 7, Reason = 8, Trigger = 9, NotificationType = 10, Model = 11, IsInterrupt = 12, Cwd = 13;
+    static readonly string[] Fields = {
+        "hook_event_name", "session_id", "agent_id", "prompt_id", "agent_type", "tool_name", "tool_use_id",
+        "source", "reason", "trigger", "notification_type", "model", "is_interrupt", "cwd" };
+
+    /// A strict JSON reader over the raw bytes, accepting what Python's json.loads accepts.
+    /// It keeps the top-level values named in Fields: a string, a bool, or null for any other type.
+    sealed class Reader
+    {
+        readonly byte[] data;
+        readonly int end;
+        int at;
+        byte[] nesting = new byte[64];  // '{' or '[' per open level; no recursion, so depth can't overflow a stack
+        int depth;
+        int field = -1;                 // index into Fields of the value being read
+        readonly object[] values = new object[Fields.Length];
+        static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, false);
+
+        public Reader(byte[] raw, int length) { data = raw; end = length; }
+
+        /// The kept values, or null when the text isn't valid JSON or isn't an object.
+        public object[] Read()
+        {
+            // One byte order mark: a .NET Framework parent writing through a UTF-8 console adds it.
+            if (end >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF) at = 3;
+            SkipSpace();
+            bool isObject = at < end && data[at] == '{';
+            while (true)
+            {
+                SkipSpace();
+                if (at >= end) return null;
+                byte c = data[at];
+                if (c == '{' || c == '[')
+                {
+                    Keep(null);
+                    Push(c);
+                    at++;
+                    SkipSpace();
+                    if (at < end && data[at] == Closer(c)) { at++; depth--; }
+                    else if (c == '[') continue;
+                    else if (Key()) continue;
+                    else return null;
+                }
+                else if (!Scalar(c)) return null;
+                // A value just ended: close levels until a comma brings the next one.
+                while (true)
+                {
+                    SkipSpace();
+                    if (depth == 0) return at == end && isObject ? values : null;
+                    if (at >= end) return null;
+                    byte open = nesting[depth - 1];
+                    if (data[at] == Closer(open)) { at++; depth--; continue; }
+                    if (data[at] != ',') return null;
+                    at++;
+                    SkipSpace();
+                    if (open == '{' && !Key()) return null;
+                    break;
+                }
+            }
+        }
+
+        static int Closer(byte open) { return open == '{' ? '}' : ']'; }
+
+        void Push(byte open)
+        {
+            if (depth == nesting.Length)
+            {
+                var larger = new byte[depth * 2];
+                Buffer.BlockCopy(nesting, 0, larger, 0, depth);
+                nesting = larger;
+            }
+            nesting[depth++] = open;
+        }
+
+        void Keep(object value)
+        {
+            if (field >= 0) values[field] = value;  // the last duplicate wins, whatever its type
+            field = -1;
+        }
+
+        void SkipSpace()
+        {
+            while (at < end && (data[at] == ' ' || data[at] == '\t' || data[at] == '\n' || data[at] == '\r')) at++;
+        }
+
+        bool Key()
+        {
+            int start = at + 1;
+            if (at >= end || data[at] != '"' || !SkipString()) return false;
+            if (depth == 1) field = Array.IndexOf(Fields, Text(start, at - 1));
+            SkipSpace();
+            if (at >= end || data[at] != ':') return false;
+            at++;
+            return true;
+        }
+
+        bool Scalar(byte c)
+        {
+            if (c == '"')
+            {
+                int start = at + 1;
+                if (!SkipString()) return false;
+                Keep(field >= 0 ? Text(start, at - 1) : null);
+                return true;
+            }
+            if (c == 't' && Word("true")) { Keep(true); return true; }
+            if (c == 'f' && Word("false")) { Keep(false); return true; }
+            Keep(null);
+            if (c == 'n') return Word("null");
+            if (c == 'N') return Word("NaN");
+            if (c == 'I') return Word("Infinity");
+            return Number();
+        }
+
+        bool Word(string word)
+        {
+            if (end - at < word.Length) return false;
+            for (int i = 0; i < word.Length; i++) if (data[at + i] != word[i]) return false;
+            at += word.Length;
+            return true;
+        }
+
+        int Digits()
+        {
+            int start = at;
+            while (at < end && data[at] >= '0' && data[at] <= '9') at++;
+            return at - start;
+        }
+
+        bool Number()
+        {
+            if (data[at] == '-')
+            {
+                at++;
+                if (at < end && data[at] == 'I') return Word("Infinity");
+            }
+            bool zero = at < end && data[at] == '0';
+            int digits = Digits();
+            if (digits == 0 || zero && digits > 1) return false;
+            bool whole = true;
+            if (at < end && data[at] == '.')
+            {
+                at++;
+                whole = false;
+                if (Digits() == 0) return false;
+            }
+            if (at < end && (data[at] == 'e' || data[at] == 'E'))
+            {
+                at++;
+                whole = false;
+                if (at < end && (data[at] == '+' || data[at] == '-')) at++;
+                if (Digits() == 0) return false;
+            }
+            return !whole || digits <= 4300;  // Python refuses to convert longer integers
+        }
+
+        /// From the opening quote to just past the closing one; false on anything Python refuses.
+        bool SkipString()
+        {
+            at++;
+            while (at < end)
+            {
+                byte c = data[at++];
+                if (c == '"') return true;
+                if (c < 0x20) return false;
+                if (c != '\\') continue;
+                if (at >= end) return false;
+                switch (data[at++])
+                {
+                    case (byte)'"': case (byte)'\\': case (byte)'/': case (byte)'b': case (byte)'f':
+                    case (byte)'n': case (byte)'r': case (byte)'t':
+                        break;
+                    case (byte)'u':
+                        if (end - at < 4) return false;
+                        for (int i = 0; i < 4; i++) if (Hex(data[at + i]) < 0) return false;
+                        at += 4;
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            return false;
+        }
+
+        static int Hex(byte c)
+        {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        }
+
+        /// The text of a string SkipString accepted, between its quotes.
+        string Text(int start, int stop)
+        {
+            var text = new StringBuilder();
+            int i = start;
+            while (i < stop)
+            {
+                int run = i;
+                while (i < stop && data[i] != '\\') i++;
+                if (i > run) text.Append(Utf8.GetString(data, run, i - run));
+                if (i >= stop) break;
+                byte c = data[i + 1];
+                i += 2;
+                if (c == 'u')
+                {
+                    text.Append((char)(Hex(data[i]) << 12 | Hex(data[i + 1]) << 8 | Hex(data[i + 2]) << 4 | Hex(data[i + 3])));
+                    i += 4;
+                }
+                else text.Append(c == 'b' ? '\b' : c == 'f' ? '\f' : c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : (char)c);
+            }
+            return text.ToString();
+        }
+    }
+
+    // ---------------------------------------------------------------- the record
+
+    static readonly string[] Events = {
+        "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
+        "PermissionRequest", "Notification", "Stop", "StopFailure", "SubagentStart", "SubagentStop",
+        "PreCompact", "PostCompact" };
+    static readonly string[] Sources = { "startup", "resume", "clear", "compact", "fork" };
+    static readonly string[] Reasons = { "clear", "resume", "logout", "prompt_input_exit", "bypass_permissions_disabled" };
+    static readonly string[] Triggers = { "auto", "manual" };
+    static readonly string[] NotificationTypes = { "idle_prompt", "permission_prompt", "elicitation_dialog", "auth_success" };
+
+    /// The line for one payload, or null when it isn't an event to record. For the parity tests.
+    public static string Build(byte[] raw, int length, long nowMicros, uint claudePid, long claudeCreated,
+        string claudeSession, string codexThread)
+    {
+        object[] values = Accept(raw, length);
+        return values == null ? null : Format(values, nowMicros, claudePid, claudeCreated, claudeSession, codexThread);
+    }
+
+    static object[] Accept(byte[] raw, int length)
+    {
+        object[] values = new Reader(raw, length).Read();
+        if (values == null || Array.IndexOf(Events, values[Event] as string) < 0 || !IsUuid(values[Session] as string))
+            return null;
+        return values;
+    }
+
+    /// Every value written is ASCII without a quote or backslash, so nothing needs escaping.
+    static string Format(object[] values, long nowMicros, uint claudePid, long claudeCreated,
+        string claudeSession, string codexThread)
+    {
+        var line = new StringBuilder(512);
+        line.Append("{\"ts\":").Append(Seconds(nowMicros, 6));
+        Put(line, "event", (string)values[Event]);
+        Put(line, "session_id", (string)values[Session]);
+        if (IsName(values[AgentId] as string, 64)) Put(line, "agent_id", (string)values[AgentId]);
+        if (IsUuid(values[PromptId] as string)) Put(line, "prompt_id", (string)values[PromptId]);
+        if (IsName(values[AgentType] as string, 40)) Put(line, "agent_type", (string)values[AgentType]);
+        string category = ToolCategory(values[ToolName] as string);
+        Put(line, "tool_name", category);
+        if (IsName(values[ToolUseId] as string, 96)) Put(line, "tool_use_id", (string)values[ToolUseId]);
+        Put(line, "source", Listed(values[Source] as string, Sources));
+        Put(line, "reason", Listed(values[Reason] as string, Reasons));
+        Put(line, "trigger", Listed(values[Trigger] as string, Triggers));
+        Put(line, "notification_type", Listed(values[NotificationType] as string, NotificationTypes));
+        if (IsModel(values[Model] as string)) Put(line, "model", (string)values[Model]);
+        if (values[IsInterrupt] is bool) line.Append(",\"is_interrupt\":").Append((bool)values[IsInterrupt] ? "true" : "false");
+        Put(line, "workspace", WorkspaceLabel(values[Cwd] as string));
+        if (claudePid != 0 && claudeCreated != 0)
+        {
+            line.Append(",\"claude_pid\":").Append(Whole(claudePid));
+            line.Append(",\"claude_pid_created\":").Append(Whole(claudeCreated));
+        }
+        if (IsUuid(claudeSession)) Put(line, "launcher_claude_session_id", Lower(claudeSession));
+        if (IsUuid(codexThread)) Put(line, "launcher_codex_thread_id", Lower(codexThread));
+        if (category == "ask") line.Append(",\"ask\":true");
+        return line.Append("}\n").ToString();
+    }
+
+    static void Put(StringBuilder line, string name, string value)
+    {
+        if (value != null) line.Append(",\"").Append(name).Append("\":\"").Append(value).Append('"');
+    }
+
+    static string Whole(long value) { return value.ToString(CultureInfo.InvariantCulture); }
+
+    /// Seconds as Python prints a float: trailing zeros cut, at least one decimal.
+    static string Seconds(long micros, int decimals)
+    {
+        if (decimals == 3) micros = (micros + 500) / 1000 * 1000;
+        string fraction = (micros % 1000000).ToString("000000", CultureInfo.InvariantCulture).TrimEnd('0');
+        return Whole(micros / 1000000) + "." + (fraction.Length == 0 ? "0" : fraction);
+    }
+
+    static string Listed(string value, string[] allowed)
+    {
+        return value == null ? null : Array.IndexOf(allowed, value) >= 0 ? value : "other";
+    }
+
+    static string ToolCategory(string tool)
+    {
+        if (tool == null) return null;
+        if (tool.StartsWith("mcp__", StringComparison.Ordinal)) return "mcp";
+        switch (tool)
+        {
+            case "Read": return "read";
+            case "Edit": case "Write": case "MultiEdit": case "NotebookEdit": return "edit";
+            case "Grep": case "Glob": return "search";
+            case "Bash": case "PowerShell": return "command";
+            case "WebSearch": return "web_search";
+            case "WebFetch": return "web_fetch";
+            case "Task": case "Agent": return "agent";
+            case "AskUserQuestion": return "ask";
+            default: return "other";
+        }
+    }
+
+    static bool IsLetter(char c) { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'; }
+    static bool IsDigit(char c) { return c >= '0' && c <= '9'; }
+
+    static bool IsUuid(string value)
+    {
+        if (value == null || value.Length != 36) return false;
+        for (int i = 0; i < 36; i++)
+        {
+            char c = value[i];
+            if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != '-') return false; }
+            else if (!(IsDigit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F')) return false;
+        }
+        return true;
+    }
+
+    static bool IsName(string value, int longest)
+    {
+        if (value == null || value.Length == 0 || value.Length > longest) return false;
+        foreach (char c in value) if (!IsLetter(c) && !IsDigit(c) && c != '_' && c != '-') return false;
+        return true;
+    }
+
+    static bool IsModel(string value)
+    {
+        const string Prefix = "claude-";
+        if (value == null || !value.StartsWith(Prefix, StringComparison.Ordinal)) return false;
+        int rest = value.Length - Prefix.Length;
+        if (rest < 1 || rest > 48) return false;
+        for (int i = Prefix.Length; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (!(c >= 'a' && c <= 'z') && !IsDigit(c) && c != '.' && c != '-') return false;
+        }
+        return true;
+    }
+
+    /// ASCII only, whatever the Windows language says about i and I.
+    static string Lower(string value)
+    {
+        char[] text = value.ToCharArray();
+        for (int i = 0; i < text.Length; i++) if (text[i] >= 'A' && text[i] <= 'Z') text[i] = (char)(text[i] + 32);
+        return new string(text);
+    }
+
+    /// The characters Python's str.strip() removes; Char.IsWhiteSpace has a different list.
+    static bool IsSpace(char c)
+    {
+        return c >= '\t' && c <= '\r' || c >= '\x1c' && c <= ' ' || c == '\x85' || c == '\xa0' || c == '\u1680'
+            || c >= '\u2000' && c <= '\u200a' || c == '\u2028' || c == '\u2029' || c == '\u202f' || c == '\u205f' || c == '\u3000';
+    }
+
+    static string Strip(string value)
+    {
+        int start = 0, stop = value.Length;
+        while (start < stop && IsSpace(value[start])) start++;
+        while (stop > start && IsSpace(value[stop - 1])) stop--;
+        return value.Substring(start, stop - start);
+    }
+
+    /// Drive plus last folder only, never the full path.
+    static string WorkspaceLabel(string cwd)
+    {
+        const int LongestLeaf = 48;
+        if (cwd == null) return null;
+        string text = Strip(cwd).Replace('\\', '/');
+        if (text.Length == 0) return null;
+        bool rooted = text[0] == '/';
+        text = text.TrimEnd('/');
+        string drive = text.Length >= 2 && text[1] == ':' && IsLetter(text[0]) ? text.Substring(0, 2) : "";
+        // Only an absolute working directory names a folder; anything else is not a cwd.
+        if (!rooted && (drive.Length == 0 || text.Length > 2 && text[2] != '/')) return null;
+        int slash = text.LastIndexOf('/');
+        string leaf = text.Substring(slash + 1);
+        // T3 names each scratch folder after its chat's first words; that name is no project.
+        if (slash >= 0 && Lower(text.Substring(0, slash)).EndsWith("/.t3/scratch", StringComparison.Ordinal)) leaf = "scratch";
+        foreach (char c in leaf)
+            if (!IsLetter(c) && !IsDigit(c) && c != ' ' && c != '_' && c != '.' && c != '+' && c != '-') { leaf = ""; break; }
+        if (leaf == "." || leaf == "..") leaf = "";
+        if (leaf.Length > LongestLeaf) leaf = leaf.Substring(0, LongestLeaf);
+        leaf = leaf.TrimEnd(' ');
+        string label = drive.Length > 0 && leaf.Length > 0 ? drive + "/" + leaf : drive + leaf;
+        return label.Length == 0 ? null : label;
+    }
+
+    // ---------------------------------------------------------------- files
+
+    /// The local date in the plain calendar. .NET's own formatting would use the Windows language's calendar.
+    public static string DayName(long nowMicros)
+    {
+        long time = nowMicros * 10 + UnixEpochFileTime;
+        var utc = new ushort[8];
+        var local = new ushort[8];  // SYSTEMTIME: year, month, weekday, day, ...
+        if (!FileTimeToSystemTime(ref time, utc) || !SystemTimeToTzSpecificLocalTime(IntPtr.Zero, utc, local))
+            throw new InvalidOperationException("local time");
+        return Whole(local[0] * 10000 + local[1] * 100 + local[3]) + ".jsonl";
+    }
+
+    /// Appends one record to today's file; true when the whole line was written.
+    public static bool AppendRecord(string directory, string line, long nowMicros)
+    {
+        CreateDirectoryW(directory, IntPtr.Zero);  // usually there already; the append fails if it can't be made
+        if (line.Length > MaxLineBytes)
+        {
+            NoteDrop(directory, "oversize", nowMicros);
+            return false;
+        }
+        int outcome = Append(directory + "\\" + DayName(nowMicros), line, MaxDayBytes);
+        if (outcome == Capped) NoteDrop(directory, "day-cap", nowMicros);
+        return outcome == Written;
+    }
+
+    /// A bounded note that an event was dropped, never which one.
+    static void NoteDrop(string directory, string reason, long nowMicros)
+    {
+        Append(directory + "\\dropped.jsonl",
+            "{\"ts\": " + Seconds(nowMicros, 3) + ", \"reason\": \"" + reason + "\"}\n", MaxDropLogBytes);
+    }
+
+    const int Written = 0, Capped = 1, Failed = 2;
+
+    /// One WriteFile on a handle with append-only access: Windows puts each such write at the end of
+    /// the file, so hooks running at once, native or Python, never tear or lose a line.
+    static int Append(string path, string line, long cap)
+    {
+        const uint AppendData = 0x4, ReadAttributes = 0x80, ShareAll = 7, OpenAlways = 4, Normal = 0x80;
+        var bytes = new byte[line.Length];
+        for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)line[i];  // ASCII, see Format
+        IntPtr handle = CreateFileW(path, AppendData | ReadAttributes, ShareAll, IntPtr.Zero, OpenAlways, Normal, IntPtr.Zero);
+        if (Invalid(handle)) return Failed;
+        try
+        {
+            long size;
+            uint written;
+            if (!GetFileSizeEx(handle, out size)) return Failed;
+            if (size + bytes.Length > cap) return Capped;
+            return WriteFile(handle, bytes, (uint)bytes.Length, out written, IntPtr.Zero) && written == bytes.Length ? Written : Failed;
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    // ---------------------------------------------------------------- the Claude process
+
+    public sealed class ProcessRow
+    {
+        public uint Pid, Parent;
+        public string Name;
+    }
+    public delegate List<ProcessRow> SnapshotReader();
+    public delegate string[] ArgumentReader(uint pid);
+    /// Replaced only by the tests.
+    public static SnapshotReader Snapshot = TakeSnapshot;
+
+    /// The Claude process this event came from, or 0 and 0. A failure here costs only these two
+    /// fields; the event is still written.
+    static void FindClaude(out uint pid, out long created)
+    {
+        pid = 0;
+        created = 0;
+        try
+        {
+            string kind;
+            uint found = NearestAgent(Snapshot(), GetCurrentProcessId(), CommandArguments, out kind);
+            if (kind != "claude" || !MatchesClaudePid(found)) return;
+            created = CreationTime(found);
+            pid = found;
+        }
+        catch { pid = 0; created = 0; }
+    }
+
+    /// CLAUDE_PID, when set, must name the process that was found. .NET reports an empty variable
+    /// as missing, so Windows is asked whether it exists.
+    static bool MatchesClaudePid(uint pid)
+    {
+        const int NotFound = 203;
+        if (GetEnvironmentVariableW("CLAUDE_PID", IntPtr.Zero, 0) == 0) return Marshal.GetLastWin32Error() == NotFound;
+        string text = Environment.GetEnvironmentVariable("CLAUDE_PID");
+        if (String.IsNullOrEmpty(text)) return false;
+        long value = 0;
+        foreach (char c in text)
+        {
+            if (!IsDigit(c)) return false;
+            value = value * 10 + (c - '0');
+            if (value > uint.MaxValue) return false;
+        }
+        return value == pid;
+    }
+
+    /// The nearest Claude or Codex above start. A node or bun whose arguments can't be read ends the search.
+    public static uint NearestAgent(List<ProcessRow> table, uint start, ArgumentReader arguments, out string kind)
+    {
+        kind = null;
+        var seen = new List<uint>();
+        uint pid = start;
+        for (int step = 0; step < 16; step++)
+        {
+            ProcessRow row = null;
+            foreach (ProcessRow candidate in table) if (candidate.Pid == pid) row = candidate;
+            if (row == null || seen.Contains(pid)) return 0;
+            seen.Add(pid);
+            string[] argv = null;
+            if (IsScriptHost(Lower(row.Name)))
+            {
+                try { argv = arguments(pid); } catch { }
+            }
+            string found = Classify(row.Name, argv);
+            if (found == "unknown") return 0;
+            if (found != "other") { kind = found; return pid; }
+            pid = row.Parent;
+        }
+        return 0;
+    }
+
+    static bool IsScriptHost(string image)
+    {
+        return image.EndsWith("node", StringComparison.Ordinal) || image.EndsWith("node.exe", StringComparison.Ordinal)
+            || image.EndsWith("bun", StringComparison.Ordinal) || image.EndsWith("bun.exe", StringComparison.Ordinal);
+    }
+
+    /// The same answers as agent_links.classify_agent_process.
+    public static string Classify(string name, string[] argv)
+    {
+        string image = Lower(name);
+        if (image == "claude" || image == "claude.exe") return "claude";
+        if (image == "codex" || image == "codex.exe") return "codex";
+        if (!IsScriptHost(image)) return "other";
+        if (argv == null) return "unknown";
+        bool codex = false;
+        foreach (string raw in argv)
+        {
+            string item = Lower(raw.Replace('\\', '/'));
+            if (item.IndexOf("@anthropic-ai/claude-code", StringComparison.Ordinal) >= 0
+                || item.EndsWith("/claude", StringComparison.Ordinal)) return "claude";
+            if (item.IndexOf("@openai/codex", StringComparison.Ordinal) >= 0) codex = true;
+        }
+        return codex ? "codex" : "other";
+    }
+
+    static List<ProcessRow> TakeSnapshot()
+    {
+        const uint Processes = 2;
+        var table = new List<ProcessRow>();
+        IntPtr snapshot = CreateToolhelp32Snapshot(Processes, 0);
+        if (Invalid(snapshot)) return table;
+        try
+        {
+            var entry = new PROCESSENTRY32W();
+            entry.Size = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+            for (bool more = Process32FirstW(snapshot, ref entry); more; more = Process32NextW(snapshot, ref entry))
+                table.Add(new ProcessRow { Pid = entry.ProcessId, Parent = entry.ParentProcessId, Name = entry.ExeFile });
+        }
+        finally { CloseHandle(snapshot); }
+        return table;
+    }
+
+    /// Creation time (FILETIME ticks) of a live process, else 0.
+    static long CreationTime(uint pid)
+    {
+        const uint StillActive = 259;
+        IntPtr process = OpenProcess(QueryLimitedInformation, false, pid);
+        if (process == IntPtr.Zero) return 0;
+        try
+        {
+            uint code;
+            long created, exited, kernel, user;
+            if (GetExitCodeProcess(process, out code) && code != StillActive) return 0;
+            return GetProcessTimes(process, out created, out exited, out kernel, out user) ? created : 0;
+        }
+        finally { CloseHandle(process); }
+    }
+
+    /// The arguments of a process, or null when they can't be read. They are only compared, never kept.
+    static string[] CommandArguments(uint pid)
+    {
+        string line = CommandLine(pid);
+        if (String.IsNullOrEmpty(line)) return null;
+        int count;
+        IntPtr values = CommandLineToArgvW(line, out count);
+        if (values == IntPtr.Zero) return null;
+        try
+        {
+            if (count <= 0 || count > 32768) return null;
+            var argv = new string[count];
+            for (int i = 0; i < count; i++) argv[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(values, i * IntPtr.Size));
+            return argv;
+        }
+        finally { LocalFree(values); }
+    }
+
+    /// The same bounds as agent_links._read_process_command_line.
+    static string CommandLine(uint pid)
+    {
+        const int ProcessCommandLineInformation = 60, Longest = 32767 * 2;
+        IntPtr process = OpenProcess(QueryLimitedInformation, false, pid);
+        if (process == IntPtr.Zero) return null;
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            int header = IntPtr.Size * 2, required, returned;  // UNICODE_STRING: two lengths, then the pointer
+            if (NtQueryInformationProcess(process, ProcessCommandLineInformation, IntPtr.Zero, 0, out required) == 0
+                || required < header || required > header + Longest) return null;
+            buffer = Marshal.AllocHGlobal(required);
+            if (NtQueryInformationProcess(process, ProcessCommandLineInformation, buffer, required, out returned) != 0
+                || returned < header || returned > required) return null;
+            int length = (ushort)Marshal.ReadInt16(buffer, 0), maximum = (ushort)Marshal.ReadInt16(buffer, 2);
+            IntPtr text = Marshal.ReadIntPtr(buffer, IntPtr.Size);
+            long offset = text.ToInt64() - buffer.ToInt64();
+            if (length == 0 || length % 2 != 0 || length > Longest || maximum < length || maximum > Longest
+                || offset < header || offset > returned || offset + maximum > returned) return null;
+            return Marshal.PtrToStringUni(text, length / 2);
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            CloseHandle(process);
+        }
+    }
+
+    // ---------------------------------------------------------------- Windows
+
+    const uint QueryLimitedInformation = 0x1000;
+
+    static bool Invalid(IntPtr handle) { return handle == IntPtr.Zero || handle == new IntPtr(-1); }
+
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct PROCESSENTRY32W
+    {
+        public uint Size, Usage, ProcessId;
+        public IntPtr DefaultHeapId;
+        public uint ModuleId, Threads, ParentProcessId;
+        public int BasePriority;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string ExeFile;
+    }
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint exitCode);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int kind);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern uint GetEnvironmentVariableW(string name, IntPtr buffer, uint size);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern bool CreateDirectoryW(string name, IntPtr security);
+    [DllImport("kernel32.dll")]
+    static extern bool GetFileInformationByHandle(IntPtr handle, [Out] uint[] info);
+    [DllImport("kernel32.dll")] static extern bool GetFileSizeEx(IntPtr handle, out long size);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool ReadFile(IntPtr handle, [Out] byte[] buffer, uint size, out uint read, IntPtr overlapped);
+    [DllImport("kernel32.dll")]
+    static extern bool WriteFile(IntPtr handle, byte[] buffer, uint size, out uint written, IntPtr overlapped);
+    [DllImport("kernel32.dll")] static extern bool FileTimeToSystemTime(ref long time, [Out] ushort[] system);
+    [DllImport("kernel32.dll")]
+    static extern bool SystemTimeToTzSpecificLocalTime(IntPtr zone, ushort[] utc, [Out] ushort[] local);
+    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern bool Process32FirstW(IntPtr snapshot, ref PROCESSENTRY32W entry);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern bool Process32NextW(IntPtr snapshot, ref PROCESSENTRY32W entry);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+    [DllImport("kernel32.dll")]
+    static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, out int returned);
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr CommandLineToArgvW(string line, out int count);
+}
 
 public static class BranchglanceLauncher
 {
@@ -49,6 +890,10 @@ public static class BranchglanceLauncher
     static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")]
     static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetStdHandle(int kind);
+    [DllImport("kernel32.dll")]
+    static extern uint GetFileType(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError=true)]
     static extern bool TerminateJobObject(IntPtr job, uint exitCode);
     [DllImport("kernel32.dll", SetLastError=true)]
@@ -76,6 +921,12 @@ public static class BranchglanceLauncher
     {
         try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "Branchglance-launcher.log"),
             DateTime.UtcNow.ToString("o") + " " + message + Environment.NewLine, Encoding.UTF8); } catch { }
+    }
+
+    static long LauncherLogBytes()
+    {
+        try { return new FileInfo(Path.Combine(Path.GetTempPath(), "Branchglance-launcher.log")).Length; }
+        catch { return 0; }
     }
 
     public static string ProbeAppData(string localAppData, out long elapsedMs, string simulateRedirectRoot = null)
@@ -820,13 +1671,45 @@ public static class BranchglanceLauncher
         return b.ToString();
     }
 
+    /// A tool that runs Claude Code's hooks but drops their arguments starts this
+    /// program bare on every event. Such a start has a piped stdin or a hook's
+    /// environment; Explorer, shortcuts and Start-Process have neither.
+    static bool StartedByHookRunner()
+    {
+        const int StdInput = -10;
+        const uint FileTypePipe = 3;
+        return Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") != null
+            || Environment.GetEnvironmentVariable("CURSOR_PROJECT_DIR") != null
+            || GetFileType(GetStdHandle(StdInput)) == FileTypePipe;
+    }
+
+    /// .NET loads what a method mentions when it first compiles that method. Everything but the
+    /// hook is therefore in Launch, so a hook event loads neither WinForms nor System.Web.
     public static int Main(string[] args)
+    {
+        if (args.Length > 0 && args[0] == "--claude-hook")
+        {
+            try { ClaudeHook.Run(); } catch { }
+            return 0;
+        }
+        return Launch(args);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static int Launch(string[] args)
     {
         string root = AppDomain.CurrentDomain.BaseDirectory;
         // These helper modes must retain the caller's environment and never show UI
         // or go through the Explorer AppData relaunch.
-        if (args.Length > 0 && (args[0] == "--claude-hook" || args[0] == "--link-codex" || args[0] == "--statusline"))
+        if (args.Length > 0 && (args[0] == "--link-codex" || args[0] == "--statusline"))
             return RunHook(root, args);
+        if (args.Length == 0 && StartedByHookRunner())
+        {
+            // This can repeat on every hook event, so it stops once the log is large.
+            if (LauncherLogBytes() < 256 * 1024)
+                LauncherLog("Started without arguments by a hook runner; not opening the app");
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "--appdata-probe" && args.Length == 2)
         {
             long elapsed;
@@ -908,8 +1791,7 @@ public static class BranchglanceLauncher
         }
     }
 
-    // Claude Code gives the hook a 10 s timeout and the hook entry (claude_hook.run)
-    // ends itself after 5 s; the relay stops waiting before Claude Code would.
+    // How long the relayed helper modes (--link-codex, --statusline) may take.
     public static int HookDeadlineMs = 9000;
 
     /// Raw byte copy: no encoding or code page anywhere in the hook path.
