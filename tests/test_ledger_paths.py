@@ -397,8 +397,9 @@ def test_lookups_per_file_in_one_pass(tmp_path, monkeypatch):
     assert calls[idle] == calls[rollout] == 2 and calls[growing] >= 4
 
 
-@pytest.mark.parametrize("compat", [False, True], ids=["normal", "compat"])
-def test_a_log_skipped_for_budget_is_still_checked(tmp_path, monkeypatch, compat):
+@pytest.mark.parametrize("compat, boundary", [(False, "after the files"), (True, "before pending"),
+                                              (True, "after the files")])
+def test_a_log_skipped_for_budget_is_still_checked(tmp_path, monkeypatch, compat, boundary):
     data_first = tmp_path / "other.jsonl"
     write_jsonl(data_first, [claude_response(5, "first", output=1)])
     world = Swapped(tmp_path, monkeypatch)
@@ -406,7 +407,7 @@ def test_a_log_skipped_for_budget_is_still_checked(tmp_path, monkeypatch, compat
     world.files.insert(0, ("Claude", data_first))
     pending = world.meta("pendingBytes")
     with monkeypatch.context() as patch:
-        at(world, patch, "before pending" if compat else "after the files", world.swap)
+        at(world, patch, boundary, world.swap)
         result = world.run(compat, budget_bytes=1)
     assert world.swaps == 1
     if compat:
@@ -414,6 +415,114 @@ def test_a_log_skipped_for_budget_is_still_checked(tmp_path, monkeypatch, compat
     else:
         assert result.get("retryAfterChange") and world.meta("pendingBytes") == pending
         assert world.cursor(world.second_key) is None
+
+
+def swap_before_lookup(world, monkeypatch, number):
+    """Point the link at the other folder right before the pass looks up its n-th path."""
+    real, count = ledger_ingest.path_key, [0]
+
+    def key(path):
+        count[0] += 1
+        if count[0] == number:
+            world.swap()
+        return real(path)
+    monkeypatch.setattr(ledger_ingest, "path_key", key)
+
+
+def stored_under(world, key):
+    return {row[0] for row in world.ledger.conn.execute("SELECT fact_key FROM source_facts WHERE source_key=?", (key,))}
+
+
+@pytest.mark.parametrize("case", ["one log", "between two logs", "overdue, other log known"])
+def test_a_path_that_moves_before_any_lookup_never_fails_a_compat_pass(tmp_path, monkeypatch, case):
+    swapped = 0
+    for number in range(1, 200):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        world = Swapped(folder, monkeypatch)
+        early, late = folder / "early.jsonl", folder / "late.jsonl"
+        if case == "overdue, other log known":
+            world.files.append(("Claude", world.second / "log.jsonl"))
+        elif case == "between two logs":
+            write_jsonl(early, [claude_response(5, "early", output=1)])
+            write_jsonl(late, [claude_response(50, "late", output=1)])
+            world.files[:] = [("Claude", early), ("Claude", world.path), ("Claude", late)]
+        world.run()
+        own = stored_under(world, world.first_key)
+        assert len(own) == 1
+        if case == "overdue, other log known":
+            append_jsonl(world.first / "log.jsonl", [claude_response(40, "d", output=1)])
+            world.run()
+            assert world.cursor(world.first_key)["state"].get("verification_debt")
+            world.now[0] += ledger_ingest.IDLE_VERIFY_SECONDS
+        elif case == "between two logs":
+            for path in (early, late):
+                append_jsonl(path, [claude_response(60, f"{path.stem} 2", output=1)])
+            world.now[0] += ledger_ingest.IDLE_VERIFY_SECONDS
+        with monkeypatch.context() as patch:
+            swap_before_lookup(world, patch, number)
+            result = world.run(compat=True)
+        assert not result.get("stopped") and world.failures() == 0, number
+        if case == "between two logs":  # the logs around the moved one were still visited
+            for path in (early, late):
+                cursor = world.cursor(ledger_ingest.path_key(path))
+                assert (cursor["state"].get("verification_debt")
+                        or cursor["byte_offset"] == path.stat().st_size), (number, path.stem)
+        fired = world.swaps
+        for _ in range(4):
+            first, second = (stored_under(world, key) for key in (world.first_key, world.second_key))
+            assert own <= first and len(first) <= 2 and len(second) in (0, 2) and not first & second, number
+            world.now[0] += ledger_ingest.IDLE_VERIFY_SECONDS
+            world.run()
+        if fired:
+            swapped += 1
+            cursor = world.cursor(world.second_key)
+            assert cursor["byte_offset"] == (world.second / "log.jsonl").stat().st_size, number
+            assert len(stored_under(world, world.second_key)) == 2, number
+        assert world.meta("pendingBytes") == "0", number
+        world.ledger.conn.close()
+        if not fired:
+            break
+    assert not fired and swapped >= 5
+
+
+@pytest.mark.parametrize("earlier", [False, True], ids=["later log", "earlier and later log"])
+def test_a_moved_codex_path_keeps_its_threads_order(tmp_path, monkeypatch, earlier):
+    world = Swapped(tmp_path, monkeypatch)
+    write_jsonl(world.first / "log.jsonl", codex_meta("A", 1) + [codex_count(2, input_tokens=7, output_tokens=0)])
+    write_jsonl(world.second / "log.jsonl", codex_meta("T", 10) + [
+        codex_count(11, input_tokens=10, output_tokens=0), codex_count(12, input_tokens=20, output_tokens=0)])
+    before, after = tmp_path / "before.jsonl", tmp_path / "after.jsonl"
+    world.files[:] = [("Codex", world.path)]
+    if earlier:
+        write_jsonl(before, codex_meta("T", 3) + [codex_count(4, input_tokens=5, output_tokens=0)])
+        world.files.insert(0, ("Codex", before))
+    world.run()
+    if earlier:
+        append_jsonl(before, [codex_count(5, input_tokens=8, output_tokens=0)])
+        world.run()
+    write_jsonl(after, codex_meta("T", 20) + [codex_count(21, input_tokens=30, output_tokens=0, last={
+        "input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 0, "reasoning_output_tokens": 0,
+        "total_tokens": 10})])
+    world.files.append(("Codex", after))
+    keys = [world.second_key, ledger_ingest.path_key(after)]
+    with monkeypatch.context() as patch:
+        real = world.ingestor._refresh_pass_cursors
+
+        def refresh(*args, **kwargs):  # first reached after the ordering, before a log is visited
+            world.swap()
+            return real(*args, **kwargs)
+        patch.setattr(world.ingestor, "_refresh_pass_cursors", refresh)
+        assert not world.run(compat=True).get("stopped")
+    assert world.swaps == 1
+    assert not any(stored_under(world, key) for key in keys)
+    for _ in range(5):
+        world.now[0] += ledger_ingest.IDLE_VERIFY_SECONDS
+        world.run()
+    total = "SELECT SUM(input_total) FROM facts WHERE provider='Codex' AND thread_id=?"
+    assert world.ledger.conn.execute(total, ("T",)).fetchone()[0] == 30
+    assert world.ledger.conn.execute(total, ("A",)).fetchone()[0] == 7
+    assert not world.rows("gaps") and world.meta("pendingBytes") == "0"
 
 
 def test_two_paths_to_one_log_are_read_once(tmp_path, monkeypatch):
