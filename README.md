@@ -37,7 +37,7 @@ See which chat is waiting for an answer, then jump back to it.
 
 ## Know if your limits will last
 
-The arrow warns you when you're going too fast. On Windows, you can use a banked reset right here.
+The arrow warns you when you're going too fast. On Windows, use a banked reset here.
 
 <p>
 <picture>
@@ -48,7 +48,7 @@ The arrow warns you when you're going too fast. On Windows, you can use a banked
 
 ## In the next release: what a job cost
 
-See which model did which work, and what each finished job cost. Sample data at API prices.
+See which model did which work, and what each finished job cost at API prices. This is sample data.
 
 <p>
 <picture>
@@ -57,13 +57,13 @@ See which model did which work, and what each finished job cost. Sample data at 
 </picture>
 </p>
 
-Not in 0.6.0 yet. It needs usage history on, and [two short lines](docs/CONFIGURATION.md#usage-ledger-and-by-work) in your agent's brief and answer.
+Not in 0.6.0 yet. Turn on usage history and add [two short lines](docs/CONFIGURATION.md#usage-ledger-and-by-work) to your agent's brief and answer.
 
 ## Set up in three steps
 
 1. Run `BranchglanceSetup.exe`, then open **Branchglance** from the Start menu.
 2. Using Codex? Sign in to it, and its chats show up on their own.
-3. Using Claude Code? Open **Settings** in the widget and turn on **Track Claude chats**.
+3. Using Claude Code? In **Settings**, turn on **Track Claude chats**.
 
 <details>
 <summary><b>macOS 14 or later</b> (build it yourself; not yet tested on a real Mac)</summary>
@@ -81,7 +81,7 @@ More in the [macOS guide](macos/README.md).
 
 ## Private by default
 
-It runs on your computer: no account, no analytics, and your transcripts are never uploaded.<br>
+It runs on your computer. No account, no analytics, no transcripts uploaded.<br>
 [See exactly what it reads, sends and stores](docs/PRIVACY.md).
 
 ## More
