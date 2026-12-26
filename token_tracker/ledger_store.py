@@ -775,7 +775,8 @@ def staged_changes(conn: sqlite3.Connection,
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for provider, key, payload in staged:
         groups.setdefault((provider, key), []).append(json.loads(payload))
-    columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "segment_id", "break_reload")
+    columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "segment_id", "segment_turn",
+               "break_reload")
     selected = columns if has_break_reload(conn) else (*columns[:-1], "NULL")
     query = f"SELECT {', '.join((*selected, *FACT_COLUMNS))} FROM facts WHERE provider=? AND fact_key=?"
 
@@ -832,13 +833,50 @@ def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> li
 PAST_PROMPT_TOKENS = 100_000
 
 
-def thread_evidence(conn: sqlite3.Connection) -> dict[tuple[str, str], tuple[bool, bool, bool]]:
-    """{(provider, thread): (subagent, interactive, review)}, true when any of its sources says so."""
+def thread_evidence(conn: sqlite3.Connection) -> dict[tuple[str, str], tuple[bool, bool, bool, str | None]]:
+    """{(provider, thread): (subagent, interactive, review, agent type)}, from any of its sources."""
     rows = conn.execute(
         "SELECT provider, json_extract(state, '$.thread') AS thread, MAX(json_extract(state, '$.sub')), "
-        "MAX(json_extract(state, '$.interactive')), MAX(json_extract(state, '$.exec_review')) "
-        "FROM sources GROUP BY provider, thread")
-    return {(row[0], row[1]): (bool(row[2]), bool(row[3]), bool(row[4])) for row in rows if row[1] is not None}
+        "MAX(json_extract(state, '$.interactive')), MAX(json_extract(state, '$.exec_review')), "
+        "MAX(json_extract(state, '$.agent_type')) FROM sources GROUP BY provider, thread")
+    return {(row[0], row[1]): (bool(row[2]), bool(row[3]), bool(row[4]), row[5])
+            for row in rows if row[1] is not None}
+
+
+def segment_ids(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    return {(row[0], row[1]) for row in conn.execute("SELECT provider, segment_id FROM segments")}
+
+
+def run_totals(conn: sqlite3.Connection, from_hour: int, end_hour: int, shown: Iterable[str],
+               named: Iterable[str]) -> sqlite3.Cursor:
+    """Confirmed facts outside any segment, for threads that may be subagents.
+
+    A candidate has a source that says subagent or none that says interactive, is a Claude `agent-` id, or
+    is a Codex thread `named` as an agent; the caller drops the ones that are not agents. Each row is
+    (provider, thread, segment_turn, hour, model, tier, kind, rule, requests, *VALUE_COLUMNS,
+    requests without a prompt size).
+    """
+    aggregates = {name: f"SUM(f.{name})" for name in ("input_total", "output_total", "total")}
+    for name, (value_column, miss_column) in NULLABLE_COLUMNS.items():
+        aggregates[value_column] = f"SUM(COALESCE(f.{name}, 0))"
+        aggregates[miss_column] = f"SUM(f.{name} IS NULL)"
+    sums = ", ".join(aggregates[column] for column in VALUE_COLUMNS)
+    providers = list(shown)
+    placeholders = ",".join("?" for _ in providers)
+    # The + keeps SQLite on the hour index.
+    return conn.execute(
+        "WITH candidates(provider, thread) AS (SELECT provider, json_extract(state, '$.thread') AS thread "
+        "FROM sources GROUP BY provider, thread HAVING MAX(COALESCE(json_extract(state, '$.sub'), 0)) "
+        "OR NOT MAX(COALESCE(json_extract(state, '$.interactive'), 0))) "
+        "SELECT f.provider, f.thread_id, f.segment_turn, f.hour, f.model, f.price_tier, f.kind, f.rule, COUNT(*), "
+        f"{sums}, SUM(f.prompt_peak IS NULL) FROM facts f "
+        "LEFT JOIN segments s ON s.provider=f.provider AND s.segment_id=f.segment_id "
+        f"WHERE f.hour >= ? AND f.hour < ? AND +f.provider IN ({placeholders}) AND s.segment_id IS NULL AND "
+        "((+f.provider, f.thread_id) IN (SELECT provider, thread FROM candidates) "
+        f"OR (f.provider='{model_mod.CLAUDE}' AND f.thread_id GLOB 'agent-*') "
+        f"OR (f.provider='{model_mod.CODEX}' AND f.thread_id IN (SELECT value FROM json_each(?)))) "
+        "GROUP BY f.provider, f.thread_id, f.segment_turn, f.hour, f.model, f.price_tier, f.kind, f.rule",
+        (from_hour, end_hour, *providers, json.dumps(sorted(named))))
 
 
 def past_flag(provider: str, prompt_peak: int | None) -> int:

@@ -423,7 +423,8 @@ def breakdown_response(query: Mapping[str, list[str]], names: Mapping[str, Any],
     local_start = int(_local_range_start(range_name, now))
     try:
         revision, coverage, aggregate = read_breakdown(service.data_dir, range_name, start, local_start, now,
-                                                       show=service.show, clock=lambda: now)
+                                                       show=service.show, clock=lambda: now,
+                                                       agents=frozenset((names.get("Codex") or {}).get("agents") or ()))
     except LedgerUnavailable:
         return _error(503, "Ledger is starting.")
     payload = {

@@ -1,0 +1,102 @@
+"""Agent types and agent runs in the breakdown payload."""
+
+from __future__ import annotations
+
+from test_ledger_breakdown import Db, call, records, utc_and_fresh_cache  # noqa: F401  (autouse fixture)
+from test_ledger_labels import evidence
+from test_ledger_support import HOUR_START, ledger_guard  # noqa: F401  (autouse)
+
+from token_tracker import ledger_store as store
+from token_tracker.providers import ChatNames
+
+DAY = 86_400
+
+
+def runs(payload):
+    columns = payload["runs"]["columns"]
+    return [dict(zip(columns, row)) for row in payload["runs"]["rows"]]
+
+
+def turn(db, key, value):
+    with store.transaction(db.conn) as conn:
+        conn.execute("UPDATE facts SET segment_turn=? WHERE fact_key=?", (value, key))
+        db.bump(conn)
+
+
+def test_untagged_use_old_tag_and_tags_are_separate_runs(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "u", thread="agent-a", rule="agent-type")
+    db.fact("Claude", "old", thread="agent-a", rule="tag", kind="check")
+    turn(db, "old", "t1")
+    for name in ("one", "two"):
+        db.segment("Claude", name, "agent-a", results=[("status", "done", HOUR_START)])
+        db.fact("Claude", name, thread="agent-a", segment=name, kind="build")
+    db.fact("Claude", "lost", thread="agent-a", segment="no-row", kind="build")  # a segment id without a row
+    db.fact("Claude", "main", thread="m", segment="main-tag")
+    db.segment("Claude", "main-tag", "m")
+    evidence(db, "Claude", "agent-a", sub=True, agent_type="scout")
+    evidence(db, "Claude", "agent-a", agent_type=None)  # a second source without a type
+    payload = call(db, monkeypatch=monkeypatch)
+    found = runs(payload)
+    assert sorted((run["tagged"], payload["kinds"][run["kind"]], run["result"], run["tokens"]) for run in found) == [
+        (False, "~none", None, 2200), (True, "build", "ok", 1100), (True, "build", "ok", 1100),
+        (True, "check", None, 1100)]
+    types = payload["agentTypes"]
+    assert types == [["Claude", None, True], ["Claude", "scout", False]]
+    assert {run["type"] for run in found} == {1}
+    assert {row["type"] for row in records(payload)} == {0, 1}
+    assert [row[-1] for row in payload["agents"]] and {row[-1] for row in payload["agents"]} == {0, 1}
+    assert sum(run["tokens"] for run in found) == sum(
+        row["tokOut"] + row["tokNew"] + row["tokRead"] for row in records(payload) if row["type"] == 1)
+
+
+def test_a_run_counts_in_the_range_it_began_in(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    for thread, hour in (("agent-old", HOUR_START - 3 * DAY), ("agent-gap", HOUR_START - 40 * DAY)):
+        db.fact("Claude", thread + "-a", thread=thread, hour=hour)
+        db.fact("Claude", thread + "-b", thread=thread)
+    payload = call(db, "24h", monkeypatch=monkeypatch)
+    # Three days of silence is the same run, begun before the range. Forty is a new one.
+    assert [run["tokens"] for run in runs(payload)] == [1100]
+    assert runs(payload)[0]["h"] >= 0
+
+
+def test_staged_facts_move_and_remove_runs(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "a", thread="agent-a", rule="agent-type", hour=HOUR_START - 3600)
+    turn(db, "a", "t1")
+    db.stage("Claude", "a", thread="agent-a", rule="agent-type", merge=True, inp=2000)
+    db.stage("Claude", "new", thread="agent-b", rule="agent-type")
+    found = runs(call(db, monkeypatch=monkeypatch))
+    assert sorted((run["tagged"], run["tokens"]) for run in found) == [(False, 1100), (True, 2100)]
+
+
+def test_override_codex_agents_exec_and_hidden_providers(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Codex", "s", thread="sub", rule="agent-type")
+    db.fact("Codex", "n", thread="named", rule="top-level-interactive")
+    db.fact("Codex", "e", thread="exec", rule="task-check")
+    db.fact("Claude", "c", thread="agent-c", rule="agent-type")
+    evidence(db, "Codex", "sub", sub=True)
+    evidence(db, "Codex", "named", interactive=True)
+    evidence(db, "Codex", "exec")
+    db.override("Claude", "agent-c", "research")
+    assert len(runs(call(db, monkeypatch=monkeypatch))) == 2
+    names = {"Codex": ChatNames(roots={}, titles={}, agents={"named": "x"})}
+    payload = call(db, names=names, monkeypatch=monkeypatch)
+    assert len(runs(payload)) == 3
+    assert ["Codex", "Codex exec", False] in payload["agentTypes"]
+    assert ["Codex", None, True] not in payload["agentTypes"]
+    claude = [run for run in runs(payload) if run["provider"] == "Claude"]
+    assert payload["kinds"][claude[0]["kind"]] == "research"
+    hidden = call(db, names=names, show={"Claude": False, "Codex": True}, monkeypatch=monkeypatch)
+    assert {run["provider"] for run in runs(hidden)} == {"Codex"}
+
+
+def test_no_runs_and_unpriced(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "main", thread="m")
+    assert runs(call(db, monkeypatch=monkeypatch)) == []
+    db.fact("Claude", "x", thread="agent-x", model="mystery-model")
+    (run,) = runs(call(db, monkeypatch=monkeypatch))
+    assert run["cost"] is None and run["flags"] & 1

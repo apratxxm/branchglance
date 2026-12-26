@@ -528,7 +528,8 @@ def test_endpoint_states_validation_and_privacy(tmp_path, monkeypatch, served): 
     assert (db.data_dir / store.DB_NAME).read_bytes() == before
     payload = json.loads(body)
     assert set(payload) == {"schemaVersion", "ledgerRevision", "generatedAt", "range", "coverage", "pricingVersion",
-                            "service", "agents", "tagged", "models", "kinds", "chats", "columns", "rows", "jobColumns", "jobs", "breaks"}
+                            "service", "agents", "tagged", "models", "kinds", "chats", "columns", "rows", "jobColumns", "jobs", "breaks",
+                            "agentTypes", "runs"}
     for forbidden in (b"cwd", b"path", b"slug", b"segment", b"branch", str(tmp_path.name).encode()):
         assert forbidden not in body, forbidden
 
@@ -637,7 +638,7 @@ def test_insights_carries_limit_days(tmp_path):
 def agents_of(payload):
     """agent -> {(chat id, model, kind): hours}."""
     result = {}
-    for agent, chat, model, kind, hours in payload["agents"]:
+    for agent, chat, model, kind, hours, _type in payload["agents"]:
         key = (payload["chats"][chat]["id"], payload["models"][model][1], payload["kinds"][kind])
         result.setdefault(agent, {})[key] = hours
     return result
