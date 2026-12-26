@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -324,28 +325,38 @@ def _end_tree(process: subprocess.Popen) -> None:
     process.kill()
 
 
-def _installed_version() -> tuple[bool, tuple[int, int, int] | None]:
-    """(a copy was found, the version the first readable copy reports)."""
+def _copy_versions() -> Iterator[tuple[int, int, int] | None]:
+    """The version of each copy, asked for one at a time. None means unknown:
+    it named no version, could not be run, or the time limit was reached."""
     copies = _claude_copies()
     deadline = time.monotonic() + VERSION_SECONDS
     for path in copies:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            break
+            yield None
+            return
         try:
-            version = _parse_version(_version_output(path, remaining))
+            yield _parse_version(_version_output(path, remaining))
         except (OSError, subprocess.SubprocessError):
-            continue
+            yield None
+
+
+def _installed_version() -> tuple[bool, tuple[int, int, int] | None]:
+    """(a copy was found, the version the first readable copy reports)."""
+    found = False
+    for version in _copy_versions():
+        found = True
         if version:
             return True, version
-    return bool(copies), None
+    return found, None
 
 
 def _use_exec_form(git_bash: str | None) -> bool:
     """Whether to write the exec form; refuses when nothing here could run it.
 
     With Git Bash the bash form always works, so exec needs proof that every
-    Claude Code in use reads ``args``. Without it exec is the only choice.
+    Claude Code in use, and every installed copy, reads ``args``. Without it
+    exec is the only choice.
     Source checkouts keep bash: started without arguments, the launcher does
     nothing, but python.exe would run the hook's input as a program.
     """
@@ -355,8 +366,7 @@ def _use_exec_form(git_bash: str | None) -> bool:
         sessions = _session_versions(lambda version: version < EXEC_FORM_MINIMUM)
         if not sessions.complete or not sessions.seen or min(sessions.seen) < EXEC_FORM_MINIMUM:
             return False
-        found, version = _installed_version()
-        return not found or (version is not None and version >= EXEC_FORM_MINIMUM)
+        return all(version is not None and version >= EXEC_FORM_MINIMUM for version in _copy_versions())
     seen = _session_versions(lambda version: version >= EXEC_FORM_MINIMUM).seen
     if not seen or max(seen) < EXEC_FORM_MINIMUM:
         version = _installed_version()[1]
