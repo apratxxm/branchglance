@@ -31,7 +31,7 @@ def test_untagged_use_old_tag_and_tags_are_separate_runs(tmp_path, monkeypatch):
     for name in ("one", "two"):
         db.segment("Claude", name, "agent-a", results=[("status", "done", HOUR_START)])
         db.fact("Claude", name, thread="agent-a", segment=name, kind="build")
-    db.fact("Claude", "lost", thread="agent-a", segment="no-row", kind="build")  # a segment id without a row
+    db.fact("Claude", "lost", thread="agent-a", segment="no-row", rule="agent-type")  # a segment id without a row
     db.fact("Claude", "main", thread="m", segment="main-tag")
     db.segment("Claude", "main-tag", "m")
     evidence(db, "Claude", "agent-a", sub=True, agent_type="scout")

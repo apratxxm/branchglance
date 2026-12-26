@@ -472,7 +472,7 @@ def read_summary(data_dir: Path | str, start: float, end: float, *, show: Mappin
 
 BREAKDOWN_SCHEMA_VERSION = 1
 BREAKDOWN_COLUMNS = ("h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf", "type")
+                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf", "type", "extra")
 JOB_COLUMNS = ("h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
                "cost", "tokens", "flags", "end")
 RUN_COLUMNS = ("h", "provider", "model", "kind", "chat", "type", "cost", "tokens", "flags", "result", "end",
@@ -676,6 +676,16 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                 flags |= FLAG_SIZE_UNKNOWN
         return parts, flags
 
+    def long_extra(provider: str, model: str, tier: str, record: Mapping[str, int],
+                   parts: tuple[float, float, float] | None) -> float | None:
+        """What the long-prompt price added to these tokens; a lower bound where sizes or rates are missing."""
+        if parts is None:
+            return None
+        if tier != ledger_model.LONG_CONTEXT_TIER:
+            return 0.0
+        standard = ledger_model.price_parts(provider, model, ledger_model.STANDARD_TIER, record)
+        return max(0.0, sum(parts) - sum(standard)) if standard is not None else None
+
     claude_requests = tracked = 0
     for key, values in sums.items():
         requests = values[0]
@@ -690,7 +700,8 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         cached = record["cached_read"]
         _add_breakdown_row(rows, key[:6], (requests, record["output_total"], record["input_total"] - cached, cached,
                                            *(parts or (None, None, None)), flags, peaks.get(key),
-                                           record["reasoning_output"], values[width + 1]))
+                                           record["reasoning_output"], values[width + 1],
+                                           long_extra(provider, model, tier, record, parts)))
 
     def price_run(parts_of: Mapping[tuple[str, str], list[int]]) -> tuple[str | None, float | None, int | None, int]:
         """(model with most tokens, cost, tokens, flags) of {(model, tier): [requests, *values, no size]}."""
@@ -785,7 +796,7 @@ def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, .
         return
     for index in (0, 1, 2, 3, 9, 10):
         target[index] += values[index]
-    for index in range(4, 7):
+    for index in (4, 5, 6, 11):
         # A row key has one model, so its parts are all priced or all unpriced.
         if target[index] is not None:
             target[index] += values[index]
@@ -991,7 +1002,8 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         "kinds": kinds,
         "chats": chats,
         "columns": list(BREAKDOWN_COLUMNS),
-        "rows": [[*key[:5], *values[:4], *map(micro, values[4:7]), *values[7:], key[5]]
+        "rows": [[*key[:5], *values[:4], *map(micro, values[4:7]), *values[7:11], key[5],
+                  micro(values[11])]
                  for key, values in sorted(rows.items())],
         "jobColumns": list(JOB_COLUMNS),
         "jobs": [[(hour - start) // 3600, provider,

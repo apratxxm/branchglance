@@ -63,7 +63,8 @@ def test_tag_then_untagged_use_breaks_and_totals(tmp_path, monkeypatch):
     db.fact("Claude", "a", thread="s", rule="tag", kind="lead")
     db.fact("Claude", "b", thread="s", rule="top-level-interactive", kind="lead", inp=5000)
     db.fact("Claude", "c", thread="s", rule="sandbox-read-only", kind="research", inp=7000)
-    db.stage("Claude", "c", thread="s", rule="tag", kind="check", inp=7000, merge=True)
+    db.stage("Claude", "c", thread="s", rule="tag", kind="check", inp=7000, merge=True)  # a re-read keeps its label
+    db.stage("Claude", "d", thread="s", rule="tag", kind="check", inp=3000)
     with store.transaction(db.conn) as conn:
         conn.execute("UPDATE facts SET break_reload=400")
         db.bump(conn)
@@ -76,7 +77,7 @@ def test_tag_then_untagged_use_breaks_and_totals(tmp_path, monkeypatch):
         item = dict(zip(payload["breaks"]["columns"], row))
         assert item["tokens"] <= fresh[item["kind"]]
     tokens = sum(row["tokOut"] + row["tokNew"] + row["tokRead"] for row in records(payload))
-    assert tokens == (1000 + 100) + (5000 + 100) + (7000 + 100)  # the stored totals, unchanged by the labels
+    assert tokens == (1000 + 100) + (5000 + 100) + (7000 + 100) + (3000 + 100)  # the stored totals, unchanged by the labels
 
 
 def test_replay_keeps_what_the_path_is():
