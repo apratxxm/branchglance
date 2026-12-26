@@ -4242,7 +4242,10 @@ _COMPRESSED_READ_BYTES = 1024 * 1024
 _COMPRESSED_MAX_WINDOW = 8 * 1024 * 1024
 _COMPRESSED_MAX_BYTES = 2 * 1024 * 1024 * 1024
 _COMPRESSED_MAX_LINE = 16 * 1024 * 1024
+_COMPRESSED_MAX_RECORDS = 200_000
 _COMPRESSED_MAX_BUCKETS = 10_000
+_COMPRESSED_MAX_COUNTER = 2 ** 53
+_COMPRESSED_MAX_TIMESTAMP = 64
 _COMPRESSED_MAX_MODEL = 200
 _COMPRESSED_MAX_RATE = 16 * 1024
 
@@ -4313,6 +4316,8 @@ def _summarize_compressed_rollout(handle: Any, mtime: float, zstandard: Any) -> 
     model: Any = None
     started: float | None = None
     for index, line in enumerate(_token_lines(_compressed_blocks(handle, zstandard))):
+        if index >= _COMPRESSED_MAX_RECORDS:
+            raise _RolloutRejected("too many records")
         if not index:
             try:
                 summary.subagent = _codex_first_record_is_subagent(line.decode("utf-8", errors="ignore"))
@@ -4323,6 +4328,13 @@ def _summarize_compressed_rollout(handle: Any, mtime: float, zstandard: Any) -> 
             raise _RolloutRejected("too many models or hours")
     if summary.rate is not None and len(json.dumps(summary.rate)) > _COMPRESSED_MAX_RATE:
         raise _RolloutRejected("limits record too large")
+    if any(value > _COMPRESSED_MAX_COUNTER for bucket in summary.buckets.values() for value in bucket):
+        raise _RolloutRejected("counter over the limit")
+    if any(len(str(value)) > _COMPRESSED_MAX_TIMESTAMP for value in (summary.rate_at, *summary.activity.values())):
+        raise _RolloutRejected("timestamp over the limit")
+    # Limits the app can't show must fail here, not in every later refresh.
+    for band in ("primary", "secondary"):
+        CodexProvider._telemetry_limit(summary.rate, band)
     return summary
 
 
@@ -5129,8 +5141,10 @@ class CodexProvider:
                 daily[day] += delta["total_tokens"]
             active = [at for day, at in summary.activity.items() if day in window_dates]
             if active:
-                session_activity[session_id] = {"id": session_id, "subagent": summary.subagent,
-                                                "lastActivityAt": max(active, key=str)}
+                latest = max(active, key=str)
+                session = session_activity.setdefault(
+                    session_id, {"id": session_id, "subagent": summary.subagent, "lastActivityAt": latest})
+                session["lastActivityAt"] = max(session["lastActivityAt"], latest, key=str)
 
         compressed = [path for path, mtime in getattr(session_paths, "compressed", ()) if mtime >= mtime_floor]
         for path in session_paths:

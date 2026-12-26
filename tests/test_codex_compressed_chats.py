@@ -180,6 +180,10 @@ DAMAGED = {
     "a model name past the limit": lambda: _packed(_simple() + _text([_context("m" * 300)])),
     "a limits record past the limit": lambda: _packed(
         _text([_meta(), _count("2026-09-03T12:00:00Z", 9, rate={"x": "y" * 20_000})])),
+    "a counter no chat reaches": lambda: _packed(_simple() + _text([_count("2026-09-03T13:00:00Z", 10 ** 400)])),
+    "limits the app cannot show": lambda: _packed(_text([_meta(), _count("2026-09-03T12:00:00Z", 9, rate={
+        "primary": {"used_percent": 7, "window_minutes": 300, "resets_at": 10 ** 400}})])),
+    "a giant timestamp": lambda: _packed(_text([_meta(), _count("z" * 1000, 9, rate=RATE)])),
 }
 
 
@@ -196,22 +200,35 @@ def test_a_damaged_chat_counts_nothing_is_not_read_again_and_spares_the_rest(hom
     assert _total() == 42
 
 
-def test_limits_on_decoded_size_window_and_buckets(home, reads, monkeypatch):
-    filler = json.dumps({"type": "response_item", "payload": "x" * 3_000_000}).encode() + b"\n"
-    _save(home, _simple() + filler, "rollout-a.jsonl.zst")
-    monkeypatch.setattr(providers, "_COMPRESSED_MAX_BYTES", 2_000_000)
-    assert (_total(), _total(), len(reads)) == (0, 0, 1)
-    monkeypatch.setattr(CodexProvider, "_compressed_usage", {})
-    monkeypatch.setattr(providers, "_COMPRESSED_MAX_BYTES", 2 ** 31)
-    monkeypatch.setattr(providers, "_COMPRESSED_MAX_WINDOW", 1024)
-    assert _total() == 0
-    monkeypatch.setattr(CodexProvider, "_compressed_usage", {})
-    monkeypatch.setattr(providers, "_COMPRESSED_MAX_WINDOW", 8 * 1024 * 1024)
-    monkeypatch.setattr(providers, "_COMPRESSED_MAX_BUCKETS", 0)
-    assert _total() == 0
-    monkeypatch.setattr(CodexProvider, "_compressed_usage", {})
-    monkeypatch.setattr(providers, "_COMPRESSED_MAX_BUCKETS", 10_000)
+@pytest.mark.parametrize(("limit", "value", "reason"), (
+    ("_COMPRESSED_MAX_BYTES", 2_000_000, "over the limit"),
+    ("_COMPRESSED_MAX_WINDOW", 1024, "memory"),
+    ("_COMPRESSED_MAX_BUCKETS", 0, "too many models or hours"),
+    ("_COMPRESSED_MAX_RECORDS", 2, "too many records"),
+    ("_COMPRESSED_MAX_LINE", 10, "first line over the limit"),
+))
+def test_each_limit_rejects_the_chat_once(home, reads, monkeypatch, limit, value, reason):
+    # Random text keeps the window and the blocks large.
+    filler = json.dumps({"type": "response_item", "payload": os.urandom(1_500_000).hex()}).encode() + b"\n"
+    path = _save(home, _simple() + filler, "rollout-a.jsonl.zst")
     assert _total() == 100
+    monkeypatch.setattr(CodexProvider, "_compressed_usage", {})
+    monkeypatch.setattr(providers, "_COMPRESSED_READ_BYTES", 50)
+    monkeypatch.setattr(providers, limit, value)
+    with path.open("rb") as handle, pytest.raises(Exception, match=reason):
+        providers._summarize_compressed_rollout(handle, path.stat().st_mtime, zstandard)
+    reads.clear()
+    assert (_total(), _total(), len(reads)) == (0, 0, 1)
+
+
+def test_two_folders_with_the_same_chat_name_keep_the_later_activity(home):
+    other = home.parent / "02"
+    other.mkdir()
+    _save(home, _text([_meta(), _context(), _count("2026-09-03T09:00:00Z", 10)]))
+    _save(other, _text([_meta(), _context(), _count("2026-09-03T01:00:00Z", 20)]))
+    usage = CodexProvider()._local_usage()
+    assert _total(usage) == 30
+    assert [row["lastActivityAt"] for row in usage["insightsData"]["sessions"]] == ["2026-09-03T09:00:00Z"]
 
 
 def test_a_giant_line_is_dropped_and_the_records_around_it_count(home, monkeypatch):
