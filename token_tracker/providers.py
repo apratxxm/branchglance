@@ -506,16 +506,6 @@ def _banked_resets(result: Any, now: float | None = None) -> dict[str, Any] | No
     return {"available": len(items), "items": items[:5]}
 
 
-def _walk(value: Any) -> Iterable[tuple[str, Any]]:
-    if isinstance(value, dict):
-        for key, child in value.items():
-            yield key, child
-            yield from _walk(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _walk(child)
-
-
 CLAUDE_PRICING = {
     # USD per 1M tokens: (input, cache hit/refresh, 5m cache write, 1h cache write, output).
     # Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-22).
@@ -884,6 +874,90 @@ def _codex_session_inventory() -> tuple[Path, ...]:
     return tuple(sessions.glob("**/*.jsonl"))
 
 
+# A few names carry two ids; the first one is the chat's.
+_ROLLOUT_ID = re.compile(
+    r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
+
+
+def _codex_known_ids(ids: Iterable[str]) -> set[str] | None:
+    """Which chats Codex's database lists as not archived. None when it could not be read."""
+    database = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "state_5.sqlite"
+    pending, known = sorted(ids), set()
+    try:
+        if not database.is_file():
+            return None
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
+            size = _sqlite_variable_limit(connection)
+            for start in range(0, len(pending), size):
+                batch = pending[start:start + size]
+                marks = ",".join("?" for _ in batch)
+                known.update(str(row[0]) for row in connection.execute(
+                    f"SELECT id FROM threads WHERE archived = 0 AND id IN ({marks})", batch))
+    except (sqlite3.Error, OSError, ValueError):
+        return None
+    return known
+
+
+class _CodexListScans:
+    """Decides when the Codex chat list needs Codex to re-read its chat files.
+
+    Codex's database normally answers alone. A full scan is worth its CPU when none
+    has succeeded yet, the database cannot be read, or a chat file has no live row.
+    """
+
+    RETRY_SECONDS = 120.0
+    MAX_ATTEMPTS = 3
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._reset(None)
+
+    def _reset(self, key: Any) -> None:
+        self._key = key
+        self._scanned = False
+        self._retry_at = 0.0
+        # Chat id -> (file state at its last scan, scans spent on it).
+        self._attempts: dict[str, tuple[Any, int]] = {}
+
+    def plan(self, key: Any, session_paths: Iterable[Path]) -> tuple[bool, dict[str, Any]]:
+        files: dict[str, Path] = {}
+        for path in session_paths:
+            match = _ROLLOUT_ID.match(path.name)
+            if match:
+                files[match.group(1).lower()] = path
+        known = _codex_known_ids(files)
+        missing: dict[str, Any] = {}
+        for identity in files.keys() - (known or set()):
+            try:
+                missing[identity] = _stat_fingerprint(files[identity])
+            except OSError:
+                continue
+        with self._lock:
+            if key != self._key:
+                self._reset(key)
+            self._attempts = {identity: spent for identity, spent in self._attempts.items() if identity in files}
+            if time.monotonic() < self._retry_at:
+                return False, missing
+            due = any(
+                identity not in self._attempts
+                or (self._attempts[identity][1] < self.MAX_ATTEMPTS and self._attempts[identity][0] != fingerprint)
+                for identity, fingerprint in missing.items())
+            return not self._scanned or known is None or due, missing
+
+    def record(self, asked: bool, missing: dict[str, Any], succeeded: bool) -> None:
+        with self._lock:
+            if succeeded:
+                self._scanned = True
+                self._retry_at = 0.0
+                for identity, fingerprint in missing.items():
+                    self._attempts[identity] = (fingerprint, self._attempts.get(identity, (None, 0))[1] + 1)
+            elif asked:
+                self._retry_at = time.monotonic() + self.RETRY_SECONDS
+
+
+_CODEX_LIST_SCANS = _CodexListScans()
+
+
 def _provider_collection_sets(policies: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Filter retained full and quota-only provider capabilities by consent."""
     full = tuple(name for name in ENABLED_PROVIDERS
@@ -926,16 +1000,20 @@ def _jsonl_checkpoint_remove(key: tuple[str, str]) -> None:
 
 
 def _jsonl_object_size(value: Any, seen: set[int]) -> int:
-    identity = id(value)
-    if identity in seen:
-        return 0
-    seen.add(identity)
-    size = sys.getsizeof(value)
-    if isinstance(value, dict):
-        size += sum(_jsonl_object_size(key, seen) + _jsonl_object_size(item, seen)
-                    for key, item in value.items())
-    elif isinstance(value, (list, tuple, set, frozenset, OrderedDict)):
-        size += sum(_jsonl_object_size(item, seen) for item in value)
+    """Bytes held by value and everything inside it, counting each object once."""
+    size, stack, getsizeof = 0, [value], sys.getsizeof
+    while stack:
+        value = stack.pop()
+        identity = id(value)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        size += getsizeof(value)
+        if isinstance(value, dict):
+            stack.extend(value)
+            stack.extend(value.values())
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            stack.extend(value)
     return size
 
 
@@ -956,7 +1034,8 @@ def _jsonl_state_uncacheable(state: Any) -> bool:
 def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
                               reduce_record: Any, project: Any = None,
                               fingerprint_extra: Any = None, unavailable: Any = None,
-                              needles: tuple[bytes, ...] | None = None) -> Any:
+                              needles: tuple[bytes, ...] | None = None,
+                              shared: bool = False, copy_state: Any = deepcopy) -> Any:
     """Reduce complete JSONL records incrementally.
 
     ``initial_state`` is a value or zero-argument factory. ``reduce_record``
@@ -964,7 +1043,13 @@ def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
     the private reducer state to its public result. Checkpoints contain reducer
     state only, never raw JSONL lines. Calls for a path are serialized, and the
     retained checkpoint LRU is bounded by estimated state bytes and entry count.
+
+    With ``shared`` the result may be the checkpoint's own state, so the caller must
+    never change it. A later append is reduced into a copy (made by ``copy_state``),
+    so a result already handed out stays as it was.
     """
+    if shared and project is not None:
+        raise ValueError("a shared result cannot be projected")
     resolved = _resolve_memoized(path)
     key = (kind, resolved)
     lock = _JSONL_PATH_LOCKS[hash(resolved) % len(_JSONL_PATH_LOCKS)]
@@ -991,11 +1076,14 @@ def _incremental_jsonl_reduce(kind: str, path: Path, initial_state: Any,
                 # match: nothing was appended or rewritten, so skip open + guards.
                 # Accepted gap: a same-size in-place rewrite with a restored mtime is
                 # not detected. Codex/Claude transcripts are append-only.
+                if shared:
+                    return cached["state"]
                 state = deepcopy(cached["state"])
                 return project(state) if project else state
             result = _incremental_jsonl_reduce_locked(
                 key, path, initial_state, reduce_record, project, fingerprint_extra,
-                unavailable, before, cached, retry_on_stale=not fresh, needles=needles)
+                unavailable, before, cached, retry_on_stale=not fresh, needles=needles,
+                shared=shared, copy_state=copy_state)
             if result is not _STALE_PRE_READ_STAT:
                 return result
             fresh = True
@@ -1314,7 +1402,8 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
                                      reduce_record: Any, project: Any, fingerprint_extra: Any,
                                      unavailable: Any, before: tuple[int, int, int, int, int],
                                      cached: dict[str, Any] | None, retry_on_stale: bool,
-                                     needles: tuple[bytes, ...] | None = None) -> Any:
+                                     needles: tuple[bytes, ...] | None = None,
+                                     shared: bool = False, copy_state: Any = deepcopy) -> Any:
     try:
         handle_context = path.open("rb")
     except OSError:
@@ -1355,6 +1444,8 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
                     _jsonl_checkpoint_remove(key)
                     _jsonl_cache_checkpoint(key, cached["state"], cached["offset"], before,
                                             (cached["prefix"], cached["cursor"]), fingerprint_extra)
+                if shared:
+                    return value
                 state = deepcopy(value)
                 return project(state) if project else state
             _jsonl_checkpoint_remove(key)
@@ -1363,7 +1454,7 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
 
         if cached and not append:
             cached = None
-        state = deepcopy(cached["state"]) if cached else (initial_state() if callable(initial_state) else deepcopy(initial_state))
+        state = copy_state(cached["state"]) if cached else (initial_state() if callable(initial_state) else deepcopy(initial_state))
         start_offset = cached["offset"] if cached else 0
         handle.seek(start_offset)
         committed_offset = start_offset
@@ -1417,19 +1508,23 @@ def _incremental_jsonl_reduce_locked(key: tuple[str, str], path: Path, initial_s
                 and not valid_unterminated_record):
             # The checkpoint keeps its own deep copy, so ``state`` is private to
             # this call and may be projected (and handed out) without another copy.
-            _jsonl_cache_checkpoint(key, state, committed_offset, before, guards, fingerprint_extra)
+            # A shared state is published as it is; nothing changes it after this.
+            _jsonl_cache_checkpoint(key, state, committed_offset, before, guards, fingerprint_extra,
+                                    cost=cost, publish_as_is=shared)
         return project(state) if project else state
 
 
 def _jsonl_cache_checkpoint(key: tuple[str, str], state: Any, offset: int,
                             stamp: tuple[int, int, int, int, int], guards: tuple[bytes, bytes],
-                            fingerprint_extra: Any = None) -> bool:
+                            fingerprint_extra: Any = None, cost: int | None = None,
+                            publish_as_is: bool = False) -> bool:
     global _JSONL_CHECKPOINT_BYTES
-    cost = _jsonl_state_cost(state, key, fingerprint_extra)
+    if cost is None:
+        cost = _jsonl_state_cost(state, key, fingerprint_extra)
     if cost > _JSONL_CHECKPOINT_MAX_BYTES or _jsonl_state_uncacheable(state):
         _jsonl_checkpoint_remove(key)
         return False
-    checkpoint = {"state": deepcopy(state), "offset": offset, "stat": stamp,
+    checkpoint = {"state": state if publish_as_is else deepcopy(state), "offset": offset, "stat": stamp,
                   "prefix": guards[0], "cursor": guards[1], "cost": cost,
                   "extra": deepcopy(fingerprint_extra)}
     with _JSONL_CHECKPOINT_LOCK:
@@ -1829,8 +1924,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                 observed_at = stamp
         previous_status = status
         clock_transition = False
-        matched_activity_call = False
-        matched_question_reply = False
         resolved_blocking_question = False
         payload = item.get("payload") or {}
         payload_type = str(payload.get("type") or "").lower()
@@ -2088,7 +2181,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                 identity = _observed_question_id(raw_id, question_aliases)
                 if identity in pending_questions:
                     matched = _drop_pending_question(identity, pending_questions, question_aliases) or matched
-            matched_question_reply = matched
             if matched:
                 question_resolution_at = item.get("timestamp") or payload.get("timestamp")
             else:
@@ -2211,7 +2303,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                 output_call_id = payload.get("call_id") or payload.get("id")
                 output_call_id = str(output_call_id) if output_call_id is not None else None
                 matched_call = bool(output_call_id and output_call_id in pending_activity_calls)
-                matched_activity_call = matched_call
                 if matched_call:
                     pending_activity_calls.pop(output_call_id, None)
                     activity = next(reversed(pending_activity_calls.values()), None) if pending_activity_calls else None
@@ -2257,7 +2348,6 @@ def _codex_recorded_state(path: Path, *, _spec_only: bool = False) -> dict[str, 
                     identity = _observed_question_id(answer.get("questionItemId"), question_aliases)
                     if identity in pending_questions:
                         matched = _drop_pending_question(identity, pending_questions, question_aliases) or matched
-                matched_question_reply = matched
                 if matched:
                     question_resolution_at = item.get("timestamp") or payload.get("timestamp")
                 if not matched:
@@ -3940,7 +4030,6 @@ class ClaudeDesktopProvider:
     @_in_build_scope
     def snapshot(self) -> dict[str, Any]:
         samples, latest = self._usage()
-        usage = latest.get("u") or {}
         transcript = self._transcript_usage()
         totals = transcript["totals"]
         cache_denominator = sum(int(totals[key]) for key in ("input_tokens", "cached_tokens", "cache_5m_tokens", "cache_1h_tokens"))
@@ -3984,89 +4073,6 @@ class ClaudeLimitsProvider(ClaudeDesktopProvider):
 
     No transcript scan: this stays cheap while Claude chats are not tracked.
     """
-
-    # Chromium rewrites its cache index, so a scan can briefly miss the newest
-    # usage response and find only an older one. Never step back to it.
-    _last_live: dict[str, dict[str, Any]] = {}
-    _last_live_lock = threading.Lock()
-    _auth_cache: tuple[float, str | None] | None = None
-    _auth_cache_lock = threading.Lock()
-
-    def __init__(self, local_app_data: str | None = None, *, auth_status=None, monotonic=None) -> None:
-        super().__init__(local_app_data)
-        self._auth_status = auth_status
-        self._auth_clock = monotonic or time.monotonic
-
-    def _current_cli_org(self, cwd: Path) -> str | None:
-        with ClaudeLimitsProvider._auth_cache_lock:
-            now = self._auth_clock()
-            cached = ClaudeLimitsProvider._auth_cache
-            if cached is not None and 0 <= now - cached[0] < 300:
-                return cached[1]
-            try:
-                if self._auth_status is None:
-                    # Local import avoids the providers / limit_reset import cycle.
-                    from .limit_reset import _claude_auth_status
-                    auth = _claude_auth_status(cwd)
-                else:
-                    auth = self._auth_status(cwd)
-                org = auth.get("orgId") if isinstance(auth, dict) and auth.get("ok") is True else None
-                if not isinstance(org, str) or not org.strip():
-                    org = None
-            except Exception:
-                org = None
-            ClaudeLimitsProvider._auth_cache = (self._auth_clock(), org)
-            return org
-
-    def _newest_live(self, info: dict[str, Any], now: float | None = None,
-                     *, watermarks: bool = False, identity_generation: object = None) -> dict[str, Any]:
-        """Retain each window's identity, high-water usage and its observation time."""
-        now = time.time() if now is None else now
-        key = (str(self.root), identity_generation)
-        result = dict(info)
-        fresh_times = []
-        with self._last_live_lock:
-            records = self._last_live.setdefault(key, {})
-            for field in ("fiveHour", "weekly"):
-                reset, used = info.get(field), info.get(field + "Percent")
-                observed = info.get("observedAt")
-                valid_reset = (isinstance(reset, (int, float)) and not isinstance(reset, bool)
-                               and math.isfinite(reset) and reset > 0)
-                valid_observed = (isinstance(observed, (int, float)) and not isinstance(observed, bool)
-                                  and math.isfinite(observed) and observed <= now + 60)
-                valid_used = (isinstance(used, (int, float)) and not isinstance(used, bool)
-                              and math.isfinite(used) and 0 <= used <= 100)
-                previous = records.get(field)
-                if valid_reset and valid_observed:
-                    candidate = {"resets_at": reset, "used_percentage": used if valid_used else None,
-                                 "receivedAt": observed}
-                    if previous is None or (reset > previous["resets_at"] + 60 and reset > now):
-                        records[field] = candidate
-                    elif abs(reset - previous["resets_at"]) <= 60 and valid_used:
-                        previous_used = previous["used_percentage"]
-                        if previous_used is None or used > previous_used:
-                            records[field] = candidate
-                        elif used == previous_used and observed > previous["receivedAt"]:
-                            # A newer response confirming the same usage keeps the meter fresh.
-                            records[field] = {**previous, "receivedAt": observed}
-                record = records.get(field)
-                if record is None:
-                    continue
-                if watermarks:
-                    result["_" + field + "Watermark"] = dict(record)
-                if record["resets_at"] <= now:
-                    result[field] = None
-                    result[field + "Percent"] = None
-                    result["lastKnown" + field[0].upper() + field[1:]] = record["resets_at"]
-                    continue
-                result[field] = record["resets_at"]
-                fresh = now - record["receivedAt"] <= CLAUDE_DISPLAY_USAGE_AGE_SECONDS
-                result[field + "Percent"] = record["used_percentage"] if fresh else None
-                if result[field + "Percent"] is not None:
-                    fresh_times.append(record["receivedAt"])
-            if fresh_times:
-                result["observedAt"] = min(fresh_times)
-        return result
 
     @_in_build_scope
     def snapshot(self) -> dict[str, Any]:
@@ -4836,24 +4842,6 @@ class CodexProvider:
         path = Path(path_value)
         return _incremental_jsonl_reduce(**_codex_turn_count_spec(), path=path)
 
-    @staticmethod
-    def _read_turn_count(path: Path) -> int | None:
-        try:
-            with path.open("r", encoding="utf-8", errors="ignore") as handle:
-                count = 0
-                for line in handle:
-                    _raise_if_snapshot_shutdown()
-                    if "turn_context" not in line:
-                        continue
-                    try:
-                        if json.loads(line).get("type") == "turn_context":
-                            count += 1
-                    except json.JSONDecodeError:
-                        continue
-                return count or None
-        except OSError:
-            return None
-
     def _local_usage(self, days: int = 31, *, session_paths: tuple[Path, ...] | None = None) -> dict[str, Any]:
         window_dates = _last_calendar_dates(days)
         daily: dict[str, int] = defaultdict(int)
@@ -5465,8 +5453,32 @@ class CodexProvider:
         except Exception:
             return None
 
-    @_in_build_scope
+    def _read_app_server(self, session_paths: tuple[Path, ...]) -> Any:
+        """One app-server read, with the chat list from Codex's database whenever it can answer."""
+        executable = getattr(self.client, "executable", None)
+        try:
+            build = _fingerprint_of(os.stat(executable)) if executable else None
+        except (OSError, TypeError, ValueError):
+            build = None
+        key = (executable, build, os.environ.get("CODEX_HOME"))
+        full_scan, missing = _CODEX_LIST_SCANS.plan(key, session_paths)
+        scanned = False
+        try:
+            snap = self.client.snapshot(full_scan=full_scan)
+            scanned = bool(getattr(snap, "full_scan", False))
+            return snap
+        finally:
+            _CODEX_LIST_SCANS.record(full_scan, missing, scanned)
+
     def snapshot(self) -> dict[str, Any]:
+        try:
+            return self._snapshot()
+        finally:
+            # Reading the account for saved resets can leave an app server open on this client.
+            self.client.close()
+
+    @_in_build_scope
+    def _snapshot(self) -> dict[str, Any]:
         session_paths = _codex_session_inventory()
         local = self._local_usage(session_paths=session_paths)
         chat_errors: list[str] = []
@@ -5474,12 +5486,17 @@ class CodexProvider:
         appserver_rows = True
         not_installed = False
         try:
-            snap = self.client.snapshot()
+            snap = self._read_app_server(session_paths)
             rate = snap.rate_limits.get("rateLimits") or {}
             usage_summary = snap.usage.get("summary") or {}
             buckets = snap.usage.get("dailyUsageBuckets") or []
             observed_at = datetime.now(timezone.utc).isoformat()
-            chats = [self._safe_thread({**row, "statusObservedAt": observed_at}) for row in snap.threads]
+            if getattr(snap, "threads_error", None):
+                # Only the list failed: keep these limits and take the chats from local records.
+                appserver_rows = False
+                chats = self._local_threads(session_paths=session_paths)
+            else:
+                chats = [self._safe_thread({**row, "statusObservedAt": observed_at}) for row in snap.threads]
             chats.sort(key=lambda row: row.get("updatedAt") or "", reverse=True)
             filed = codex_windows(rate)
             five_hour = _codex_band(filed["fiveHour"], filed["complete"])
@@ -5621,28 +5638,30 @@ def _structure_stamp(provider_names: Iterable[str] | None = None) -> str:
         roots.extend(((claude.transcript_root, 1), (claude.root / "claude-code-sessions", 2)))
     directories: list[Path] = [root for root, _ in roots]
     listings: dict[tuple[str, bool], tuple[tuple[int, int, int], list[tuple[str, bool]]]] = {}
+    # One stat per directory. A change after it moves the mtime, so the next stamp sees it.
+    checked: dict[str, os.stat_result] = {}
     for pattern_root, depth in roots:
         level = [pattern_root]
         for _ in range(depth):
-            level = [child for parent in level for child in _listed_children(parent, listings, follow=False)]
+            level = [child for parent in level for child in _listed_children(parent, listings, checked, follow=False)]
             directories.extend(level)
         if pattern_root == codex_sessions:
             # Codex agent rollouts are written under each day directory's
             # existing subagents folder. Include that folder's mtime so a new
             # child appears on the same two-second structural refresh as a chat.
-            directories.extend(day / "subagents" for day in level if _has_entry(day, "subagents", listings, directory=True))
+            directories.extend(day / "subagents" for day in level if _has_entry(day, "subagents", listings, checked, directory=True))
     if "Claude" in names:
         # Same matches as transcript_root.glob("*/*/subagents"), listing only directories whose mtime moved.
-        for project in _listed_children(claude.transcript_root, listings, follow=True):
-            for session in _listed_children(project, listings, follow=True):
-                if _has_entry(session, "subagents", listings):
+        for project in _listed_children(claude.transcript_root, listings, checked, follow=True):
+            for session in _listed_children(project, listings, checked, follow=True):
+                if _has_entry(session, "subagents", listings, checked):
                     directories.append(session / "subagents")
     global _STRUCTURE_LISTINGS
     _STRUCTURE_LISTINGS = listings
     latest = 0
     for directory in directories:
         try:
-            latest = max(latest, directory.stat().st_mtime_ns)
+            latest = max(latest, (checked.get(str(directory)) or os.stat(directory)).st_mtime_ns)
         except OSError:
             continue
     projection = _T3_STAMP_PROJECTION.get()
@@ -5658,13 +5677,15 @@ _STRUCTURE_LISTINGS: dict[tuple[str, bool], tuple[tuple[int, int, int], list[tup
 _STRUCTURE_SETTLE_NS = 2_000_000_000
 
 
-def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[str, bool]]:
+def _directory_listing(path: Path, listings: dict, checked: dict, follow: bool) -> list[tuple[str, bool]]:
     """(name, is_dir) entries of path, reusing the previous listing while its mtime holds."""
     key = (str(path), follow)
-    try:
-        info = os.stat(path)
-    except OSError:
-        return []
+    info = checked.get(key[0])
+    if info is None:
+        try:
+            info = checked[key[0]] = os.stat(path)
+        except OSError:
+            return []
     mtime = info.st_mtime_ns
     stamp = (info.st_dev, info.st_ino, mtime)
     previous = _STRUCTURE_LISTINGS.get(key)
@@ -5690,23 +5711,15 @@ def _directory_listing(path: Path, listings: dict, follow: bool) -> list[tuple[s
     return found
 
 
-def _listed_children(path: Path, listings: dict, *, follow: bool) -> list[Path]:
-    return [path / name for name, is_dir in _directory_listing(path, listings, follow) if is_dir]
+def _listed_children(path: Path, listings: dict, checked: dict, *, follow: bool) -> list[Path]:
+    return [path / name for name, is_dir in _directory_listing(path, listings, checked, follow) if is_dir]
 
 
-def _has_entry(path: Path, name: str, listings: dict, *, directory: bool = False) -> bool:
+def _has_entry(path: Path, name: str, listings: dict, checked: dict, *, directory: bool = False) -> bool:
     """Whether path holds name (a directory when asked), matching case the way the filesystem does."""
     fold = os.path.normcase
     return any(fold(entry) == fold(name) and (is_dir or not directory)
-               for entry, is_dir in _directory_listing(path, listings, True))
-
-
-def _subdirectories(path: Path) -> list[Path]:
-    try:
-        with os.scandir(path) as entries:
-            return [Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False)]
-    except OSError:
-        return []
+               for entry, is_dir in _directory_listing(path, listings, checked, True))
 
 
 def _index_live_paths(providers_list: list[dict[str, Any]], policy_generation: str | None = None) -> None:

@@ -202,11 +202,9 @@ body.runway-refined.runway-compact:not(.phone) .widget{position:relative;isolati
 body.runway-refined.runway-compact:not(.phone) .rr{position:relative;background:radial-gradient(ellipse at 0 0,color-mix(in srgb,var(--source-glow-primary) 9%,transparent),transparent 48%),radial-gradient(ellipse at 100% 100%,color-mix(in srgb,var(--source-glow-secondary) 9%,transparent),transparent 52%),linear-gradient(105deg,#080a10,#030407 65%,#080a10);box-shadow:inset 0 0 0 1px var(--source-edge),inset 0 0 16px color-mix(in srgb,var(--source-glow-primary) 7%,transparent),inset 0 0 24px color-mix(in srgb,var(--source-glow-secondary) 6%,transparent);}
 body.runway-refined.runway-compact:not(.phone) .rr::after,
 body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .compact-toolbar::after,
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .compact-toolbar::after{content:"";position:absolute;z-index:1;top:1px;left:12px;width:54px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--source-glow-primary) 44%,transparent) 40%,color-mix(in srgb,var(--source-glow-secondary) 34%,transparent) 62%,transparent);opacity:.22;transform:translateX(0);animation:compact-edge-drift 8s var(--ease-standard) infinite alternate;}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .compact-toolbar::after{content:"";position:absolute;z-index:1;top:1px;left:12px;width:54px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--source-glow-primary) 44%,transparent) 40%,color-mix(in srgb,var(--source-glow-secondary) 34%,transparent) 62%,transparent);opacity:.22;transform:translateX(0);animation:compact-edge-drift 8s var(--ease-standard) infinite alternate paused;}
 @keyframes compact-edge-drift{to{opacity:.42;transform:translateX(90px);}}
-/* An endless sheen keeps WebView2 compositing every frame; drift only while the pointer is on the widget. */
-body.runway-refined.runway-compact:not(.phone):not(:hover) .rr::after,
-body.runway-refined.runway-compact:not(.phone):not(:hover) .compact-toolbar::after{animation-play-state:paused;}
+/* Paused: moveGlow in app.js moves it, only while the pointer is on the widget. */
 body.runway-refined.runway-compact:not(.phone) .resets{order:0;flex:none;height:34px;min-height:34px;padding:0;overflow:visible;}
 body.runway-refined.runway-compact:not(.phone) .quota-grid{height:34px;min-height:34px;display:block;}
 body.runway-refined.runway-compact:not(.phone) .weekly-resets{order:3;flex:none;height:34px;min-height:34px;padding:0;}
@@ -849,14 +847,13 @@ body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) #chat-list .runway-lamp.is-live>b{opacity:.8}
 /* The stops are spaced by length on a card about ten times as wide as it is tall, so the pace stays even. */
 @media(prefers-reduced-motion:no-preference){
-body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.notch-closing):not(.page-hidden) #chat-list .runway-lamp.is-live>b{animation:runway-orbit var(--glow-s,4.6s) linear var(--glow-d,0s) infinite var(--glow-way,normal)}
+body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.notch-closing):not(.page-hidden) #chat-list .runway-lamp.is-live>b{animation:runway-orbit var(--glow-s,4.6s) linear var(--glow-d,0s) infinite var(--glow-way,normal) paused}
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.notch-closing):not(.page-hidden) #chat-list .tray[hidden] .runway-lamp>b,
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone):not(.notch-closing):not(.page-hidden) #chat-list .chat.is-folded .tray-full .runway-lamp>b{animation:none}
 }
-body.runway-refined.glow-resting #chat-list .runway-lamp.is-live>b,
 body.runway-refined.runway-compact.glow-resting .widget *::after{animation-play-state:paused!important}
-/* Stepped to about 30 frames a second: moving it on every display frame cost twice the processor time, for no visible gain on so soft a light. */
-@keyframes runway-orbit{0%{transform:translate3d(0,0,0);animation-timing-function:steps(32)}23%{transform:translate3d(50%,0,0);animation-timing-function:steps(6)}27%{transform:translate3d(50%,-100%,0);animation-timing-function:steps(63)}73%{transform:translate3d(-50%,-100%,0);animation-timing-function:steps(6)}77%{transform:translate3d(-50%,0,0);animation-timing-function:steps(32)}100%{transform:translate3d(0,0,0)}}
+/* Paused: moveGlow in app.js moves it ten times a second. */
+@keyframes runway-orbit{0%,100%{transform:translate3d(0,0,0)}23%{transform:translate3d(50%,0,0)}27%{transform:translate3d(50%,-100%,0)}73%{transform:translate3d(-50%,-100%,0)}77%{transform:translate3d(-50%,0,0)}}
 
 /* a waiting question sits inside its card */
 body.runway-refined.runway-compact[data-notch-mode="inspect"]:not(.phone) .popover.inline-question{background:transparent;box-shadow:none;border-radius:0 0 14px 14px}

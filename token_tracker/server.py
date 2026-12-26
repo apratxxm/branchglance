@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import socket
+import socketserver
 import stat
 import subprocess
 import sys
@@ -210,7 +211,10 @@ class ThreadingHTTPServer(_BaseThreadingHTTPServer):
 
     def server_bind(self) -> None:
         _claim_address(self.socket)
-        super().server_bind()
+        # HTTPServer.server_bind looks up the machine's name for 127.0.0.1, which takes 35 s on some Macs.
+        # The address is always loopback, so bind without that lookup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True):
         if not isinstance(server_address, tuple) or len(server_address) != 2:

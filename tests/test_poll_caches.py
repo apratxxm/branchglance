@@ -1,7 +1,9 @@
 """Stamp-keyed caches on the live poll path: same answers as an uncached read, rereads on change."""
 import json
 import os
+import sys
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from token_tracker import claude_identity, providers
@@ -221,3 +223,55 @@ def test_listings_that_contain_links_are_not_reused(tmp_path, monkeypatch):
     assert (str(projects / "p1"), True) in providers._STRUCTURE_LISTINGS  # ordinary folders are still reused
     (outside / "subagents").mkdir()  # p2's own mtime does not move
     assert _count(providers._structure_stamp(("Claude",))) == _count(before) + 1
+
+
+def test_structure_stamp_checks_each_directory_once(tmp_path, monkeypatch):
+    projects = _claude_tree(tmp_path, monkeypatch)
+    for path in [projects, *projects.rglob("*")]:
+        _age(path)
+    before = providers._structure_stamp(("Claude",))
+    checks = []
+    real_stat = os.stat
+    monkeypatch.setattr(providers.os, "stat", lambda path, *args, **kwargs: checks.append(str(path)) or real_stat(path, *args, **kwargs))
+    assert providers._structure_stamp(("Claude",)) == before
+    found = [path for path in checks if path.startswith(str(projects))]
+    assert len(found) == len(set(found)) > 5
+
+
+def test_structure_stamp_sees_a_folder_made_while_it_was_being_taken(tmp_path, monkeypatch):
+    projects = _claude_tree(tmp_path, monkeypatch)
+    for path in [projects, *projects.rglob("*")]:
+        _age(path)
+    before = providers._structure_stamp(("Claude",))
+    real_stat, made = os.stat, []
+
+    def stat_then_change(path, *args, **kwargs):
+        result = real_stat(path, *args, **kwargs)
+        if str(path) == str(projects / "p2") and not made:
+            made.append(True)
+            (projects / "p2" / "s9" / "subagents").mkdir(parents=True)
+        return result
+
+    monkeypatch.setattr(providers.os, "stat", stat_then_change)
+    providers._structure_stamp(("Claude",))
+    assert made
+    after = providers._structure_stamp(("Claude",))
+    assert after != before and _count(after) == _count(before) + 1
+
+
+def test_checkpoint_size_counts_every_object_once():
+    def reference(value, seen):
+        if id(value) in seen:
+            return 0
+        seen.add(id(value))
+        size = sys.getsizeof(value)
+        if isinstance(value, dict):
+            size += sum(reference(key, seen) + reference(item, seen) for key, item in value.items())
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            size += sum(reference(item, seen) for item in value)
+        return size
+
+    shared = ["shared" * 20, {"n": 10 ** 30}]
+    state = {"a": shared, "b": (shared, frozenset({"x" * 50, 2.5})), ("k", 1): OrderedDict(z=shared, y=None), "c": {1, 2, 3}}
+    state["loop"] = state
+    assert providers._jsonl_object_size(state, set()) == reference(state, set())
