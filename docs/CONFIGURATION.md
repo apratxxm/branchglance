@@ -4,7 +4,7 @@ Everything optional is off until you turn it on. Settings live in the widget (th
 
 ## Claude tracking
 
-**Settings › Resets, Claude and history › Track Claude chats.** Turning it on records your consent, backs up Claude Code's `settings.json` and adds Branchglance's own hooks; your other hooks stay as they are. Hook events carry metadata only, not prompts, tool inputs or outputs, full paths or chat titles. Turning it off, or uninstalling, removes only those hooks. Coverage depends on the hook events Claude Code reports.
+**Settings › Resets and tracking › Track Claude chats.** Turning it on records your consent, backs up Claude Code's `settings.json` and adds Branchglance's own hooks; your other hooks stay as they are. Hook events carry metadata only, not prompts, tool inputs or outputs, full paths or chat titles. Turning it off, or uninstalling, removes only those hooks. Coverage depends on the hook events Claude Code reports.
 
 Every Branchglance component finds Claude Code's config folder through `CLAUDE_CONFIG_DIR` if set, otherwise `~/.claude`.
 
@@ -24,11 +24,11 @@ Before sending, Branchglance saves the request in its state folder (`limit-reset
 
 ## Claude status line helper
 
-Under **Status line** in Settings › Resets, Claude and history, use **Connect** to install the helper and **Disconnect** to remove it. Connect refuses to replace an existing status line. To keep your own status line, configure your existing command manually to invoke the Branchglance helper as appropriate. Branchglance backs up existing settings and refuses observed concurrent edits; a write between its final comparison and replacement remains a possible race. Settings are resolved through the config folder described under Claude tracking; Disconnect edits the file the status line was connected to.
+Under **Status line** in Settings › Resets and tracking, use **Connect** to install the helper and **Disconnect** to remove it. Connect refuses to replace an existing status line. To keep your own status line, configure your existing command manually to invoke the Branchglance helper as appropriate. Branchglance backs up existing settings and refuses observed concurrent edits; a write between its final comparison and replacement remains a possible race. Settings are resolved through the config folder described under Claude tracking; Disconnect edits the file the status line was connected to.
 
 ## Usage ledger and By work
 
-Off by default. Turn on **Track usage by work** in Settings › Resets, Claude and history to save usage locally. `TOKEN_TRACKER_LEDGER` overrides the saved setting; explicit `0` disables it. Delete a provider's saved history on the same page.
+Off by default. Turn on **Track usage by work** in Settings › Resets and tracking to save usage locally. `TOKEN_TRACKER_LEDGER` overrides the saved setting; explicit `0` disables it. Delete a provider's saved history on the same page.
 
 When a brief to an agent starts with a `kind:` line, the ledger also records how that job ended, if the agent's answer starts with `status: done|partial|blocked` or `verdict: no_material_issues|changes_needed|blocked findings: H/M/L`. Only those words and counts are saved, never the text.
 

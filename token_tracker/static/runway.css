@@ -1,10 +1,10 @@
-@property --source-accent{syntax:"<color>";inherits:true;initial-value:#425df6}
+@property --source-accent{syntax:"<color>";inherits:true;initial-value:#8a6cff}
 @property --source-accent-soft{syntax:"<color>";inherits:true;initial-value:#171d34}
 @property --source-hover{syntax:"<color>";inherits:true;initial-value:#172638}
 @property --source-focus{syntax:"<color>";inherits:true;initial-value:#9bb0ff}
 @property --source-muted{syntax:"<color>";inherits:true;initial-value:#8490ad}
-@property --source-glow-primary{syntax:"<color>";inherits:true;initial-value:#7040ff}
-@property --source-glow-secondary{syntax:"<color>";inherits:true;initial-value:#425df6}
+@property --source-glow-primary{syntax:"<color>";inherits:true;initial-value:#8a6cff}
+@property --source-glow-secondary{syntax:"<color>";inherits:true;initial-value:#8a6cff}
 @property --source-edge{syntax:"<color>";inherits:true;initial-value:#303543}
 @property --source-edge-strong{syntax:"<color>";inherits:true;initial-value:#303543}
 @property --source-edge-end{syntax:"<color>";inherits:true;initial-value:#303543}
@@ -14,8 +14,8 @@
   color-scheme:dark; --paper:#080808; --card:#161616; --ink:#fafafa; --muted:#b4b4b4;
   --quiet:#999; --line:#282828; --blue:#425df6; --blue-soft:#171d34;
   --orange:#ffb454; --orange-soft:#211a10; --red:#ff3e33; --red-soft:#251313;
-  --green:#85d6a8; --source-accent:#425df6; --source-accent-soft:#171d34; --source-hover:#172638; --source-focus:#9bb0ff;
-  --source-muted:#8490ad; --source-glow-primary:var(--codex); --source-glow-secondary:#425df6;
+  --green:#85d6a8; --source-accent:#8a6cff; --source-accent-soft:#171d34; --source-hover:#172638; --source-focus:#9bb0ff;
+  --source-muted:#8490ad; --source-glow-primary:var(--codex); --source-glow-secondary:#8a6cff;
   --focus:var(--source-focus); --gutter:12px; --ease-standard:cubic-bezier(.16,1,.3,1);
   --motion-fast:110ms; --motion-info:160ms; --motion-panel:200ms; --motion-source:240ms;
   --motion-open-list:240ms; --notch-open-delay:91ms; --notch-open-suppression:331ms;
@@ -49,7 +49,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-
 .sync-age{font:11px var(--mono);padding:2px 3px}
 #sync-age{min-width:28px;height:24px;display:inline-grid;place-items:center}
 /* Source switch: two segments in the controls band; the dot marks attention in the unselected source. */
-:root{--claude:#e8813f;--codex:#7040ff;--source-dot:#ffd24a}
+:root{--claude:#e8813f;--codex:#8a6cff;--source-dot:#ffd24a}
 .source-switch{position:relative;display:inline-flex;align-items:center;flex:none;height:22px;margin:0 2px;padding:1px;border-radius:7px;background:var(--source-accent-soft);isolation:isolate}
 .source-switch::before{content:"";position:absolute;z-index:-1;inset:1px auto 1px 1px;width:calc(50% - 1px);border-radius:6px;background:var(--source-accent-soft);transform:translateX(0);transition:transform var(--motion-source) var(--ease-standard),background-color var(--motion-source) var(--ease-standard)}
 body[data-source="Claude"] .source-switch::before{transform:translateX(100%)}.source-dot{position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--source-dot);opacity:0;transform:scale(.6);transition:opacity var(--motion-info) var(--ease-standard),transform var(--motion-info) var(--ease-standard)}.q-plain{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:12px}
@@ -205,7 +205,7 @@ body:not(.phone).notch-opening .runway-row-enter{animation:none!important}
 .runway-model-name.model-changed{animation:model-change 3s var(--ease-standard)}.runway-state-glyph{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .runway-state-glyph.is-running{fill:currentColor;stroke:none}
 .runway-state-glyph.is-waiting{color:var(--orange)}
-.runway-state-glyph.is-compacting{color:var(--blue)}
+.runway-state-glyph.is-compacting{color:inherit}
 .runway-state-word{min-width:0;overflow:hidden;text-overflow:ellipsis}.runway-workspace{grid-column:2;grid-row:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-align:right;line-height:1.35;justify-self:stretch}
 .runway-activity{display:block;text-overflow:ellipsis}.runway-path-leaf{flex:none}
 .runway-path-leaf{max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis}.runway-context-fraction,.runway-context-separator,.runway-context-total{color:var(--ink)}
