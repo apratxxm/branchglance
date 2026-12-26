@@ -9,6 +9,8 @@ import time
 from dataclasses import replace
 from types import MappingProxyType
 
+import pytest
+
 from token_tracker import provider_policy, server, widget
 
 
@@ -355,7 +357,8 @@ def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allow
             self.NavigationStarting = NativeEvent()
             self.NavigationCompleted = NativeEvent()
             self.CoreWebView2InitializationCompleted = NativeEvent()
-            self.CoreWebView2 = type("Core", (), {"Source": TRUSTED, "NewWindowRequested": NativeEvent()})()
+            self.CoreWebView2 = type("Core", (), {"Source": TRUSTED, "NewWindowRequested": NativeEvent(),
+                                                     "WebResourceResponseReceived": NativeEvent()})()
 
     class Adapter:
         def __init__(self, model):
@@ -375,8 +378,11 @@ def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allow
 
         def original_ready(self, sender, args):
             sender.CoreWebView2.NewWindowRequested += self.on_new_window_request
+            sender.CoreWebView2.WebResourceResponseReceived += self.on_web_resource_response
             self.load_url(TRUSTED)
             self.loaded_url = True
+
+        def on_web_resource_response(self, *_args): pass
 
         def initial_load(self, target):
             assert self.webview.CoreWebView2.NewWindowRequested.handlers == [self.on_new_window_request]
@@ -412,6 +418,8 @@ def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allow
     adapter.webview.CoreWebView2InitializationCompleted.fire(
         adapter.webview, SimpleNamespace(IsSuccess=True))
     assert adapter.loaded_url
+    assert adapter.webview.CoreWebView2.WebResourceResponseReceived.handlers == [], \
+        "a response listener makes WebView2 keep every downloaded answer"
     assert authority.document_ready(model)
     assert adapter.webview.CoreWebView2.NewWindowRequested.handlers == [adapter.on_new_window_request]
 
@@ -522,3 +530,18 @@ def test_settings_capability_is_not_in_authenticated_request_urls_logs_or_active
         server.set_settings_token(None)
     logs = capsys.readouterr()
     assert sentinel not in logs.out + logs.err
+
+
+def test_a_response_listener_that_cannot_be_removed_is_logged_and_does_not_stop_startup(caplog):
+    widget._drop_response_listener(SimpleNamespace(), SimpleNamespace(CoreWebView2=SimpleNamespace()))
+    assert "response listener" in caplog.text
+
+
+def test_pinned_pywebview_still_adds_the_response_listener_the_widget_removes():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.find_spec("webview")
+    if spec is None:
+        pytest.skip("pywebview is not installed")
+    source = Path(spec.origin).with_name("platforms").joinpath("edgechromium.py").read_text(encoding="utf-8")
+    assert "WebResourceResponseReceived += self.on_web_resource_response" in source

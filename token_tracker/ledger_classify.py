@@ -31,7 +31,6 @@ DEFAULT_KIND_REGISTRY = {
     "design": "Design work",
     "explore": "Exploration",
 }
-TAG_KINDS = frozenset(DEFAULT_KIND_REGISTRY)
 _KIND_WORD = re.compile(r"[a-z]{1,32}")
 _TAG_LINE = re.compile(r"kind: ([a-z]{1,32})")
 _REVIEW_TITLE = re.compile(r"\breview\b")
@@ -100,8 +99,6 @@ def kind_tag(text: Any) -> str | None:
 _STATUS_LINE = re.compile(r"status: (done|partial|blocked)")
 _VERDICT_LINE = re.compile(r"verdict: (no_material_issues|changes_needed|blocked) findings: ([0-9]{1,3})/([0-9]{1,3})/([0-9]{1,3})")
 _OUTCOME_PREFIX = re.compile(r"(?:status|verdict):", re.IGNORECASE)
-OUTCOME_TYPES = ("status", "verdict", "near_miss")
-OUTCOME_VALUES = ("done", "partial", "blocked", "no_material_issues", "changes_needed")
 
 
 def outcome_line(text: Any) -> dict[str, Any] | None:
