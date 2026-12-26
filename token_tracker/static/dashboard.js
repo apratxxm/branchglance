@@ -224,7 +224,7 @@ function change(M,useCost){
   if(!useCost||unlike)return t0>0&&t1>0?{by:t1/t0-1,was:t0,tokens:true,cause:''}:null;
   if(!(c0>0)||!(c1>0))return null;
   const d=c1-c0,more=t0>0?(t1-t0)*c0/t0:0,mix=t0>0?c1-t1*c0/t0:0;
-  const names=d>0?['more tokens','a costlier mix']:['fewer tokens','a cheaper mix'],same=d&&t0>0&&more*d>0&&mix*d>0;
+  const names=d>0?['more tokens','a costlier mix']:['fewer tokens','a cheaper mix'],same=d&&t0>0&&Math.min(more/d,mix/d)>-.01;
   return{by:d/c0,was:c0,tokens:false,cause:!same?'':more/d>=2/3?names[0]:mix/d>=2/3?names[1]:''};
 }
 
@@ -528,7 +528,7 @@ const InsightsPage=(()=>{
       return [p,mine.length?`${names.size===1&&mine[0][1]?mine[0][1]+" ":""}${mine.length} ${mine.length===1?"day":"days"}${weekText(p)?",":""}`:"",weekText(p)].filter(Boolean).join(" ");
     }).slice(0,2).join("\n");
     const picks=shows("limits")&&!hourly;
-    const limitNote=hit?`<span class="red" tabindex="0" data-i="limits"${picks?` data-s="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. ${esc(noteTip.replace("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
+    const limitNote=hit?`<span class="red" tabindex="0" data-i="limits"${picks?` data-pick="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. ${esc(noteTip.replace("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
       :hourly&&info.today.length?`<span class="red" tabindex="0" data-i="limits" data-tip="${esc(info.today.map(([p,name])=>`${p} ${name} limit`.replace("  "," ")).slice(0,2).join("\n"))}">hit a limit today</span>`
       :peaks.length?`<span tabindex="0" data-i="limits" data-tip="${esc(`${peaks[0][0]} plan weeks\nusual peak of a finished week`)}">${esc(peaks[0][0])} weeks ${narrow?"":"reach "}about ${peaks[0][1]}%</span>`:"";
     // Average use on the days that hit a limit beside the other days with a reading, under the other selections.
@@ -650,8 +650,8 @@ const InsightsPage=(()=>{
     const mo=order(byModel),ko=order(byKind);
     // Column names stay put above the rows, which scroll once they are more than fit. A model that charged extra for long prompts has a second line.
     const rcol=results&&!nar&&w>=640,rows=Math.max(mo.length,ko.length),HEAD=20,bh=nar?34:22;
-    const pastRows=new Set(mo.filter(n=>cost&&shows("extra")&&facts.reduce((a,f)=>a+(f.m===n?f.extra:0),0)>=.005)),more=pastRows.size*PAST,fits=!nar&&rows<=CAP;
-    const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):24,tall=names=>names.length*pitch+(names===mo?more:0),H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
+    const pastRows=new Set(mo.filter(n=>cost&&shows("extra")&&facts.reduce((a,f)=>a+(f.m===n?f.extra:0),0)>=.005)),more=pastRows.size*PAST,fits=!nar&&rows<=CAP&&rows*24+more<=VIEW;
+    const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):24,tall=names=>{const t=names.length*pitch+(names===mo?more:0);return names===mo&&more&&t>VIEW?t+8:t;},H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
     const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0,pr=agentView&&!nar&&m.runs.length>0;
     const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?agentView?Math.max(120,Math.round(w*.38)):Math.max(98,Math.round(w*.26)):(agentView?190:142)+cw,rw=rcol?ENDW+jw:pr?RUNW:0,x1=w-kw-(rw?rw+14:0);
@@ -677,7 +677,7 @@ const InsightsPage=(()=>{
       // A narrow column too small for both keeps the count in the tooltip.
       const agents=t!=="m"&&m.agents&&(!nar||bw>=120)?`<text class="ct e2" x="${x+bw}" y="${y+(nar?32:16)}"></text>`:"";
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh+(t==="m"&&pastRows.has(n)?PAST:0)}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${t==="m"&&pastRows.has(n)?`<text class="x hp" x="${x}" y="${y+(nar?47:32)}"></text>`:""}${agents}</g>`;
+      return `<g class="lb" data-s="${t}:${esc(n)}"><rect class="hit" x="${x}" y="${y}" width="${bw+(t==="m"&&pastRows.has(n)?nar?20:10:0)}" height="${bh+(t==="m"&&pastRows.has(n)?PAST:0)}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${t==="m"&&pastRows.has(n)?`<text class="x hp" x="${x}" y="${y+(nar?47:32)}"></text>`:""}${agents}</g>`;
     }).join("");
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
@@ -760,9 +760,9 @@ const InsightsPage=(()=>{
           e.classList.toggle("no",!v&&(kept||!unpriced(all)));
           const o=own(id),{money,more}=figure(o),agents=agentsOf(id,o),slot=$(".ct",e);
           $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);const p=!model&&jw?each(n,matches(o.sels)):null,run=!model&&pr?C.perRun(runsOf(id,o.sels),cost):null;
-          describe(e,money,more,[agents,p&&enough(p)?`${eachText(p)} per finished job, ${jobText(p)}`:"",p&&enough(p)?lostText(n,matches(o.sels),p):"",run?.value!=null?`${eachText(run)} per run`:""].filter(Boolean).join(", "));
+          describe(e,money,more,[agents,p&&p.done+p.failed+p.none?`${enough(p)?`${eachText(p)} per finished job, `:""}${jobText(p)}`:"",p&&enough(p)?lostText(n,matches(o.sels),p):"",run?.value!=null?`${eachText(run)} per run`:""].filter(Boolean).join(", "));
           if(slot)slot.textContent=agents;
-          const line=$(".hp",e);if(line){const extra=extraSaid(o,id),over=overOf(providerOf(n));line.textContent=extra?`${extra} extra over ${over}${nar||extra.length>4?"":" tokens"}`:"";if(extra)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${extra} of it extra, for prompts over ${over} tokens`);}
+          const line=$(".hp",e);if(line){const extra=extraSaid(o,id),over=overOf(providerOf(n));line.textContent=extra?`${extra} extra over ${over}${nar||extra.length>3?"":" tokens"}`:"";if(extra)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${extra} of it extra, for prompts over ${over} tokens`);}
         }
         const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>C.ended(j)===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
@@ -795,7 +795,7 @@ const InsightsPage=(()=>{
         const v=found(on),reviews=results&&work.length&&work.every(p=>p.endsWith("Review"))&&tot(v)>0;
         // The columns already say how jobs ended, so the head says what the reviews found.
         const told=jobs.filter(j=>j.v&&on(j)).length,asked=jobs.filter(j=>j.v&&j.r==="mid"&&on(j)).length,serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(j=>j.k))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
-        const said=[reviews?reviewText(v,narrow||open>0):rcol&&(serious||asked)?`<span tabindex="0" data-i="reviews" data-tip="Latest round of each review">${asked?`${asked.toLocaleString("en-US")} of ${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} asked for changes, `:`${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} found `}${serious?`<span class="red">${serious.toLocaleString("en-US")} serious</span>`:"none serious"}</span>`:"",
+        const said=[reviews?reviewText(v,narrow||open>0):rcol&&(serious||asked)?`<span tabindex="0" data-i="reviews" data-tip="Latest round of each review">${asked?`${asked.toLocaleString("en-US")} of ${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} ${open?"want":"asked for"} changes, `:`${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} found `}${serious?`<span class="red">${serious.toLocaleString("en-US")} serious</span>`:"none serious"}</span>`:"",
           open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"Nothing per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
         // The columns already add up to this.
@@ -903,7 +903,7 @@ const InsightsPage=(()=>{
     const by=Math.round(Math.abs(c.by)*100),fell=c.by<0,units=cost&&c.tokens;
     const said=by?`${fell?"down":"up"} <b>${by.toLocaleString("en-US")}%</b>${units?narrow?" tokens":" in tokens":""}`:"level with before";
     const tip=`30 days before: ${c.tokens?C.tokens(c.was)+" tokens":C.usd(c.was)}\n${units?"tokens, as some use has no full price":c.tokens?"tokens of every shown provider":"both periods use today's prices"}`;
-    return `<span class="chg" tabindex="0" data-i="change" data-tip="${esc(tip)}">, ${said}${c.cause&&!narrow?`<span class="why">, mostly ${c.cause}</span>`:""}</span>`;
+    return `<span class="chg" tabindex="0" data-i="change" data-tip="${esc(tip)}">, ${said}${c.cause&&by&&!narrow?`<span class="why">, mostly ${c.cause}</span>`:""}</span>`;
   }
   // The notes beside the total come first: the reason goes when they don't fit, then the change.
   function fitChange(hl){
@@ -1188,7 +1188,7 @@ const InsightsPage=(()=>{
     const lost=target&&target===document.activeElement;
     paint();wakeLight();relight();
     // The limit note is replaced by its figures, so the focus moves on to the chip.
-    if(lost&&!target.isConnected&&!root.contains(document.activeElement))$(".i-chip",root)?.focus();
+    if(lost&&!target.isConnected&&(s===LIMITS||!root.contains(document.activeElement)))$(".i-chip",root)?.focus();
   }
   // A kept day stays the same day when the data moves under it. An hour never turns into a day, nor a day into an hour.
   function remember(){hourlyPins=M().hourly;stamps=new Map(pins.filter(p=>C.dim(p)==="b").map(p=>[p,bucketDate(parseInt(arg(p),10))?.getTime()]));}
@@ -1218,12 +1218,13 @@ const InsightsPage=(()=>{
     el.addEventListener("click",event=>{
       if(!root||!panels.days)return;
       const all=event.target.closest("[data-i=all]"),chip=event.target.closest("[data-i=drop]");
-      const item=event.target.closest("[data-s]"),other=event.target.closest("button");
-      if(play){stop();if(all||(!other&&!item))return;}
+      const item=event.target.closest("[data-s]"),other=event.target.closest("button"),note=event.target.closest("[data-pick]");
+      if(play){stop();if(all||(!other&&!item&&!note))return;}
       if(all){clearPins();return;}
       if(chip){drop(+chip.dataset.drop,chip);return;}
       if(other?.dataset.i?.startsWith("view-")){show(other.dataset.i.slice(5));return;}
       if(other)return;
+      if(note){pick(note.dataset.pick,note);return;}
       if(drag===2){drag=0;return;}
       if(item){const s=event.pointerType==="touch"&&item.dataset.s[0]==="s"?"b:"+parseInt(arg(item.dataset.s),10):item.dataset.s;pick(s,item);}
       else if(pins.length&&!event.target.closest(".i-hl"))clearPins();
@@ -1247,7 +1248,9 @@ const InsightsPage=(()=>{
     el.addEventListener("focusin",event=>{if(root&&event.target.matches?.("[data-s]:focus-visible,[data-tip]:focus-visible")){if(event.target.dataset.s)reveal(event.target);over(event.target);}});
     el.addEventListener("focusout",()=>{if(root)over(null);});
     el.addEventListener("keydown",event=>{
-      const item=event.target.closest("[data-s]");if(!item||!panels.days)return;
+      const item=event.target.closest("[data-s]"),note=event.target.closest("[data-pick]");
+      if(note&&panels.days&&(event.key==="Enter"||event.key===" ")){event.preventDefault();event.stopPropagation();pick(note.dataset.pick,note);return;}
+      if(!item||!panels.days)return;
       if(event.key==="Enter"||event.key===" "){event.preventDefault();event.stopPropagation();pick(item.dataset.s,item);return;}
       const group=item.closest(".i-p,.i-hero"),list=$$("[data-s]:not(.rs)",group),i=list.indexOf(item),up=panels[group.dataset.id]?.cols||1;
       const step={ArrowRight:1,ArrowLeft:-1,ArrowDown:up,ArrowUp:-up}[event.key];
