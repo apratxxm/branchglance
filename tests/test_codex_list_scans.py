@@ -137,6 +137,18 @@ def test_a_retry_that_cannot_be_written_keeps_the_limits(monkeypatch):
     assert snap.threads_error and waited
 
 
+def test_a_process_that_dies_after_a_list_error_makes_codex_unavailable(monkeypatch):
+    def on_list(params):
+        if len(server.lists) > 1:
+            raise OSError("the pipe is closed")
+        server.lines.put(json.dumps({"id": 4, **ERROR}) + "\n")
+        server.lines.put(None)
+    server = FakeAppServer(on_list, on_limits=lambda: None)
+    with pytest.raises(codex_client.CodexUnavailable):
+        ask(monkeypatch, server, full_scan=False)
+    assert len(server.lists) == 1
+
+
 def test_failed_limits_still_make_codex_unavailable(monkeypatch):
     server = FakeAppServer(lambda params: ROWS, on_limits=lambda: {"error": {"message": "not signed in"}})
     with pytest.raises(codex_client.CodexUnavailable, match="not signed in"):

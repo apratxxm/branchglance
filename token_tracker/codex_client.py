@@ -780,7 +780,8 @@ class CodexAppServer:
                 send(request)
             try:
                 receive(expected_ids, deadline, responses)
-                if include_threads and 4 in responses:
+                # Output that ended early means the process is gone: nothing to retry.
+                if include_threads and not expected_ids - responses.keys():
                     list_params = requests[-1]["params"]
                     for retry_id in (5, 6):
                         error = str(responses[4].get("error") or "")

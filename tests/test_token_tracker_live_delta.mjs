@@ -124,7 +124,7 @@ test("a busy chat that full refreshes never include asks for only one of them", 
     for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
   }
   assert.ok(step >= 6, "every poll reached live");
-  assert.ok(forced <= 1, `asked ${forced} times`);
+  assert.equal(forced, 1, "a new chat asks once, then stops");
   assert.equal(T.state.pendingOutside.size, 0);
 });
 
