@@ -1,11 +1,9 @@
-"""Render the README's still pictures: one close crop of the real app per feature, and the big numbers.
+"""Render the README's still pictures: one close crop of the real app per feature.
 
 Needs Playwright, Pillow and Microsoft Edge. Every picture is written to docs/images twice, as <name>.webp for a
 desktop page and <name>-phone.webp for a phone, where a README is only about 326 px wide. All data is fictional.
-The numbers are measurements; each says where it comes from.
 """
 
-import base64
 import contextlib
 import functools
 import threading
@@ -17,7 +15,6 @@ from playwright.sync_api import sync_playwright
 import readme_images as base
 
 OUT = base.OUT
-FONT = base.ROOT / "token_tracker" / "static" / "fonts" / "inter" / "Inter-latin.woff2"
 SHARP = 2.5  # screenshot pixels for one unit of a picture's canvas
 WIDGET = 600  # how wide the widget is drawn, in canvas units
 # Where a phone picture stops, in the widget's units, so that no word is cut: after a row's status, or after one provider's limits.
@@ -220,81 +217,26 @@ def insights_phone(browser, address):
     save(frame(browser, [(picture, GAP, GAP)], picture.width / SHARP + 2 * GAP, picture.height / SHARP + 2 * GAP), "insights-phone")
 
 
-def longest_chats(page):
-    page.locator("#dashboard-insights [data-i=longest]").click()
-    page.mouse.move(2, 2)
-    page.wait_for_timeout(500)
-    return region(page, "[data-id=chats]")
-
-
-def waste(browser, address):
-    """What was sent again or spent on thinking, the longest chats, and what a finished job cost."""
-    others = "#dashboard-insights .i-hl, #dashboard-insights .i-pv, #dashboard-insights .i-sp"
+def jobs(browser, address):
+    """Which model did which work, and what a finished job of each kind cost. A phone gets the job table alone."""
     page, errors = open_insights(browser, address, narrow=False)
-    longest = longest_chats(page)
-    parts = region(page, ".i-px", ".i-sp2", ".i-under", pad=14, without=f"{NEIGHBOURS}, {others}")
-    # The work half of the last panel, as tall as the chats beside it.
-    page.evaluate("tall => document.querySelector('#dashboard-insights [data-id=work]').style.setProperty('height', tall + 'px', 'important')", longest.height / SHARP)
-    names = ".lb[data-s^='k:']"
+    page.mouse.move(2, 2)
+    panel = region(page, "[data-id=work]")
     models = "#dashboard-insights [data-id=work] svg path, #dashboard-insights .lb[data-s^='m:'], #dashboard-insights .lb[data-s^='m:'] *"
-    work = region(page, "[data-id=work]", left_of=names, without=models)
-    plain = region(page, "[data-id=work]", left_of=names, without=models + ", #dashboard-insights [data-id=work] :is(.i-h, .i-h *, .glo, .glo *)")
-    # For a phone, the same table without its amount and agent columns, from its column names down.
+    plain = region(page, "[data-id=work]", left_of=".lb[data-s^='k:']", without=models + ", #dashboard-insights [data-id=work] :is(.i-h, .i-h *, .glo, .glo *)")
+    # The table without its amount and agent columns, from its column names down.
     place = page.evaluate("""() => { const at = q => [...document.querySelectorAll('#dashboard-insights [data-id=work] ' + q)].map(el => el.getBoundingClientRect());
-      const panel = at('')[0] || document.querySelector('#dashboard-insights [data-id=work]').getBoundingClientRect(), rows = at(".lb[data-s^='k:']"), names = at(".lb[data-s^='k:'] .nn"), costs = at('.rs .pj');
+      const panel = document.querySelector('#dashboard-insights [data-id=work]').getBoundingClientRect(), rows = at(".lb[data-s^='k:']"), names = at(".lb[data-s^='k:'] .nn"), costs = at('.rs .pj');
       const x = rows[0].left - 14;
       return {name: Math.max(...names.map(b => b.right)) - x + 14, cost: Math.min(...costs.map(b => b.left)) - x, first: rows[0].top - panel.top, last: rows.at(-1).bottom - panel.top}; }""")
     finish(page, errors)
-    # The parts bar across the whole picture, as wide as the page allows it.
-    page, errors = open_insights(browser, address, narrow=False, style="#dashboard-insights :is(.i-pv,.i-sp){display:none!important} #dashboard-insights :is(.i-px,.i-sp2,.i-under){grid-column:1/-1!important}")
-    wide_parts = region(page, ".i-px", ".i-sp2", ".i-under", pad=14, without=f"{NEIGHBOURS}, {others}")
-    finish(page, errors)
-    row = Image.new("RGBA", (work.width + round(GAP * SHARP) + longest.width, longest.height))
-    row.paste(work, (0, 0))
-    row.paste(longest, (row.width - longest.width, 0))
-    picture = column([wide_parts, row], GAP)
-    save(frame(browser, [(picture, GAP, GAP)], picture.width / SHARP + 2 * GAP, picture.height / SHARP + 2 * GAP), "waste")
-
     top, bottom = place["first"] - 30, place["last"] + 12
-    halves = [cut(plain, 0, top, place["name"], bottom), cut(plain, place["cost"], top, plain.width / SHARP, bottom)]
+    halves = [cut(plain, 0, top, place["name"], bottom), cut(plain, place["cost"], top, plain.width / SHARP - 2, bottom)]
     table = Image.new("RGBA", (sum(half.width for half in halves), halves[0].height))
     table.paste(halves[0], (0, 0))
     table.paste(halves[1], (halves[0].width, 0))
-    page, errors = open_insights(browser, address, narrow=True)
-    picture = column([parts, longest_chats(page), corners(table)], GAP)
-    finish(page, errors)
-    save(frame(browser, [(picture, GAP, GAP)], picture.width / SHARP + 2 * GAP, picture.height / SHARP + 2 * GAP), "waste-phone")
-
-
-# ---------- the numbers ----------
-
-# (after, what, before, how much of the before is left). Each is a measurement: PR 63 for 0.3.1 (482 to 240 MB over 40 minutes on the same
-# data, and 218 to about 2 KB with 109 chats), and v0.5.0 against v0.6.0 in a browser with fictional chats, closed and left alone
-# (16.5-17.7% to 0-0.5% of one core). Add a row here only for a number that was measured between two releases and reviewed.
-LIGHTER = [("240 MB", "memory its window holds", "was 482 MB", 240 / 482), ("2 KB", "sent to stay live", "was 218 KB", 2 / 218),
-           ("&lt;1%", "of one core, closed and idle", "was 17%", 1 / 17)]
-# One person's 30 days to 2026-12-25 at API prices, as shares only. Orange is Claude, the only one of the two this is known for.
-MONTH = [("15%", "of the cost was old text, sent again after breaks over an hour", "", .15, "claude"),
-         ("2/3", "of the cost came once a chat was past 100K tokens", "", 2 / 3), ("37%", "of Claude's output was thinking", "", .37, "claude")]
-
-
-def numbers(browser, name, rows):
-    """Big numbers side by side, or under one another on a phone, each with a bar for its share. Nothing behind them, so one for each theme."""
-    font = base64.b64encode(FONT.read_bytes()).decode()
-    for theme, ink, quiet, track in (("dark", "#f0f3fa", "#aab2c5", "#ffffff24"), ("light", "#1b1e2b", "#565d72", "#1b1e2b1f")):
-        for phone in (False, True):
-            page = browser.new_page(device_scale_factor=SHARP, viewport={"width": 326 if phone else 860, "height": 700})
-            cells = "".join(f'<section class="{(kind or [""])[0]}"><b>{big}</b><p>{what}</p><i><u style="width:{share * 100:.2f}%"></u></i>{f"<em>{was}</em>" if was else ""}</section>'
-                            for big, what, was, share, *kind in rows)
-            page.set_content(f"""<style>@font-face{{font-family:App;src:url(data:font/woff2;base64,{font});font-weight:100 900}}
-              html,body{{margin:0;background:transparent}} main{{display:grid;grid-template-columns:{"1fr" if phone else "repeat(3,1fr)"};gap:{26 if phone else 48}px;color:{ink};font:18px/1.35 App;padding:6px 0}}
-              section{{display:grid;grid-template-rows:auto 1fr auto auto}} b{{font:600 {50 if phone else 68}px/1.05 App;letter-spacing:-.045em;white-space:nowrap}} p{{margin:6px 0 14px;text-wrap:balance}}
-              i{{display:block;height:6px;border-radius:3px;background:{track}}} u{{display:block;height:6px;min-width:6px;border-radius:3px;background:{ink}}} .claude u{{background:#e8803f}}
-              em{{margin-top:8px;font-style:normal;color:{quiet}}}</style><main>{cells}</main>""")
-            page.evaluate("document.fonts.ready")
-            page.wait_for_timeout(200)
-            save(base.opened(page.locator("main").screenshot(omit_background=True)), f"{name}{'-phone' if phone else ''}-{theme}")
-            page.close()
+    for image, name in ((panel, "jobs"), (corners(table), "jobs-phone")):
+        save(frame(browser, [(image, GAP, GAP)], image.width / SHARP + 2 * GAP, image.height / SHARP + 2 * GAP), name)
 
 
 @contextlib.contextmanager
@@ -315,9 +257,7 @@ def main():
         for picture in (question, limits):
             picture(browser, address, released["/api/stats"])
         insights_phone(browser, address)
-        waste(browser, newer)
-        numbers(browser, "lighter", LIGHTER)
-        numbers(browser, "month", MONTH)
+        jobs(browser, newer)
         browser.close()
 
 

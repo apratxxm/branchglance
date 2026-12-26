@@ -422,15 +422,15 @@ def insights_film(page, shots, spots):
 
 
 # The made-up desktop with nothing on it, a little out of focus, so what lies on it stands out.
-EVENING = """html,body{width:100vw!important;height:100vh!important;background:transparent} body{border-radius:14px;overflow:hidden}
-  .window,.task{display:none!important} .sky{filter:blur(3px) brightness(.8);transform:scale(1.03)}"""
+# The app's own dark, from the Resets page (reset_actions.css), so no picture stands on a made-up desktop.
+BACKDROP = """<style>html,body{margin:0;background:transparent} main{width:100vw;height:100vh;border-radius:14px;
+  background:radial-gradient(ellipse at 5% 0,#8a6cff1a,transparent 42%),linear-gradient(150deg,#0b0e15,#07090e 60%,#0a0d14) #07090e}</style><main></main>"""
 
 
 def stage(page, width, height):
-    """The evening desktop every picture shares."""
+    """The plain dark every picture shares."""
     page.set_viewport_size({"width": round(width), "height": round(height)})
-    page.goto((Path(__file__).parent / "desktop.html").as_uri())
-    page.add_style_tag(content=EVENING)
+    page.set_content(BACKDROP)
     page.wait_for_timeout(150)
     return opened(page.screenshot(omit_background=True))
 

@@ -14,4 +14,4 @@ python scripts/screenshots/readme_images.py
 python scripts/screenshots/readme_features.py
 ```
 
-The first makes the opening animation, the second the Insights one and its still, the third the feature pictures and the big numbers. They need Playwright, Pillow and Microsoft Edge, use fictional data and a made-up desktop (`desktop.html`), and write to `docs/images/`. The numbers are typed into `LIGHTER` and `MONTH`, each with its source.
+The first makes the opening animation, the second the Insights one and its still, the third the feature pictures. They need Playwright, Pillow and Microsoft Edge, use fictional data on the app's own dark background, and write to `docs/images/`.

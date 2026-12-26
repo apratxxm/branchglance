@@ -2,7 +2,7 @@
 
 > These docs describe `master`. For the latest release, use the docs at its release tag; features in [Unreleased](../CHANGELOG.md) require a source build.
 
-A guide to every part of Branchglance and how it fits a day of running Codex and Claude Code in parallel. It is written for power users: people who keep several chats going at once, delegate to subagents, and hit usage limits.
+A guide to every part of Branchglance and how it fits a day of running several agents in parallel. It is written for power users: people who keep several chats going at once, delegate to subagents, and hit usage limits.
 
 Behaviour below matches version 0.6.0. Where Branchglance only reports what it has observed, the guide says so.
 
@@ -10,9 +10,9 @@ Behaviour below matches version 0.6.0. Where Branchglance only reports what it h
 
 When work is spread across many chats and subagents, checking progress means opening each one. Branchglance keeps a small widget at the top of your screen and answers three questions at a glance:
 
-1. **What is running?** Every Codex chat and its subagents, as a tree.
+1. **What is running?** Every chat and its agents, as a tree.
 2. **What needs me?** Chats waiting for an answer are marked and counted, with a shortcut to the exact chat.
-3. **How much room do I have?** Five-hour and weekly limits and their reset times, for Codex and Claude side by side.
+3. **How much room do I have?** Five-hour and weekly limits and their reset times, side by side for each provider.
 
 It reads local data by default; the optional Claude live usage feature asks Anthropic for your usage (see [Privacy](PRIVACY.md)). It never answers for you, and never starts or stops work on its own. The exceptions are a [limit reset](#limits) you confirm, and reset actions, which you have to switch on yourself (see [Reset actions](#reset-actions)).
 
@@ -42,7 +42,7 @@ On Windows, the collapsed widget is 405 px wide at 100% scaling, the same width 
 
 On macOS, the widget collapses into the notch instead. See the [macOS guide](../macos/README.md).
 
-<p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for Codex and Claude" src="images/widget-collapsed.png" width="600"></p>
+<p align="center"><img alt="The collapsed widget: clock, chat counts, and 5-hour and weekly limit bands for each provider" src="images/widget-collapsed.png" width="600"></p>
 
 Hover over the widget to show its controls; when chats are active, hovering can also reveal the tree. Press the inspection shortcut (**Ctrl+Shift+T** by default) to open the tree directly. Move the pointer away and it collapses again, unless **Keep open** is on. The chats open as separate cards. The gaps between them are still part of the widget: a click there does not reach the window behind.
 
