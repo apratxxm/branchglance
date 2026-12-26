@@ -166,8 +166,6 @@ body:not(.phone).notch-expanded .chat-list{opacity:1;transform:none;transition:o
 .path{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 
 .sg{display:block;width:5px;height:5px;border-radius:50%;background:#ccc}.runway-question{padding:0 9px 2px 21px}.runway-question-full{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.totals{order:4;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;min-height:28px;padding:4px var(--gutter) 6px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;transition:opacity var(--motion-info) var(--ease-standard)}
-.tt{display:flex;gap:5px}
-.tt b{color:var(--ink);font:12px var(--mono)}
 .popover{position:fixed;z-index:20;max-width:min(320px,calc(100cqw - 16px));max-height:calc(var(--page-h,100vh) - 16px);overflow:auto;padding:12px;border:1px solid #444;border-radius:10px;background:#171717;box-shadow:0 12px 32px #0009;font-size:12px}
 .pop-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;margin:0}
 .pop-facts dt{color:var(--muted)}

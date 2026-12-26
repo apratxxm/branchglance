@@ -95,5 +95,8 @@ def current_host() -> HostInfo:
         elevated = False
     return HostInfo(True, build, platform.machine().casefold() in ("amd64", "x86_64"), release,
                     tuple(webview), elevated)
+<<<<<<< HEAD
 
 
+=======
+>>>>>>> master

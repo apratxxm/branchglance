@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 CLASSIFICATION_VERSION = 1
-KINDS = ("build", "review", "check", "research", "chore", "design", "explore", "lead", "other")
 DEFAULT_KIND_REGISTRY = {
     "build": "Implementation and creation",
     "review": "Review and audit",

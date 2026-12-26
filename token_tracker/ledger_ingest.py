@@ -201,14 +201,6 @@ def _parse(complete: bytes) -> tuple[list[tuple[int, dict[str, Any]]], list[int]
     return items, malformed
 
 
-def _head_matches(path: Path, head_key: str) -> bool:
-    length_text, _, digest = head_key.partition(":")
-    length = int(length_text)
-    with path.open("rb") as handle:
-        head = handle.read(length)
-    return len(head) == length and _digest(head) == digest
-
-
 def _file_stamp(info: Any) -> list[int]:
     return [info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_dev, info.st_ino]
 
