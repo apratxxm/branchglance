@@ -17,6 +17,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Claude tracking no longer needs Git Bash on Windows with Claude Code 2.1.139 or later. Before installing an older Branchglance over this one, turn Claude tracking off: older versions don't recognise the new hooks.
 - On Windows, Branchglance records Claude Code events without starting Python each time.
 - **Resets, Claude and history** in Settings is now called **Resets and tracking**.
+- Branchglance's memory no longer climbs the longer it runs: the page used to keep a copy of every update it downloaded.
 - Codex is the same violet in the widget, Insights and the Resets page.
 - When a chat's context limit is unknown, its row shows only the tokens used.
 
