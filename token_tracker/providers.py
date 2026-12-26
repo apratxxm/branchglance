@@ -4332,6 +4332,9 @@ def _summarize_compressed_rollout(handle: Any, mtime: float, zstandard: Any) -> 
         raise _RolloutRejected("counter over the limit")
     if any(len(str(value)) > _COMPRESSED_MAX_TIMESTAMP for value in (summary.rate_at, *summary.activity.values())):
         raise _RolloutRejected("timestamp over the limit")
+    # Text that can't be saved as UTF-8 would stop every later snapshot from being stored.
+    "".join((summary.rate_at, *map(str, summary.activity.values()),
+             *(key[2] for key in summary.buckets))).encode("utf-8")
     # Limits the app can't show must fail here, not in every later refresh.
     for band in ("primary", "secondary"):
         CodexProvider._telemetry_limit(summary.rate, band)

@@ -183,6 +183,9 @@ DAMAGED = {
     "a counter no chat reaches": lambda: _packed(_simple() + _text([_count("2026-09-03T13:00:00Z", 10 ** 400)])),
     "limits the app cannot show": lambda: _packed(_text([_meta(), _count("2026-09-03T12:00:00Z", 9, rate={
         "primary": {"used_percent": 7, "window_minutes": 300, "resets_at": 10 ** 400}})])),
+    "a model name that is not valid text": lambda: _packed(
+        _text([_meta(), _context("gpt\ud800"), _count("2026-09-03T12:00:00Z", 9)])),
+    "a limits time that is not valid text": lambda: _packed(_text([_meta(), _count("z\ud800", 9, rate=RATE)])),
     "a giant timestamp": lambda: _packed(_text([_meta(), _count("z" * 1000, 9, rate=RATE)])),
 }
 
