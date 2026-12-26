@@ -1041,10 +1041,13 @@ def test_what_long_prompts_added_has_its_own_line(page, width):
     for name, (_, over) in lines.items():
         assert "long prompts cost more" in hover_tip(page, f"m:{name}")
         expect(page.locator(f"{WORK} .lb[data-s='m:{name}']")).to_have_attribute("aria-label", re.compile(f"of it extra, for prompts over {over} tokens"))
-    assert page.evaluate("""() => { const rows = [...document.querySelectorAll('#dashboard-insights .lb[data-s^="m:"]')];
-      return rows.every((row, i) => { if (!row.querySelector('.hp')) return true;
-        const a = row.querySelector('.hp').getBoundingClientRect(), hit = row.querySelector('.hit').getBoundingClientRect(), next = rows[i + 1]?.querySelector('.nn').getBoundingClientRect(), v = row.querySelector('.v').getBoundingClientRect();
-        return a.right <= hit.right + 1 && a.top >= v.bottom - 4 && (!next || a.bottom <= next.top + 1); }); }""")
+    # Each line sits under its own amount, inside its row and clear of the next name.
+    places = page.evaluate("""() => { const rows = [...document.querySelectorAll('#dashboard-insights .lb[data-s^="m:"]')];
+      const box = (row, part) => row?.querySelector(part)?.getBoundingClientRect();
+      return rows.map((row, i) => { const line = box(row, '.hp'), hit = box(row, '.hit'), next = box(rows[i + 1], '.nn');
+        return line && {name: row.dataset.s, past: line.right - hit.right, under: line.top - box(row, '.v').bottom, over: next ? line.bottom - next.top : null}; }).filter(Boolean); }""")
+    for at_row in places:
+        assert at_row["past"] <= 1 and at_row["under"] >= -4 and (at_row["over"] is None or at_row["over"] <= 1), places
     click(page, '.lb[data-s="k:Review"]')
     check("review")
     # A part of the price can't be split into its extra, so none is said.
