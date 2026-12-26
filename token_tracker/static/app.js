@@ -3388,6 +3388,9 @@ async function pollLive() {
     if(Date.now()-state.lastWatcherFetchAt>10000)void loadWatcher();
     const structural=Boolean(state.live.structureStamp&&state.snapshot?.structureStamp&&state.live.structureStamp!==state.snapshot.structureStamp);
     const fresh=result.outside.filter(([key,at])=>state.outsideSeen.get(key)!==at);
+    // A chat live no longer lists (archived, deleted) can never arrive, so it must not keep asking.
+    const listed=new Set(state.live.chats.map(chat=>chat.key));
+    for(const key of state.pendingOutside.keys())if(!listed.has(key))state.pendingOutside.delete(key);
     fresh.forEach(([key,at])=>state.pendingOutside.set(key,at));
     if((structural||fresh.length||state.pendingOutside.size)&&Date.now()-state.structuralRefreshAt>STRUCTURE_REFRESH_MS){
       state.structuralRefreshAt=Date.now();

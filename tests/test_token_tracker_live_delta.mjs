@@ -87,6 +87,28 @@ test("pollLive sends since after a full sample with X-Live-Rev and applies the d
   assert.ok(!T.state.failSince, "no markFail on a successful delta");
 });
 
+test("a waiting chat that live no longer lists stops asking for full refreshes", async () => {
+  let chats = [{ ...chat("Codex:kept", "Kept"), id: "kept", provider: "Codex" }];
+  const forced = [];
+  const { T } = harness(async (url) => {
+    if (url.startsWith("/api/live")) return { ok: true, headers: { get: () => null }, json: async () => liveSample(chats) };
+    if (url.startsWith("/api/stats") && /refresh=1|force=1/.test(url)) forced.push(url);
+    return { ok: true, headers: { get: () => null }, json: async () => ({ ...emptySnapshot(), structureStamp: "s1" }) };
+  });
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  T.state.loading = false; T.state.snapshot = { ...emptySnapshot(), structureStamp: "s1" };
+  T.state.pendingOutside.set("Codex:kept", 1);
+  T.state.pendingOutside.set("Codex:archived", 1);
+  T.state.structuralRefreshAt = baseNow; // no refresh can start, so only the drop rule acts
+  await T.pollLive();
+  assert.deepEqual([...T.state.pendingOutside.keys()], ["Codex:kept"], "only the chat live still lists keeps waiting");
+  chats = [];
+  T.state.structuralRefreshAt = 0;
+  await T.pollLive();
+  assert.equal(T.state.pendingOutside.size, 0);
+  assert.deepEqual(forced, [], "nothing is waiting, so no full refresh is asked for");
+});
+
 test("delta mismatch refetches the full sample once and does not markFail", async () => {
   const calls = [];
   const full = liveSample([chat("a", "A")]);

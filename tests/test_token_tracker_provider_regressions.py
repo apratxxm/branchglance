@@ -746,7 +746,10 @@ def test_partial_identity_failure_retains_recent_truth_but_not_expired_or_unknow
 @pytest.mark.parametrize("appserver_available", [True, False])
 def test_snapshot_runs_the_same_identity_join_after_server_success_or_fallback(monkeypatch, appserver_available):
     class Client:
-        def snapshot(self):
+        def close(self):
+            pass
+
+        def snapshot(self, full_scan=True):
             if not appserver_available:
                 raise providers.CodexUnavailable("offline")
             return type("Snapshot", (), {
@@ -1230,7 +1233,10 @@ def test_codex_snapshot_reuses_one_immutable_session_inventory(tmp_path, monkeyp
     monkeypatch.setattr(providers, "_codex_session_inventory", inventory)
 
     class OfflineClient:
-        def snapshot(self):
+        def close(self):
+            pass
+
+        def snapshot(self, full_scan=True):
             raise providers.CodexUnavailable("offline")
 
     provider = CodexProvider(client=OfflineClient())

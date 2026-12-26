@@ -874,6 +874,90 @@ def _codex_session_inventory() -> tuple[Path, ...]:
     return tuple(sessions.glob("**/*.jsonl"))
 
 
+# A few names carry two ids; the first one is the chat's.
+_ROLLOUT_ID = re.compile(
+    r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
+
+
+def _codex_known_ids(ids: Iterable[str]) -> set[str] | None:
+    """Which chats Codex's database lists as not archived. None when it could not be read."""
+    database = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "state_5.sqlite"
+    pending, known = sorted(ids), set()
+    try:
+        if not database.is_file():
+            return None
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
+            size = _sqlite_variable_limit(connection)
+            for start in range(0, len(pending), size):
+                batch = pending[start:start + size]
+                marks = ",".join("?" for _ in batch)
+                known.update(str(row[0]) for row in connection.execute(
+                    f"SELECT id FROM threads WHERE archived = 0 AND id IN ({marks})", batch))
+    except (sqlite3.Error, OSError, ValueError):
+        return None
+    return known
+
+
+class _CodexListScans:
+    """Decides when the Codex chat list needs Codex to re-read its chat files.
+
+    Codex's database normally answers alone. A full scan is worth its CPU when none
+    has succeeded yet, the database cannot be read, or a chat file has no live row.
+    """
+
+    RETRY_SECONDS = 120.0
+    MAX_ATTEMPTS = 3
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._reset(None)
+
+    def _reset(self, key: Any) -> None:
+        self._key = key
+        self._scanned = False
+        self._retry_at = 0.0
+        # Chat id -> (file state at its last scan, scans spent on it).
+        self._attempts: dict[str, tuple[Any, int]] = {}
+
+    def plan(self, key: Any, session_paths: Iterable[Path]) -> tuple[bool, dict[str, Any]]:
+        files: dict[str, Path] = {}
+        for path in session_paths:
+            match = _ROLLOUT_ID.match(path.name)
+            if match:
+                files[match.group(1).lower()] = path
+        known = _codex_known_ids(files)
+        missing: dict[str, Any] = {}
+        for identity in files.keys() - (known or set()):
+            try:
+                missing[identity] = _stat_fingerprint(files[identity])
+            except OSError:
+                continue
+        with self._lock:
+            if key != self._key:
+                self._reset(key)
+            self._attempts = {identity: spent for identity, spent in self._attempts.items() if identity in files}
+            if time.monotonic() < self._retry_at:
+                return False, missing
+            due = any(
+                identity not in self._attempts
+                or (self._attempts[identity][1] < self.MAX_ATTEMPTS and self._attempts[identity][0] != fingerprint)
+                for identity, fingerprint in missing.items())
+            return not self._scanned or known is None or due, missing
+
+    def record(self, asked: bool, missing: dict[str, Any], succeeded: bool) -> None:
+        with self._lock:
+            if succeeded:
+                self._scanned = True
+                self._retry_at = 0.0
+                for identity, fingerprint in missing.items():
+                    self._attempts[identity] = (fingerprint, self._attempts.get(identity, (None, 0))[1] + 1)
+            elif asked:
+                self._retry_at = time.monotonic() + self.RETRY_SECONDS
+
+
+_CODEX_LIST_SCANS = _CodexListScans()
+
+
 def _provider_collection_sets(policies: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Filter retained full and quota-only provider capabilities by consent."""
     full = tuple(name for name in ENABLED_PROVIDERS
@@ -5369,8 +5453,32 @@ class CodexProvider:
         except Exception:
             return None
 
-    @_in_build_scope
+    def _read_app_server(self, session_paths: tuple[Path, ...]) -> Any:
+        """One app-server read, with the chat list from Codex's database whenever it can answer."""
+        executable = getattr(self.client, "executable", None)
+        try:
+            build = _fingerprint_of(os.stat(executable)) if executable else None
+        except (OSError, TypeError, ValueError):
+            build = None
+        key = (executable, build, os.environ.get("CODEX_HOME"))
+        full_scan, missing = _CODEX_LIST_SCANS.plan(key, session_paths)
+        scanned = False
+        try:
+            snap = self.client.snapshot(full_scan=full_scan)
+            scanned = bool(getattr(snap, "full_scan", False))
+            return snap
+        finally:
+            _CODEX_LIST_SCANS.record(full_scan, missing, scanned)
+
     def snapshot(self) -> dict[str, Any]:
+        try:
+            return self._snapshot()
+        finally:
+            # Reading the account for saved resets can leave an app server open on this client.
+            self.client.close()
+
+    @_in_build_scope
+    def _snapshot(self) -> dict[str, Any]:
         session_paths = _codex_session_inventory()
         local = self._local_usage(session_paths=session_paths)
         chat_errors: list[str] = []
@@ -5378,12 +5486,17 @@ class CodexProvider:
         appserver_rows = True
         not_installed = False
         try:
-            snap = self.client.snapshot()
+            snap = self._read_app_server(session_paths)
             rate = snap.rate_limits.get("rateLimits") or {}
             usage_summary = snap.usage.get("summary") or {}
             buckets = snap.usage.get("dailyUsageBuckets") or []
             observed_at = datetime.now(timezone.utc).isoformat()
-            chats = [self._safe_thread({**row, "statusObservedAt": observed_at}) for row in snap.threads]
+            if getattr(snap, "threads_error", None):
+                # Only the list failed: keep these limits and take the chats from local records.
+                appserver_rows = False
+                chats = self._local_threads(session_paths=session_paths)
+            else:
+                chats = [self._safe_thread({**row, "statusObservedAt": observed_at}) for row in snap.threads]
             chats.sort(key=lambda row: row.get("updatedAt") or "", reverse=True)
             filed = codex_windows(rate)
             five_hour = _codex_band(filed["fiveHour"], filed["complete"])

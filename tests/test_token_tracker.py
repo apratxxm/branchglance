@@ -231,7 +231,10 @@ def test_codex_usage_buckets_are_normalized_to_the_local_calendar(monkeypatch):
     ist = timezone(timedelta(hours=5, minutes=30))
     monkeypatch.setattr(providers, "_local_timezone", lambda: ist)
     class Client:
-        def snapshot(self):
+        def close(self):
+            pass
+
+        def snapshot(self, full_scan=True):
             return type("Snapshot", (), {
                 "rate_limits": {"rateLimits": {}}, "usage": {"summary": {}, "dailyUsageBuckets": [
                     {"startDate": "2026-09-03T20:00:00Z", "tokens": 7},
@@ -1491,7 +1494,10 @@ def test_notify_existing_never_sends_nonce_or_command_to_unverified_listener(mon
 
 def test_codex_provider_uses_local_telemetry_when_app_server_is_unavailable(tmp_path, monkeypatch):
     class UnavailableClient:
-        def snapshot(self):
+        def close(self):
+            pass
+
+        def snapshot(self, full_scan=True):
             raise CodexUnavailable("not running")
     provider = CodexProvider(UnavailableClient())
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
@@ -1526,7 +1532,10 @@ def test_codex_provider_uses_local_telemetry_when_app_server_is_unavailable(tmp_
 
 def test_codex_prefers_fresher_tracked_total_over_stale_summary(monkeypatch):
     class Client:
-        def snapshot(self):
+        def close(self):
+            pass
+
+        def snapshot(self, full_scan=True):
             return type("Snapshot", (), {"rate_limits": {"rateLimits": {}}, "usage": {"summary": {"lifetimeTokens": 5}, "dailyUsageBuckets": []}, "threads": []})()
     provider = CodexProvider(Client())
     monkeypatch.setattr(provider, "_local_usage", lambda **_kwargs: {"daily": {}, "totals": {"total_tokens": 100}, "models": {}, "rate": None})
@@ -3043,7 +3052,10 @@ def test_codex_identifier_shaped_context_window_is_not_a_capacity(tmp_path):
 
 def test_codex_one_malformed_chat_does_not_blank_the_provider(monkeypatch):
     class Client:
-        def snapshot(self):
+        def close(self):
+            pass
+
+        def snapshot(self, full_scan=True):
             rate = {"rateLimits": {"primary": {"usedPercent": 40, "resetsAt": 2_000_000_000}, "secondary": {"usedPercent": 10}}}
             return type("Snapshot", (), {"rate_limits": rate, "usage": {}, "threads": [{"id": "good", "name": "Good"}, {"id": "bad", "name": "Bad"}]})()
     provider = CodexProvider(Client())
