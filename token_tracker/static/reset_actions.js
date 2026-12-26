@@ -89,7 +89,7 @@
   }
   async function loadClaude({reconcile=false}={}) {
     try {
-      const response=await fetch("/api/claude-collection",{cache:"no-store",signal:AbortSignal.timeout(10000)});
+      const response=await fetch("/api/claude-collection",{cache:"no-store",signal:AbortSignal.timeout(20000)});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Claude Code status is unavailable.");
       if(!data?.ok)throw new Error(data?.error||"Claude Code status is unavailable.");
       state.claude=data;

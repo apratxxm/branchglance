@@ -1701,7 +1701,7 @@ public static class BranchglanceLauncher
         string root = AppDomain.CurrentDomain.BaseDirectory;
         // These helper modes must retain the caller's environment and never show UI
         // or go through the Explorer AppData relaunch.
-        if (args.Length > 0 && (args[0] == "--claude-hook" || args[0] == "--link-codex" || args[0] == "--statusline"))
+        if (args.Length > 0 && (args[0] == "--link-codex" || args[0] == "--statusline"))
             return RunHook(root, args);
         if (args.Length == 0 && StartedByHookRunner())
         {
@@ -1791,8 +1791,7 @@ public static class BranchglanceLauncher
         }
     }
 
-    // Claude Code gives the hook a 10 s timeout and the hook entry (claude_hook.run)
-    // ends itself after 5 s; the relay stops waiting before Claude Code would.
+    // How long the relayed helper modes (--link-codex, --statusline) may take.
     public static int HookDeadlineMs = 9000;
 
     /// Raw byte copy: no encoding or code page anywhere in the hook path.

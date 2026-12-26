@@ -1105,6 +1105,17 @@ def test_installed_copy_skips_the_desktop_alias_and_unparseable_output(tmp_path,
     assert not (alias / "ran").exists() and (broken / "ran").exists()
 
 
+@windows_only
+@pytest.mark.parametrize("name", ["a&b", "a^b", "a%b"])
+def test_cmd_copy_in_a_folder_cmd_exe_would_misread_is_not_run(tmp_path, monkeypatch, name):
+    folder = tmp_path / name
+    folder.mkdir()
+    copy = folder / "claude.cmd"
+    copy.write_text("@echo 2.1.150\n", encoding="utf-8")
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda *a, **k: pytest.fail("must not start"))
+    assert installer._version_output(copy, 5) == ""
+
+
 def test_status_starts_nothing_and_reads_no_transcripts(env, installed_app, monkeypatch):
     settings, data_dir = env
     installed_app(git_bash=False)

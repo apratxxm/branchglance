@@ -296,6 +296,9 @@ def _version_output(path: Path, seconds: float) -> str:
     node ends, however long that takes, so the output goes to a file, and a
     late copy is ended together with what it started.
     """
+    # cmd.exe runs a .cmd and would act on these characters in its path.
+    if path.suffix.lower() == ".cmd" and any(mark in str(path) for mark in "&^%"):
+        return ""
     with tempfile.TemporaryFile() as output:
         process = subprocess.Popen([str(path), "--version"], cwd=path.parent, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=subprocess.DEVNULL,

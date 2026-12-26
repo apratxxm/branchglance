@@ -6,9 +6,9 @@ Everything optional is off until you turn it on. Settings live in the widget (th
 
 **Settings › Resets and tracking › Track Claude chats.** Turning it on records your consent, backs up Claude Code's `settings.json` and adds Branchglance's own hooks; your other hooks stay as they are. Hook events carry metadata only, not prompts, tool inputs or outputs, full paths or chat titles. Turning it off, or uninstalling, removes only those hooks. Coverage depends on the hook events Claude Code reports.
 
-On Windows, Git Bash is optional with Claude Code 2.1.139 or later. When you turn tracking on, Branchglance picks how its hooks start: directly, or through Git Bash if it is installed and any Claude Code you use might be older. To decide, it reads the version numbers in Claude Code's own chat files from the last 30 days and may run `claude --version`. Nothing from this check is saved or sent. Without Git Bash, an older Claude Code can't be tracked, and Settings says so. If you remove Git Bash later, turn tracking off and on again. Running Branchglance from source on Windows still needs Git Bash.
+On Windows, Git Bash is optional with Claude Code 2.1.139 or later. When you turn tracking on, Branchglance picks how its hooks start: directly, or through Git Bash if it is installed and any Claude Code you use might be older. To decide, it reads the version numbers in Claude Code's own chat files from the last 30 days and may run `claude --version`. Nothing from this check is saved or sent. Without Git Bash, an older Claude Code can't be tracked, and Settings says so when Branchglance can tell the version. If you remove Git Bash later, turn tracking off and on again. Running Branchglance from source on Windows still needs Git Bash.
 
-Before installing an older Branchglance over this one, turn Claude tracking off. Older versions don't recognise hooks that start directly.
+Before rolling back or installing an older Branchglance, turn Claude tracking off. Older versions don't recognise hooks that start directly.
 
 Every Branchglance component finds Claude Code's config folder through `CLAUDE_CONFIG_DIR` if set, otherwise `~/.claude`.
 
