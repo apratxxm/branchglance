@@ -115,7 +115,7 @@ Installer: keep the newest bg-codex on rollback
 1. Branch from `master` with a short kebab-case name for the change: `insights-hover`, `bg-codex-path`.
 2. Keep the pull request to one topic. Its title follows the commit format.
 3. Fill in the template: what changes for the user, screenshots for anything visible, platform notes, changes to stored data or permissions, and the checks you ran.
-4. Run `python scripts/run_checks.py` locally first. It runs up to four checks at once; `--jobs 1` runs them one by one. CI (`.github/workflows/ci.yml`) runs the same checks on Windows and macOS for every pull request, split between several machines with `--shard`, and the browser tests (`--only rig`) on five more Windows machines. Pull requests into `master` must pass it before merging.
+4. Run `python scripts/run_checks.py` locally first. It runs up to four checks at once; `--jobs 1` runs them one by one. CI (`.github/workflows/ci.yml`) runs the same checks on Windows and macOS for every pull request, split between several machines with `--shard`, and the browser tests (`--only rig`) on five more Windows machines. A pull request into `master` that changes only docs runs just the tests that read them. Pull requests into `master` must pass it before merging.
 5. Pull requests from contributors are squash-merged with a clean message. Branches from maintainers are merged with a merge commit, `Merge branch '<name>': <summary>`.
 
 Platform-specific work is merged after review by someone who can test on that platform.

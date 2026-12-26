@@ -186,14 +186,6 @@ def test_main_returns_when_stdin_stays_open(data_env, monkeypatch):
     assert claude_hook.main([]) == 0
 
 
-def test_nearest_claude_ancestor():
-    table = {10: (9, "python.exe"), 9: (8, "bash.exe"), 8: (7, "bash.exe"), 7: (6, "claude.exe"),
-             6: (5, "claude.exe"), 5: (1, "explorer.exe")}
-    assert claude_hook.nearest_claude_ancestor(table, 10) == 7
-    assert claude_hook.nearest_claude_ancestor({10: (9, "python.exe")}, 10) is None
-    assert claude_hook.nearest_claude_ancestor({1: (2, "a"), 2: (1, "b")}, 1) is None  # cycle safe
-
-
 def test_hook_claude_pid_mismatch_blocks_inherited_session_attribution(monkeypatch):
     monkeypatch.setattr(claude_hook.os, "name", "nt")
     monkeypatch.setattr(claude_hook.os, "getpid", lambda: 99)

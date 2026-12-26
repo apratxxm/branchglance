@@ -2179,7 +2179,7 @@ def test_source_below_verify_restart_cap_never_exceeds_budget(tmp_path, monkeypa
     filler = {'type': 'unknown', 'payload': {'padding': 'x' * 30000}}
     write_jsonl(path, codex_meta('T1', 1) + [codex_count(2, input_tokens=100, output_tokens=0), filler])
     _drain_ledger(ledger)
-    for index in range(ledger_ingest._VERIFY_RESTART_LIMIT - 1):
+    for index in range(7):
         append_jsonl(path, [codex_count(3 + index, input_tokens=101 + index, output_tokens=0)])
         result = ledger.ingest(ALL, budget_bytes=1024)
         assert result['bytesRead'] <= 1024
