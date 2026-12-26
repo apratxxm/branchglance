@@ -50,3 +50,18 @@ def test_the_port_is_free_again_after_a_normal_stop():
         socket.create_connection(address, timeout=5).close()
     finally:
         second.server_close()
+
+
+@pytest.mark.parametrize("make", [server.ThreadingHTTPServer, widget._ExclusiveHTTPServer])
+def test_opening_a_server_never_looks_up_the_machine_name(make, monkeypatch):
+    """The standard library asks for the name of 127.0.0.1, which takes 35 s on some Macs."""
+    def lookup(*_args):
+        raise AssertionError("name lookup while binding")
+
+    monkeypatch.setattr(server.socket, "getfqdn", lookup)
+    opened = make(("127.0.0.1", 0), server.Handler)
+    try:
+        assert (opened.server_name, opened.server_port) == opened.server_address
+        assert opened.server_port > 0
+    finally:
+        opened.server_close()

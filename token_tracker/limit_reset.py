@@ -414,21 +414,6 @@ def codex_quota_http_view() -> dict[str, Any]:
     return _CODEX_QUOTA_CACHE.http_view()
 
 
-def _run_command(command: list[str], cwd: Path, timeout: int = 180) -> dict[str, Any]:
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    completed = subprocess.run(
-        command,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        creationflags=flags,
-        env={**os.environ, "NO_COLOR": "1"},
-    )
-    output = (completed.stdout or completed.stderr or "").strip()
-    return {"ok": completed.returncode == 0, "returnCode": completed.returncode, "output": output[-300:]}
-
-
 def send_codex_greeting(cwd: Path, *, policies: Mapping[str, ProviderPolicy] | None = None) -> dict[str, Any]:
     policy_for("Codex", policies).require("greet")
     try:

@@ -12,15 +12,10 @@ POLICIES = load_policies({"TOKEN_TRACKER_CLAUDE_COLLECT": "1", "TOKEN_TRACKER_CL
 
 
 @pytest.fixture(autouse=True)
-def reset_widget_auth_cache(monkeypatch):
-    from token_tracker.providers import ClaudeLimitsProvider
+def signed_in_account(monkeypatch):
     from token_tracker.claude_identity import Identity, account_fingerprint
     monkeypatch.setattr(lr.claude_identity, "current_identity", lambda: Identity("account-a", "org-a", "epoch-a", "", account_fingerprint("account-a", "org-a"), 0))
-    with ClaudeLimitsProvider._auth_cache_lock:
-        ClaudeLimitsProvider._auth_cache = None
     yield
-    with ClaudeLimitsProvider._auth_cache_lock:
-        ClaudeLimitsProvider._auth_cache = None
 
 
 class Clock:
@@ -503,8 +498,7 @@ def test_widget_shows_cli_limits_without_desktop_history(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setattr(product, "state_root", lambda: tmp_path)
     monkeypatch.setattr(sl, "sample_paths", lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, "_last_live", {})
-    provider = providers.ClaudeLimitsProvider(str(tmp_path / "local"), auth_status=lambda cwd: {"ok": True, "orgId": "org-a"})
+    provider = providers.ClaudeLimitsProvider(str(tmp_path / "local"))
     assert provider.snapshot()["fiveHour"]["percent"] is None
     sl.write({"five_hour": {"used_percentage": 12, "resets_at": now + 600, "receivedAt": now}}, tmp_path, now=now, filename=sl.CLI_FILENAME, source="claude-cli", org_id="org-a", identity_fingerprint=lr.claude_identity.account_fingerprint("account-a", "org-a"))
     snapshot = provider.snapshot()
@@ -521,7 +515,6 @@ def widget_cli(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(local))
     monkeypatch.setattr(product, "state_root", lambda: tmp_path)
     monkeypatch.setattr(sl, "sample_paths", lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, "_last_live", {})
     sl.write({"five_hour": {"used_percentage": 12, "resets_at": now + 600, "receivedAt": now}}, tmp_path, now=now, filename=sl.CLI_FILENAME, source="claude-cli", org_id="org-a", identity_fingerprint=lr.claude_identity.account_fingerprint("account-a", "org-a"))
     return local, now
 
@@ -531,21 +524,21 @@ def test_widget_excludes_other_account_without_desktop(widget_cli, monkeypatch):
     fingerprint = claude_identity.account_fingerprint("account-b", "org-b")
     monkeypatch.setattr(claude_identity, "current_identity", lambda: claude_identity.Identity("account-b", "org-b", "epoch-b", "", fingerprint, 0))
     local, _ = widget_cli
-    provider = providers.ClaudeLimitsProvider(str(local), auth_status=lambda cwd: {"ok": True, "orgId": "org-b"})
+    provider = providers.ClaudeLimitsProvider(str(local))
     assert provider.snapshot()["fiveHour"]["percent"] is None
 
 
-def test_widget_uses_matching_identity_without_cli_auth(widget_cli):
+def test_widget_uses_matching_identity_without_cli_auth(widget_cli, monkeypatch):
     from token_tracker import providers
     local, _ = widget_cli
-    calls, clock = [], [0]
+    calls = []
     def auth(cwd):
         calls.append(cwd)
         return {"ok": True, "orgId": "org-a"}
-    instances = [providers.ClaudeLimitsProvider(str(local), auth_status=auth, monotonic=lambda: clock[0]) for _ in range(3)]
+    monkeypatch.setattr(lr, "_claude_auth_status", auth)
+    instances = [providers.ClaudeLimitsProvider(str(local)) for _ in range(3)]
     for instance in instances:
         assert instance.snapshot()["fiveHour"]["percent"] == 12
-        clock[0] += 100
     assert len(calls) == 0
     instances[0].snapshot()
     assert len(calls) == 0
@@ -559,7 +552,8 @@ def test_widget_missing_identity_excludes_cli(widget_cli, monkeypatch):
     def auth(cwd):
         calls.append(cwd)
         return {"ok": False}
-    providers_to_check = [providers.ClaudeLimitsProvider(str(local), auth_status=auth) for _ in range(2)]
+    monkeypatch.setattr(lr, "_claude_auth_status", auth)
+    providers_to_check = [providers.ClaudeLimitsProvider(str(local)) for _ in range(2)]
     for provider in providers_to_check:
         assert provider.snapshot()["fiveHour"]["percent"] is None
     assert len(calls) == 0
@@ -569,7 +563,8 @@ def test_widget_desktop_org_needs_no_auth(widget_cli, monkeypatch):
     from token_tracker import providers
     local, _ = widget_cli
     monkeypatch.setattr(providers.ClaudeLimitsProvider, "_usage", lambda self: ([{"org": "org-a", "u": {}}], {"u": {}}))
-    provider = providers.ClaudeLimitsProvider(str(local), auth_status=lambda cwd: pytest.fail("auth must not run"))
+    monkeypatch.setattr(lr, "_claude_auth_status", lambda cwd: pytest.fail("auth must not run"))
+    provider = providers.ClaudeLimitsProvider(str(local))
     assert provider.snapshot()["fiveHour"]["percent"] == 12
 
 
@@ -579,7 +574,7 @@ def test_widget_malformed_desktop_uses_matching_cli(widget_cli):
     root = local / "Claude-Data" / "claude_test"
     root.mkdir(parents=True)
     (root / "plan-usage-history.json").write_text('{"samples":[null]}', encoding="utf-8")
-    provider = providers.ClaudeLimitsProvider(str(local), auth_status=lambda cwd: {"ok": True, "orgId": "org-a"})
+    provider = providers.ClaudeLimitsProvider(str(local))
     assert provider.snapshot()["fiveHour"]["percent"] == 12
 
 
@@ -587,7 +582,8 @@ def test_widget_no_fresh_cli_does_not_call_auth(widget_cli, tmp_path, monkeypatc
     from token_tracker import claude_statusline as sl, providers
     local, now = widget_cli
     monkeypatch.setattr(sl.time, "time", lambda: now + 601)
-    provider = providers.ClaudeLimitsProvider(str(local), auth_status=lambda cwd: pytest.fail("auth must not run"))
+    monkeypatch.setattr(lr, "_claude_auth_status", lambda cwd: pytest.fail("auth must not run"))
+    provider = providers.ClaudeLimitsProvider(str(local))
     assert provider.snapshot()["fiveHour"]["percent"] is None
 
 
@@ -614,13 +610,12 @@ def test_malformed_desktop_usage_with_partial_cli_falls_back(tmp_path, monkeypat
     from token_tracker import providers, product, claude_statusline as sl
     now = time.time()
     local = tmp_path / "local"
-    provider = providers.ClaudeLimitsProvider(str(local), auth_status=lambda cwd: {"ok": True, "orgId": "org-a"})
+    provider = providers.ClaudeLimitsProvider(str(local))
     provider.root = tmp_path / "desktop"
     provider.root.mkdir(parents=True)
     (provider.root / "plan-usage-history.json").write_text(json.dumps({"samples": [{"org": "org-a", "u": bad_usage}]}))
     monkeypatch.setattr(product, "state_root", lambda: tmp_path)
     monkeypatch.setattr(sl, "sample_paths", lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, "_last_live", {})
     sl.write({"five_hour": {"used_percentage": 12, "resets_at": now + 600, "receivedAt": now}}, tmp_path, now=now, filename=sl.CLI_FILENAME, source="claude-cli", org_id="org-a", identity_fingerprint=lr.claude_identity.account_fingerprint("account-a", "org-a"))
     result = provider.snapshot()
     assert result["fiveHour"]["percent"] == 12 and result["weekly"]["percent"] is None

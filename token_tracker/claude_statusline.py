@@ -478,8 +478,8 @@ def merge_usage(desktop, paths=None, now=None, max_age=600, *, org_id=None, cli_
     selected_times = []
     for name, key in (("five_hour", "fiveHour"), ("seven_day", "weekly")):
         reset, used, observed = desktop.get(key), desktop.get(key + "Percent"), desktop.get("observedAt")
-        best = desktop.get("_" + key + "Watermark")
-        if best is None and _number(reset) and _number(observed) and observed <= now + 60 and (used is None or _number(used)):
+        best = None
+        if _number(reset) and _number(observed) and observed <= now + 60 and (used is None or _number(used)):
             best = {"resets_at": reset, "used_percentage": used, "receivedAt": observed}
         best = select(name, [best, *(sample.get(name) for sample in samples)],
                       [sample.get(name) for sample in bound], now, identity_fingerprint)
