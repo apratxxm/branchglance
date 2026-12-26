@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from test_ledger_breakdown import Db, call, records, utc_and_fresh_cache  # noqa: F401  (autouse fixture)
+from test_ledger_breakdown import NOW, Db, Service, call, records, utc_and_fresh_cache  # noqa: F401  (autouse fixture)
 from test_ledger_labels import evidence
 from test_ledger_support import HOUR_START, ledger_guard  # noqa: F401  (autouse)
 
@@ -100,3 +100,36 @@ def test_no_runs_and_unpriced(tmp_path, monkeypatch):
     db.fact("Claude", "x", thread="agent-x", model="mystery-model")
     (run,) = runs(call(db, monkeypatch=monkeypatch))
     assert run["cost"] is None and run["flags"] & 1
+
+
+def previous(db, monkeypatch, observed=NOW - 90 * DAY, **kwargs):
+    with store.transaction(db.conn) as conn:
+        for provider in ("Claude", "Codex"):
+            store.meta_set(conn, "observedFrom:" + provider, int(observed))
+        db.bump(conn)
+    return call(db, monkeypatch=monkeypatch, **kwargs)["previous"]
+
+
+def test_the_30_days_before(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 30 * DAY, inp=4000)
+    db.fact("Claude", "then2", thread="m", hour=HOUR_START - 35 * DAY)
+    db.stage("Claude", "staged", thread="m", hour=HOUR_START - 35 * DAY)
+    db.fact("Claude", "later-that-day", thread="m", hour=HOUR_START - 30 * DAY + 2 * DAY)
+    found = previous(db, monkeypatch)
+    assert found["complete"] is True and found["activeDays"] == 2
+    ((provider, tokens, cost, flags),) = found["byProvider"]
+    assert (provider, tokens, flags) == ("Claude", 4100 + 1100 + 1100, 0) and cost > 0
+    assert previous(db, monkeypatch, observed=found["start"] + 1)["complete"] is False
+    assert previous(db, monkeypatch, observed=found["start"])["complete"] is True
+    assert previous(db, monkeypatch, range_name="7d") is None
+    hidden = previous(db, monkeypatch, show={"Claude": False, "Codex": True})
+    assert hidden["byProvider"] == [] and hidden["activeDays"] == 0
+
+
+def test_the_comparison_hides_while_catching_up(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    monkeypatch.setattr(Service, "health", lambda self: {"state": "backfilling"})
+    assert previous(db, monkeypatch)["complete"] is False

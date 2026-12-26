@@ -132,7 +132,7 @@ Below it are three panels:
 
 - **Each day** (or **Each hour** for 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit.
 - **Chats** lists your five largest chats and how much each spent past 100,000 prompt tokens. **Longest** ranks them by the biggest context each one reached, without its agents, and the pale end of a bar is the part past 100,000. Codex doesn't record that size.
-- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended, **Done**, **To fix** or **Blocked**, and one shows the cost (or tokens) per finished job. The line above them counts the serious problems that review agents reported in the range you picked, and the jobs with no result when there are many.
+- **Models, work and results** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended, **Done**, **To fix** or **Blocked**, and one shows the cost (or tokens) per finished job. The line above them counts the serious problems that review agents reported in the range you picked, and the jobs with no result when there are many. Work with no `kind:` line shows as **Your chats** when it came from your own chats, and as **No label** when nothing says what it was.
 
 Click a day, time of day, provider, chat, model or kind of work to filter the page. **Replay** plays the range hour by hour. With filters on, it plays only the time and work you picked, and keeps your filters when it ends.
 

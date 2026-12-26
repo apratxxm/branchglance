@@ -512,7 +512,7 @@ BREAKDOWN_CACHE = BreakdownCache()
 
 def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_start: int, end: float, *,
                    show: Mapping[str, bool] | None, agents: frozenset[str] = frozenset(),
-                   clock: Callable[[], float] = time.time,
+                   previous: tuple[int, int] | None = None, clock: Callable[[], float] = time.time,
                    cache: BreakdownCache | None = None) -> tuple[int, dict[str, Any], dict[str, Any]]:
     """(revision, coverage, aggregation) from one read-only snapshot. The aggregation is shared: don't mutate it."""
     cache = BREAKDOWN_CACHE if cache is None else cache
@@ -535,9 +535,9 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
             # The hours a clock set back leaves out must not come from the cache.
             last_hour = int(end) // 3600
             key = (str(path), path.stat().st_ino, start, local_start, last_hour, revision, shown,
-                   ledger_model.pricing_version(), agents)
+                   ledger_model.pricing_version(), agents, previous and (previous[0], previous[1] // 3600))
             aggregate = cache.get(range_name, key,
-                                  lambda: _breakdown_aggregate(conn, start, int(end), shown, agents))
+                                  lambda: _breakdown_aggregate(conn, start, int(end), shown, agents, previous))
         return revision, coverage, aggregate
     except (sqlite3.Error, OSError) as error:
         raise LedgerUnavailable("ledger database could not be read") from error
@@ -546,7 +546,8 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
 
 
 def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: int,
-                         shown: tuple[str, ...], agents: frozenset[str]) -> dict[str, Any]:
+                         shown: tuple[str, ...], agents: frozenset[str],
+                         previous: tuple[int, int] | None) -> dict[str, Any]:
     """Thread-level rows, jobs and breaks. Rows: (hour, provider, model, kind, thread, past) ->
     [requests, tokOut, tokNew, tokRead, costOut, costNew, costRead, flags, peak, thinkTok, thinkOf],
     costs in USD or None."""
@@ -736,7 +737,43 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         provider_of_run = provider
         model, cost, tokens, flags = price_run(by_model)
         runs.append((min(live), provider, thread, turn is not None, model, cost, tokens, flags, pairs))
-    return {"rows": rows, "jobs": jobs, "runs": runs, "tagged": tagged or bool(jobs),
+    before = None
+    if previous is not None:
+        prev_start, prev_end = previous
+        # (provider, model, tier) -> [requests, *VALUE_COLUMNS]
+        window: dict[tuple[str, str, str], list[int]] = {}
+        days: dict[int, int] = {}  # hour -> requests
+
+        def add_window(hour: int, key: tuple[str, str, str], values: list[int]) -> None:
+            if key[0] in shown:
+                total = window.get(key)
+                window[key] = values if total is None else [a + b for a, b in zip(total, values)]
+                days[hour] = days.get(hour, 0) + values[0]
+
+        for row in store.window_totals(conn, prev_start, prev_end):
+            add_window(row[0], (row[1], row[2], row[3]), list(row[4:]))
+        for sign, fact in store.staged_changes(conn):
+            if prev_start <= fact["hour"] < prev_end:
+                values = store.vector(fact["fields"])
+                add_window(fact["hour"], (fact["provider"], fact["model"], fact["price_tier"]),
+                           [sign, *(sign * values[name] for name in value_columns)])
+        by_provider: dict[str, list[Any]] = {}  # provider -> [tokens, cost or None, flags]
+        for (provider, model, tier), values in sorted(window.items()):
+            if not values[0]:
+                continue
+            record = dict(zip(value_columns, values[1:]))
+            parts, flags = price(provider, model, tier, record, False)
+            total = by_provider.setdefault(provider, [0, None, 0])
+            total[0] += record["total"]
+            total[2] |= flags
+            if parts is not None:
+                total[1] = (total[1] or 0.0) + sum(parts)
+        used = set(by_provider) | {key[1] for key, values in sums.items() if values[0]}
+        observed = {name: store.meta_value(conn, "observedFrom:" + name) for name in used}
+        before = {"start": prev_start, "end": prev_end, "byProvider": by_provider,
+                  "hours": [hour for hour, count in days.items() if count > 0],
+                  "observed": all(value is not None and int(value) <= prev_start for value in observed.values())}
+    return {"previous": before, "rows": rows, "jobs": jobs, "runs": runs, "tagged": tagged or bool(jobs),
             "breaks": {key: value for key, value in breaks.items() if value[2]},
             "tracked": tracked, "requests": claude_requests, "threads": store.thread_evidence(conn)}
 
@@ -939,6 +976,7 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return None if value is None else round(value * 1_000_000)
 
     return {
+        "previous": None,
         "agents": _agent_table(labelled, start, chat_key, chat_index, model_index, kind_index, type_of),
         "agentTypes": [list(value) for value in types],
         "runs": {"columns": list(RUN_COLUMNS), "rows": sorted(

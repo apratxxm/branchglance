@@ -829,6 +829,13 @@ def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> li
             for key, values in buckets.items() if values["requests"]]
 
 
+def window_totals(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> sqlite3.Cursor:
+    """Confirmed rollups as (hour, provider, model, tier, requests, *VALUE_COLUMNS)."""
+    sums = ", ".join(f"SUM({column})" for column in ("requests", *VALUE_COLUMNS))
+    return conn.execute(f"SELECT hour, provider, model, price_tier, {sums} FROM hourly WHERE hour >= ? AND hour < ? "
+                        "GROUP BY hour, provider, model, price_tier", (start_hour, end_hour))
+
+
 # A Claude request above this many prompt tokens counts as "past 100K".
 PAST_PROMPT_TOKENS = 100_000
 

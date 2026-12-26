@@ -24,10 +24,11 @@ BREAKDOWN_MODELS = [["Claude", "claude-opus-5-6"], ["Claude", "claude-sonnet-5-6
                     ["Codex", "gpt-6.2-sol"], ["Codex", "gpt-6.1-terra"]]
 BREAKDOWN_KINDS = ["lead", "build", "review", "research", "check", "other"]
 BREAKDOWN_COLUMNS = ["h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf"]
+                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf", "type"]
 JOB_COLUMNS = ["h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
                "cost", "tokens", "flags", "end"]
 BREAK_COLUMNS = ["h", "model", "kind", "chat", "past", "tokens", "cost", "count"]
+RUN_COLUMNS = ["h", "provider", "model", "kind", "chat", "type", "cost", "tokens", "flags", "result", "end", "tagged"]
 # Fictional prices in USD per million tokens: (output, new input, cached read).
 BREAKDOWN_RATES = {"claude-opus-5-6": (75.0, 15.0, 1.5), "claude-sonnet-5-6": (15.0, 3.0, 0.3),
                    "claude-haiku-5-5": (5.0, 1.0, 0.1), "gpt-6.2-sol": (40.0, 5.0, 0.5),
@@ -283,6 +284,49 @@ def breakdown(range_name="30d", variant="full", now=None):
         if variant == "few":
             jobs = jobs[:3]
 
+    # Agent types: a provider's own chats are main; subagents are not main, and Codex ones have no name.
+    def agent_type(provider, chat):
+        if chats[chat]["group"] != "agents":
+            return (provider, None, True)
+        return (provider, "Scout", False) if provider == "Claude" else (provider, None, False)
+
+    pairs = {(BREAKDOWN_MODELS[row[1]][0], row[3]) for row in rows} | {(job[1], job[4]) for job in jobs}
+    types = sorted({agent_type(provider, chat) for provider, chat in pairs},
+                   key=lambda value: (not value[2], value[0], value[1] or ""))
+    type_index = {value: index for index, value in enumerate(types)}
+    rows = [row + [type_index[agent_type(BREAKDOWN_MODELS[row[1]][0], row[3])]] for row in rows]
+    agents = [entry + [type_index[agent_type(BREAKDOWN_MODELS[entry[2]][0], entry[1])]] for entry in agents]
+
+    # Agent runs: rows and jobs that ran in an agent chat. Untagged runs have no result or end.
+    runs = []
+    for row in rows:
+        if chats[row[3]]["group"] == "agents":
+            parts = row[9:12]
+            cost = None if None in parts else sum(parts)
+            runs.append([row[0], BREAKDOWN_MODELS[row[1]][0], row[1], row[2], row[3], row[16], cost,
+                         row[6] + row[7] + row[8], row[12], None, None, False])
+    for job in jobs:
+        if job[2] is not None and job[10] is not None and chats[job[4]]["group"] == "agents":
+            runs.append([job[0], job[1], job[2], job[3], job[4], type_index[agent_type(job[1], job[4])],
+                         job[9], job[10], job[11], job[5], job[12], True])
+    runs.sort(key=lambda run: (run[0], run[1], run[2], run[3], run[4], run[5], run[11]))
+
+    # The 30 days before a 30-day range: about 18% less cost and 19% fewer tokens (fictional).
+    previous = None
+    if range_name == "30d":
+        by_provider = {}
+        for row in rows:
+            provider = BREAKDOWN_MODELS[row[1]][0]
+            tokens, cost, unpriced = by_provider.get(provider, (0, 0, False))
+            parts = row[9:12]
+            unpriced = unpriced or None in parts
+            by_provider[provider] = (tokens + row[6] + row[7] + row[8],
+                                     None if unpriced else cost + sum(parts), unpriced)
+        previous = {"start": _local_midnight(today, 59), "end": midnight[29], "complete": True, "activeDays": 24,
+                    "byProvider": [[provider, round(tokens * .81), None if cost is None else round(cost * .82),
+                                    1 if unpriced else 0]
+                                   for provider, (tokens, cost, unpriced) in sorted(by_provider.items())]}
+
     default_observed = dt.datetime.fromtimestamp(now, dt.timezone.utc).date() - dt.timedelta(days=31)
     if variant == "partial":
         coverage = {"status": "partial", "observedFrom": _iso(observed), "gapCount": 3}
@@ -307,6 +351,9 @@ def breakdown(range_name="30d", variant="full", now=None):
         "rows": rows,
         "jobColumns": list(JOB_COLUMNS),
         "jobs": jobs,
+        "agentTypes": [list(value) for value in types],
+        "runs": {"columns": list(RUN_COLUMNS), "rows": runs},
+        "previous": previous,
         "breaks": {"columns": list(BREAK_COLUMNS), "rows": breaks,
                    "tracked": round(claude_requests * .93), "requests": claude_requests},
     }
