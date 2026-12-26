@@ -528,7 +528,7 @@ const InsightsPage=(()=>{
       return [p,mine.length?`${names.size===1&&mine[0][1]?mine[0][1]+" ":""}${mine.length} ${mine.length===1?"day":"days"}${weekText(p)?",":""}`:"",weekText(p)].filter(Boolean).join(" ");
     }).slice(0,2).join("\n");
     const picks=shows("limits")&&!hourly;
-    const limitNote=hit?`<span class="red" tabindex="0" data-i="limits"${picks?` data-pick="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. ${esc(noteTip.replace("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
+    const limitNote=hit?`<span class="red" tabindex="0" data-i="limits"${picks?` data-pick="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. ${esc(noteTip.replaceAll("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
       :hourly&&info.today.length?`<span class="red" tabindex="0" data-i="limits" data-tip="${esc(info.today.map(([p,name])=>`${p} ${name} limit`.replace("  "," ")).slice(0,2).join("\n"))}">hit a limit today</span>`
       :peaks.length?`<span tabindex="0" data-i="limits" data-tip="${esc(`${peaks[0][0]} plan weeks\nusual peak of a finished week`)}">${esc(peaks[0][0])} weeks ${narrow?"":"reach "}about ${peaks[0][1]}%</span>`:"";
     // Average use on the days that hit a limit beside the other days with a reading, under the other selections.
