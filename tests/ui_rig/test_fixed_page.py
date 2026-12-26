@@ -123,7 +123,8 @@ def test_dashboard_fills_its_box(fixed, tab, width, height):
         assert 'Loading' not in fixed.locator('#dashboard-settings').inner_text()
         # It must not resize as it loads (470 is the size asked for before the first measurement).
         assert {args[1] for args in fixed.evaluate("window.__sent") if args[3] == "settings"} <= {470, height}
-        assert 240 <= height <= 560, "Settings asks only for what it needs"
+        # Five switches for Insights took this from under 560 to 716. A lower screen scrolls: see the next test.
+        assert 240 <= height <= 720, "Settings asks only for what it needs"
     box(fixed, width, height)
     fixed.wait_for_timeout(300)
     view = fixed.locator("#dashboard-view").bounding_box()
@@ -132,6 +133,29 @@ def test_dashboard_fills_its_box(fixed, tab, width, height):
     if tab == "settings":
         assert fixed.locator("#dashboard-settings").evaluate("el => el.scrollHeight <= el.clientHeight + 1"), "Settings fits without scrolling"
     shot(fixed, tab)
+
+
+@pytest.mark.parametrize("height", [672, 560, 420])
+def test_settings_scrolls_to_its_last_row_on_a_low_screen(fixed, height):
+    fixed.evaluate("()=>{window.pywebview.api.set_notch=async()=>{};window.tokenTrackerOpenDashboard('settings')}")
+    fixed.wait_for_function("() => { const s = window.TokenTrackerDashboard.state; return s.settingsLoaded && !s.settingsBusy; }")
+    box(fixed, 540, height)
+    fixed.wait_for_timeout(500)
+    panel = fixed.locator("#dashboard-settings")
+    seen = """el => { const box = el.getBoundingClientRect(), page = document.querySelector('#dashboard-view').getBoundingClientRect(),
+      rows = [...el.querySelectorAll('button, input, a, h2, h3')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
+      return {over: el.scrollHeight - el.clientHeight, top: Math.min(...rows.map(r => r.top)) - box.top,
+        bottom: box.bottom - Math.max(...rows.map(r => r.bottom)), inside: page.bottom - box.bottom}; }"""
+    start = panel.evaluate(seen)
+    assert start["over"] > 0 and start["top"] >= 0 and start["bottom"] < 0 and start["inside"] >= -1, start
+    shot(fixed, f"settings-low-{height}")
+    view = panel.bounding_box()
+    fixed.mouse.move(view["x"] + view["width"] / 2, view["y"] + view["height"] / 2)
+    fixed.mouse.wheel(0, 2000)
+    fixed.wait_for_timeout(300)
+    end = panel.evaluate(seen)
+    assert end["bottom"] >= 0 and end["inside"] >= -1, end
+    shot(fixed, f"settings-low-{height}-end")
 
 
 @pytest.mark.parametrize("height", [648, 554, 478])

@@ -650,7 +650,7 @@ const InsightsPage=(()=>{
     const mo=order(byModel),ko=order(byKind);
     // Column names stay put above the rows, which scroll once they are more than fit. A model that charged extra for long prompts has a second line.
     const rcol=results&&!nar&&w>=640,rows=Math.max(mo.length,ko.length),HEAD=20,bh=nar?34:22;
-    const pastRows=new Set(mo.filter(n=>cost&&shows("extra")&&facts.reduce((a,f)=>a+(f.m===n?f.extra:0),0)>=.005)),more=pastRows.size*PAST,fits=!nar&&rows<=CAP&&rows*24+more<=VIEW;
+    const pastRows=new Map(mo.map(n=>[n,cost&&shows("extra")?facts.reduce((a,f)=>a+(f.m===n?f.extra:0),0):0]).filter(x=>x[1]>=.005)),more=pastRows.size*PAST,fits=!nar&&rows<=CAP&&rows*24+more<=VIEW;
     const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):24,tall=names=>{const t=names.length*pitch+(names===mo?more:0);return names===mo&&more&&t>VIEW?t+8:t;},H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
     const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0,pr=agentView&&!nar&&m.runs.length>0;
@@ -672,12 +672,15 @@ const InsightsPage=(()=>{
     const cx=(lw+x1)/2,line=(p,q)=>`M${lw} ${p}C${cx} ${p} ${cx} ${q} ${x1} ${q}`,wires=new Map(list.map(e=>[e.k,{...e,d:line(e.p,e.q)}]));
     // A floor's "+" sits in the gap beside the figures, so digits and names stay put. Without results the kinds end at the edge.
     const hangs=t=>!nar&&(t==="m"||rcol||pr);
+    // On a narrow page that second line can be wider than the column, so its row is as wide as its words: 12px text, 6.4px a letter.
+    // The amount counts as five letters or more, since a selection can turn "$12" into "$9.84", and a "+" is counted.
+    const pastWidth=(n,bw)=>nar?Math.max(bw+20,Math.ceil((Math.max(5,fmt(pastRows.get(n)).length)+`+ extra over ${overOf(providerOf(n))}`.length)*6.4)):bw+10;
     const block=(names,t,x,bw)=>names.map(n=>{
       const y=top(names,n),name=n,own=facts.filter(f=>f[t]===n),tail=t==="m"?0:cw,max=Math.floor((bw-tail-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
       // A narrow column too small for both keeps the count in the tooltip.
       const agents=t!=="m"&&m.agents&&(!nar||bw>=120)?`<text class="ct e2" x="${x+bw}" y="${y+(nar?32:16)}"></text>`:"";
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
-      return `<g class="lb" data-s="${t}:${esc(n)}"><rect class="hit" x="${x}" y="${y}" width="${bw+(t==="m"&&pastRows.has(n)?nar?20:10:0)}" height="${bh+(t==="m"&&pastRows.has(n)?PAST:0)}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${t==="m"&&pastRows.has(n)?`<text class="x hp" x="${x}" y="${y+(nar?47:32)}"></text>`:""}${agents}</g>`;
+      return `<g class="lb" data-s="${t}:${esc(n)}"><rect class="hit" x="${x}" y="${y}" width="${t==="m"&&pastRows.has(n)?pastWidth(n,bw):bw}" height="${bh+(t==="m"&&pastRows.has(n)?PAST:0)}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${t==="m"&&pastRows.has(n)?`<text class="x hp" x="${x}" y="${y+(nar?47:32)}"></text>`:""}${agents}</g>`;
     }).join("");
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;

@@ -1011,8 +1011,20 @@ def test_the_page_itself_does_not_scroll_at_its_usual_size(page):
         assert page.locator(ui.INSIGHTS).evaluate("e => e.scrollHeight - e.clientHeight") <= 0
 
 
-@pytest.mark.parametrize("width", (720, 360))
-def test_what_long_prompts_added_has_its_own_line(page, width):
+# The sample's amounts follow the clock, and wider ones once ran past the row on GitHub only. So two totals are set here:
+# one in wide digits, and one whose share of a selection ("$9.84") is longer than itself ("$12").
+@pytest.mark.parametrize("width,total", ((720, None), (360, None), (360, 44444), (360, 12)))
+def test_what_long_prompts_added_has_its_own_line(page, width, total):
+    if total:
+        def set_total(data):
+            model, extra, *costs = map(data["columns"].index, ("model", "extra", "costOut", "costNew", "costRead"))
+            for each in {row[model] for row in data["rows"] if row[extra]}:
+                rows = [row for row in data["rows"] if row[model] == each]
+                times = total * 1e6 / sum(row[extra] or 0 for row in rows)
+                for row in rows:
+                    for part in (extra, *costs):
+                        row[part] = row[part] and row[part] * times
+        patch_breakdown(page, set_total)
     if width == 360:
         page.add_style_tag(content="#dashboard-view:not([hidden]){width:360px!important;min-width:0!important;max-width:360px!important}")
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
@@ -1042,14 +1054,20 @@ def test_what_long_prompts_added_has_its_own_line(page, width):
         assert "long prompts cost more" in hover_tip(page, f"m:{name}")
         expect(page.locator(f"{WORK} .lb[data-s='m:{name}']")).to_have_attribute("aria-label", re.compile(f"of it extra, for prompts over {over} tokens"))
     # Each line sits under its own amount, inside its row and clear of the next name.
-    places = page.evaluate("""() => { const rows = [...document.querySelectorAll('#dashboard-insights .lb[data-s^="m:"]')];
+    find = ("""() => { const rows = [...document.querySelectorAll('#dashboard-insights .lb[data-s^="m:"]')];
       const box = (row, part) => row?.querySelector(part)?.getBoundingClientRect();
       return rows.map((row, i) => { const line = box(row, '.hp'), hit = box(row, '.hit'), next = box(rows[i + 1], '.nn');
         return line && {name: row.dataset.s, past: line.right - hit.right, under: line.top - box(row, '.v').bottom, over: next ? line.bottom - next.top : null}; }).filter(Boolean); }""")
-    for at_row in places:
-        assert at_row["past"] <= 1 and at_row["under"] >= -4 and (at_row["over"] is None or at_row["over"] <= 1), places
+
+    def placed():
+        places = page.evaluate(find)
+        for at_row in places:
+            assert at_row["past"] <= 1 and at_row["under"] >= -4 and (at_row["over"] is None or at_row["over"] <= 1), places
+
+    placed()
     click(page, '.lb[data-s="k:Review"]')
     check("review")
+    placed()
     # A part of the price can't be split into its extra, so none is said.
     click(page, '.lb[data-s="k:Review"]')
     click(page, '[data-s="x:0"]')
