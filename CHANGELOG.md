@@ -14,6 +14,11 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 ### Changed
 
 - Chats sit closer together, so less of the app behind shows between them. A chat with folded agents no longer runs into the chat below it.
+- Claude tracking no longer needs Git Bash on Windows with Claude Code 2.1.139 or later. Before installing an older Branchglance over this one, turn Claude tracking off: older versions don't recognise the new hooks.
+- On Windows, Branchglance records Claude Code events without starting Python each time.
+- **Resets, Claude and history** in Settings is now called **Resets and tracking**.
+- Codex is the same violet in the widget, Insights and the Resets page.
+- When a chat's context limit is unknown, its row shows only the tokens used.
 
 ## [0.6.0] - 2026-12-25
 
