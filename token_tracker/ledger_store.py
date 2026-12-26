@@ -832,6 +832,15 @@ def summary_rows(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> li
 PAST_PROMPT_TOKENS = 100_000
 
 
+def thread_evidence(conn: sqlite3.Connection) -> dict[tuple[str, str], tuple[bool, bool, bool]]:
+    """{(provider, thread): (subagent, interactive, review)}, true when any of its sources says so."""
+    rows = conn.execute(
+        "SELECT provider, json_extract(state, '$.thread') AS thread, MAX(json_extract(state, '$.sub')), "
+        "MAX(json_extract(state, '$.interactive')), MAX(json_extract(state, '$.exec_review')) "
+        "FROM sources GROUP BY provider, thread")
+    return {(row[0], row[1]): (bool(row[2]), bool(row[3]), bool(row[4])) for row in rows if row[1] is not None}
+
+
 def past_flag(provider: str, prompt_peak: int | None) -> int:
     """1 or 0 for a Claude request with a recorded prompt size, else -1 (unknown, or not recorded for Codex)."""
     if provider != model_mod.CLAUDE or prompt_peak is None:
@@ -856,9 +865,9 @@ def breakdown_groups(conn: sqlite3.Connection, start_hour: int, end_hour: int) -
     tracked = "COUNT(break_reload)" if has_break_reload(conn) else "0"
     sums += ["SUM(CASE WHEN reasoning_output IS NOT NULL THEN output_total ELSE 0 END)", tracked, "MAX(prompt_peak)"]
     return conn.execute(
-        f"SELECT hour, provider, model, price_tier, kind, thread_id, {past} AS past, MAX(rule='tag'), "
+        f"SELECT hour, provider, model, price_tier, kind, thread_id, {past} AS past, rule, MAX(rule='tag'), "
         f"COUNT(*), {', '.join(sums)} FROM facts WHERE hour >= ? AND hour < ? "
-        "GROUP BY hour, provider, model, price_tier, kind, thread_id, past", (start_hour, end_hour))
+        "GROUP BY hour, provider, model, price_tier, kind, thread_id, past, rule", (start_hour, end_hour))
 
 
 def segment_totals(conn: sqlite3.Connection, start_hour: int) -> dict[tuple[str, str], dict[tuple[str, str], list[int]]]:
@@ -882,7 +891,7 @@ def break_facts(conn: sqlite3.Connection, start_hour: int, end_hour: int) -> lis
     """Confirmed Claude facts that re-sent old text after a break. Empty on a ledger without the column."""
     if not has_break_reload(conn):
         return []
-    columns = ("thread_id", "model", "price_tier", "hour", "kind", "prompt_peak", "break_reload")
+    columns = ("thread_id", "model", "price_tier", "hour", "kind", "rule", "prompt_peak", "break_reload")
     rows = conn.execute(f"SELECT {', '.join((*columns, *FACT_COLUMNS))} FROM facts "
                         # The + keeps SQLite on the hour index. By provider it reads every Claude fact ever stored.
                         "WHERE hour >= ? AND hour < ? AND +provider=? AND break_reload > 0 ORDER BY fact_key",

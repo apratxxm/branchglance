@@ -558,7 +558,11 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         if key[1] == ledger_model.CLAUDE and peak is not None:
             peaks[key] = max(peak, peaks.get(key, peak))
 
-    def add_break(sign: int, fact: Mapping[str, Any], kind: str, past: int) -> None:
+    def evidenced(provider: str, thread: str, kind: str, rule: str) -> tuple[str, str]:
+        override = overrides.get((provider, thread))
+        return (override, "override") if override else (kind, rule)
+
+    def add_break(sign: int, fact: Mapping[str, Any], kind: tuple[str, str], past: int) -> None:
         """One request that re-sent old text, priced on its own: that share of its new-input cost."""
         record = {name: value or 0 for name, value in fact["fields"].items()}
         fresh = record["input_total"] - record["cached_read"]
@@ -572,14 +576,12 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         target[2] += sign
 
     for row in store.breakdown_groups(conn, start_hour, end_hour):
-        hour, provider, model, tier, kind, thread, past, has_tag = row[:8]
+        hour, provider, model, tier, kind, thread, past, rule, has_tag = row[:9]
         if provider not in shown:
             continue
         tagged = tagged or bool(has_tag)
-        if overrides:
-            kind = overrides.get((provider, thread)) or kind
-        key = (hour, provider, model, kind, thread, past, tier)
-        values = row[8:-1]
+        key = (hour, provider, model, evidenced(provider, thread, kind, rule), thread, past, tier)
+        values = row[9:-1]
         add_peak(key, row[-1])
         target = sums.get(key)
         if target is None:
@@ -589,7 +591,7 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
 
     if ledger_model.CLAUDE in shown:
         for fact in store.break_facts(conn, start_hour, end_hour):
-            kind = overrides.get((ledger_model.CLAUDE, fact["thread_id"])) or fact["kind"]
+            kind = evidenced(ledger_model.CLAUDE, fact["thread_id"], fact["kind"], fact["rule"])
             add_break(1, fact, kind, store.past_flag(ledger_model.CLAUDE, fact["prompt_peak"]))
 
     segments = store.segment_totals(conn, start_hour)
@@ -608,7 +610,7 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         if not start_hour <= fact["hour"] < end_hour:
             continue
         tagged = tagged or (sign > 0 and fact["rule"] == "tag")
-        kind = overrides.get((provider, fact["thread_id"])) or fact["kind"]
+        kind = evidenced(provider, fact["thread_id"], fact["kind"], fact["rule"])
         past = store.past_flag(provider, fact.get("prompt_peak"))
         key = (fact["hour"], provider, fact["model"], kind, fact["thread_id"], past, fact["price_tier"])
         target = sums.setdefault(key, [0] * (width + 3))
@@ -688,7 +690,7 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
     jobs.sort(key=lambda job: tuple("" if value is None else str(value) for value in job))
     return {"rows": rows, "jobs": jobs, "tagged": tagged or bool(jobs),
             "breaks": {key: value for key, value in breaks.items() if value[2]},
-            "tracked": tracked, "requests": claude_requests}
+            "tracked": tracked, "requests": claude_requests, "threads": store.thread_evidence(conn)}
 
 
 def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
@@ -736,9 +738,53 @@ def _agent_table(rows: Mapping[tuple[Any, ...], Any], start: int,
     return [[ordinal, *entry] for ordinal, entries in enumerate(agents) for entry in entries]
 
 
+# Payload kinds no tag can write (a tag word is [a-z]+): the user's own chats, and agent work nobody labelled.
+KIND_OWN, KIND_NONE = "~own", "~none"
+
+
+def _label(evidence: Mapping[tuple[str, str], tuple[bool, bool, bool]], names: Mapping[str, Any],
+           provider: str, thread: str, pair: tuple[str, str]) -> str:
+    """The shown kind, from evidence only: a guessed kind is never shown."""
+    kind, rule = pair
+    sub, interactive, review = evidence.get((provider, thread), (False, False, False))
+    if rule in ("override", "tag"):
+        return kind
+    if rule == "exec-review" or review:
+        return "review"
+    if provider == ledger_model.CLAUDE:
+        return KIND_NONE if sub or thread.startswith("agent-") else KIND_OWN
+    if sub or thread in ((names.get(provider) or {}).get("agents") or {}):
+        return KIND_NONE
+    return KIND_OWN if interactive or rule == "top-level-interactive" else KIND_NONE
+
+
+def _labelled(entries: Mapping[tuple[Any, ...], list[Any]], evidence: Mapping[tuple[str, str], Any],
+              names: Mapping[str, Any], add: Callable[[dict, tuple[Any, ...], tuple[Any, ...]], None]) -> dict:
+    """Entries keyed (hour, provider, model, (kind, rule), thread, past), merged under their shown kinds."""
+    result: dict[tuple[Any, ...], list[Any]] = {}
+    for (hour, provider, model, pair, thread, past), values in entries.items():
+        kind = _label(evidence, names, provider, thread, pair)
+        add(result, (hour, provider, model, kind, thread, past), tuple(values))
+    return result
+
+
+def _add_break_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
+    target = rows.get(key)
+    if target is None:
+        rows[key] = list(values)
+        return
+    target[0] += values[0]
+    if values[1] is not None:
+        target[1] += values[1]
+    target[2] += values[2]
+
+
 def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], start: int) -> dict[str, Any]:
     """The response's tables: threads rolled up to their chats, with titles from the live name maps."""
     chat_of: dict[tuple[str, str], tuple[str, str | None]] = {}
+    evidence = aggregate["threads"]
+    labelled = _labelled(aggregate["rows"], evidence, names, _add_breakdown_row)
+    labelled_breaks = _labelled(aggregate["breaks"], evidence, names, _add_break_row)
 
     def chat_key(provider: str, thread: str) -> tuple[str, str | None]:
         found = chat_of.get((provider, thread))
@@ -747,7 +793,7 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return found
 
     weight: dict[tuple[str, str | None], list[float]] = {}
-    for (_hour_start, provider, _model, _kind, thread, _past), values in aggregate["rows"].items():
+    for (_hour_start, provider, _model, _kind, thread, _past), values in labelled.items():
         totals = weight.setdefault(chat_key(provider, thread), [0.0, 0])
         totals[0] += sum(value or 0 for value in values[4:7])
         totals[1] += values[1] + values[2] + values[3]
@@ -770,14 +816,14 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         chats.append({"id": root, "provider": provider, "title": title,
                       "group": "agents" if root is None else None})
 
-    models = sorted({(key[1], key[2]) for key in aggregate["rows"]}
+    models = sorted({(key[1], key[2]) for key in labelled}
                     | {(job[1], job[2]) for job in aggregate["jobs"] if job[2] is not None})
-    kinds = sorted({key[3] for key in aggregate["rows"]} | {job[3] for job in aggregate["jobs"]})
+    kinds = sorted({key[3] for key in labelled} | {job[3] for job in aggregate["jobs"]})
     model_index = {value: index for index, value in enumerate(models)}
     kind_index = {value: index for index, value in enumerate(kinds)}
 
     rows: dict[tuple[Any, ...], list[Any]] = {}
-    for (hour, provider, model, kind, thread, past), values in aggregate["rows"].items():
+    for (hour, provider, model, kind, thread, past), values in labelled.items():
         key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
                chat_index.get(chat_key(provider, thread), 0), past)
         if chat_key(provider, thread)[1] != thread:
@@ -785,7 +831,7 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         _add_breakdown_row(rows, key, tuple(values))
 
     breaks: dict[tuple[Any, ...], list[Any]] = {}
-    for (hour, provider, model, kind, thread, past), (tokens, cost, count) in aggregate["breaks"].items():
+    for (hour, provider, model, kind, thread, past), (tokens, cost, count) in labelled_breaks.items():
         key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
                chat_index.get(chat_key(provider, thread), 0), past)
         target = breaks.setdefault(key, [0, None if cost is None else 0.0, 0])
@@ -798,7 +844,7 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return None if value is None else round(value * 1_000_000)
 
     return {
-        "agents": _agent_table(aggregate["rows"], start, chat_key, chat_index, model_index, kind_index),
+        "agents": _agent_table(labelled, start, chat_key, chat_index, model_index, kind_index),
         "tagged": aggregate["tagged"],
         "models": [list(value) for value in models],
         "kinds": kinds,
