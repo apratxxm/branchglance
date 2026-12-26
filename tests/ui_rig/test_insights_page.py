@@ -1026,7 +1026,7 @@ def test_what_long_prompts_added_has_its_own_line(page, width):
 
     def wanted(value, over):
         words = shown(value)
-        return f"{words} extra over {over}{'' if width == 360 or len(words) > 3 else ' tokens'}" if value >= .005 else ""
+        return f"{words} extra over {over}" if value >= .005 else ""
 
     lines = {"Haiku 5.5": ("claude-haiku-5-5", "100K"), "GPT-6.1 Terra": ("gpt-6.1-terra", "272K")}
     assert {name for name, (model, _) in lines.items() if said(model)} == set(lines), "the sample has both"

@@ -762,7 +762,7 @@ const InsightsPage=(()=>{
           $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);const p=!model&&jw?each(n,matches(o.sels)):null,run=!model&&pr?C.perRun(runsOf(id,o.sels),cost):null;
           describe(e,money,more,[agents,p&&p.done+p.failed+p.none?`${enough(p)?`${eachText(p)} per finished job, `:""}${jobText(p)}`:"",p&&enough(p)?lostText(n,matches(o.sels),p):"",run?.value!=null?`${eachText(run)} per run`:""].filter(Boolean).join(", "));
           if(slot)slot.textContent=agents;
-          const line=$(".hp",e);if(line){const extra=extraSaid(o,id),over=overOf(providerOf(n));line.textContent=extra?`${extra} extra over ${over}${nar||extra.length>3?"":" tokens"}`:"";if(extra)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${extra} of it extra, for prompts over ${over} tokens`);}
+          const line=$(".hp",e);if(line){const extra=extraSaid(o,id),over=overOf(providerOf(n));line.textContent=extra?`${extra} extra over ${over}`:"";if(extra)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${extra} of it extra, for prompts over ${over} tokens`);}
         }
         const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>C.ended(j)===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
