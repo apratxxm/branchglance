@@ -256,12 +256,14 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .i-chip::after{content:"\00d7";flex:none;color:var(--sub);}
 #dashboard-view .iw .i-clear{flex:none;align-self:center;height:24px;margin-left:auto;padding:0 4px;color:var(--d-link);font-size:12px;}
 .iw .i-note>span+span{margin-left:6px;}
+.iw [data-tip]:focus-visible{outline:2px solid #9bb0ff;outline-offset:1px;border-radius:3px;}
+.iw .chg b{color:#fff;font-weight:600;}
 .iw .i-pv{grid-area:2/1;display:flex;justify-content:space-between;margin:4px 0 6px;white-space:nowrap;}
 .iw .i-pv div{display:flex;gap:8px;}
 .iw .i-pv .me span{color:#fff;font-weight:600;}
 /* The pointer lights only what it is on. */
 .iw .i-pv [data-s]:hover,.iw .i-px [data-s]:hover,.iw .i-sp [data-s]:hover,.iw .i-sp2 [data-s]:hover,.iw [data-id=days] g[data-s]:hover,.iw .li:hover,.iw .rs:hover{filter:brightness(1.3);}
-.iw g[data-s^="r:"]:hover .rb{opacity:1;}
+.iw g:is([data-s^="r:"],[data-s^="e:"]):hover .rb{opacity:1;}
 .iw .i-sp{grid-area:3/1;display:flex;gap:3px;height:6px;isolation:isolate;}
 .iw .i-sp i{position:relative;border-radius:3px;transition:flex-grow 320ms;}
 .iw .i-sp i::before{content:"";position:absolute;inset:0;border-radius:3px;background:var(--c);opacity:.2;}
@@ -297,6 +299,11 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw [data-id=chats] .i-h{gap:6px;}
 /* The result columns carry their own heading on the title row. */
 .iw [data-id=work]:has(.rh) .i-a{margin-right:122px;}
+/* The bottom card's views stand where its title was. */
+.iw .i-tabs{display:flex;flex:none;gap:14px;}
+#dashboard-view .iw .i-tab{padding:0;color:var(--sub);background:none;font-size:14px;line-height:inherit;}
+#dashboard-view .iw .i-tab:hover{color:#fff;}
+#dashboard-view .iw .i-tab[aria-pressed=true]{color:#fff;font-weight:600;}
 .iw .i-h .i-a{min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;}
 .iw .i-b{position:relative;z-index:2;min-height:170px;}
 .iw [data-id=work] .i-b{min-height:155px;}
@@ -336,7 +343,6 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw [data-id=work]{--grn:#8b9cd6;--yel:#fff;}
 .iw [data-id=work] .gh{fill:none;}
 .iw.sel [data-id=work] .gh{opacity:.13;}
-.iw.sel .rb{opacity:1;}
 .iw .i-fl{fill:none;pointer-events:none;}
 .iw .hit{fill:transparent;stroke:transparent;stroke-width:8;pointer-events:all;}
 .iw .lb,.iw .li{transition:opacity 200ms;}
@@ -367,9 +373,18 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .pj{position:absolute;top:0;color:#fff;font-size:14px;font-style:normal;font-weight:600;line-height:21px;}
 .iw .pj.part{color:var(--sub);font-weight:400;}
 
+/* The biggest agent runs. */
+.iw .ru>div{display:grid;grid-template-columns:118px 84px minmax(0,1fr) 104px 66px 76px;gap:12px;height:27px;font-size:14px;line-height:22px;white-space:nowrap;}
+.iw .ru.nr>div{grid-template-columns:150px 100px minmax(0,1fr) 104px 76px;}
+.iw .ru{min-height:165px;}
+.iw .ru>.hd{height:20px;font-size:12px;line-height:14px;}
+.iw .ru span{overflow:hidden;text-overflow:ellipsis;}
+.iw .ru .amt{text-align:right;}
+.iw .ru b{color:#fff;font-weight:600;}
+
 
 /* Two short lines: a name and its figure, then a fact or two. The header and Settings use the same box. */
-.iw .i-tip,#dash-tooltip{position:absolute;z-index:10;display:grid;grid-template-columns:minmax(0,1fr);box-sizing:border-box;max-width:200px;width:max-content;padding:5px 8px;border:1px solid rgb(206 212 232/.24);border-radius:7px;background:#07080d;box-shadow:0 2px 6px #0008;color:#d3daee;font:400 14px/17px var(--d-font);text-align:left;pointer-events:none;}
+.iw .i-tip,#dash-tooltip{position:absolute;z-index:10;display:grid;grid-template-columns:minmax(0,1fr);box-sizing:border-box;max-width:264px;width:max-content;padding:5px 8px;border:1px solid rgb(206 212 232/.24);border-radius:7px;background:#07080d;box-shadow:0 2px 6px #0008;color:#d3daee;font:400 14px/17px var(--d-font);text-align:left;pointer-events:none;}
 .iw .i-tip[hidden],#dash-tooltip[hidden]{display:none;}
 .iw .i-tip .t1,#dash-tooltip .t1{display:flex;align-items:baseline;gap:10px;min-width:0;}
 .iw .i-tip .tn,#dash-tooltip .tn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -397,6 +412,7 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw.nar .i-px{grid-area:4/1;margin-top:10px;}
 .iw.nar .i-sp2{grid-area:5/1;}
 .iw.nar .i-g{grid-template-columns:minmax(0,1fr);}
+.iw.nar .ru>div,.iw.nar .ru.nr>div{grid-template-columns:minmax(0,1fr) 84px 76px;}
 .iw.nar .i-totals>div{grid-template-columns:110px minmax(0,1fr) 100px;gap:8px;}
 @media(max-width:389px){.iw.nar .xp{display:none;}.iw.kept .i-hl>span:not(.nm):not(.i-part):not(.i-sel){display:none;}}
 

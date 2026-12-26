@@ -26,7 +26,9 @@ const NS={'24h':24,'7d':7,'30d':30};
 const KIND_TAGGED=new Map([['build','Build'],['review','Review'],['check','Check'],['research','Research'],['chore','Chore'],['design','Design'],['explore','Explore'],['lead','Lead']]);
 // untagged ranges: kinds are inferred, so the labels say what the work looks like
 const KIND_UNTAGGED=new Map([['lead','Your chats'],['research','Research'],['check','Check'],['review','Review'],['build','General']]);
-const kindLabel=(id,tagged)=>(tagged?KIND_TAGGED:KIND_UNTAGGED).get(id)||'Other';
+// labels taken from evidence, tagged range or not: "~own" is the user's own chats, "~none" has no label
+const KIND_PLAIN=new Map([['~own','Your chats'],['~none','No label']]);
+const kindLabel=(id,tagged)=>KIND_PLAIN.get(id)||(tagged?KIND_TAGGED:KIND_UNTAGGED).get(id)||'Other';
 const OTHER={key:'other',name:'Other chats',provider:null,group:'other'};
 const HEAT=[.3,.55,.75,.9,.97];
 const pad2=n=>(n<10?'0':'')+n;
@@ -79,6 +81,9 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
   const chatOf=idx=>chatList[idx]||OTHER;
   const seen=new Map();
   const touch=(info,ms)=>{const e=seen.get(info.key);if(!e)seen.set(info.key,{info,first:ms});else if(ms<e.first)e.first=ms};
+  // Who did the work: the user's chats, an agent type by its own name, or agents without one.
+  const types=Array.isArray(payload.agentTypes)?payload.agentTypes.map(([p,n,main])=>main?'Your chats':n||(p==='Codex'?'Codex agents':'Unnamed agents')):null;
+  const typeOf=i=>types?.[i]??null;
   const facts=[],jobs=[];
   for(const row of payload.rows||[]){
     const h=+row[cols.h],ms=Math.max(start+h*3600,ls)*1000,dt=new Date(ms),chat=chatOf(row[cols.chat]),mod=mods[row[cols.model]];
@@ -89,7 +94,7 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
     const cost=raw.every(isNum)?raw.map(x=>x/1e6):null;
     facts.push({i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,
       k:kindLabel(kinds[row[cols.kind]],tagged),c:chat.key,tok,cost,t:tok[0]+tok[1]+tok[2],
-      usd:cost?cost[0]+cost[1]+cost[2]:null,past:Number(row[cols.past]),flags:Number(row[cols.flags])||0,req:Number(row[cols.requests])||0,
+      usd:cost?cost[0]+cost[1]+cost[2]:null,y:typeOf(row[cols.type]),extra:isNum(row[cols.extra])?row[cols.extra]/1e6:0,flags:Number(row[cols.flags])||0,req:Number(row[cols.requests])||0,
       peak:Number(row[cols.peak])||null,think:Number(row[cols.thinkTok])||0,thinkOf:Number(row[cols.thinkOf])||0});
   }
   for(const row of payload.jobs||[]){
@@ -109,19 +114,26 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
     return{i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,k:kindLabel(kinds[row[bc.kind]],tagged),
       c:chatOf(row[bc.chat]).key,t:Number(row[bc.tokens])||0,usd:isNum(row[bc.cost])?row[bc.cost]/1e6:null,n:Number(row[bc.count])||0};})}:null;
   // One entry per thread and hour it worked in, mapped like a row, so a selection filters both alike. Null when not sent.
-  const agents=Array.isArray(payload.agents)?payload.agents.flatMap(([a,ci,mi,ki,hours])=>{
+  const agents=Array.isArray(payload.agents)?payload.agents.flatMap(([a,ci,mi,ki,hours,ti])=>{
     const mod=mods[mi];
     if(!mod)throw new Error('insights-core: bad model index');
     const c=chatOf(ci).key,k=kindLabel(kinds[ki],tagged);
     return hours.map(h=>{const dt=new Date(Math.max(start+h*3600,ls)*1000);
-      return{a,i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,k,c};});
+      return{a,i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,k,y:typeOf(ti),c};});
   }):null;
+  // One entry per agent run, whole, in the hour it began.
+  const rc=colIndex(payload.runs?.columns),runs=types&&payload.runs?(payload.runs.rows||[]).map(row=>{
+    const h=+row[rc.h],ms=Math.max(start+h*3600,ls)*1000,dt=new Date(ms),chat=chatOf(row[rc.chat]),mod=row[rc.model]==null?null:mods[row[rc.model]];
+    touch(chat,ms);
+    return{at:start+h*3600,i:bucket(h,dt),h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:row[rc.provider],m:mod?mod.key:null,k:kindLabel(kinds[row[rc.kind]],tagged),
+      y:typeOf(row[rc.type]),c:chat.key,usd:isNum(row[rc.cost])?row[rc.cost]/1e6:null,t:Number(row[rc.tokens])||0,flags:Number(row[rc.flags])||0,r:row[rc.result]||null,end:row[rc.end]||null};}):[];
+  const pv=payload.previous,previous=pv?{complete:pv.complete===true,activeDays:Number(pv.activeDays)||0,by:(pv.byProvider||[]).map(([p,t,c,flags])=>({p,t:Number(t)||0,usd:isNum(c)?c/1e6:null,flags:Number(flags)||0}))}:null;
   const chats=new Map([...seen.values()].map(({info,first})=>{const dt=new Date(first);
     return[info.key,{key:info.key,name:info.name??'Unnamed, '+MON(dt),provider:info.provider,group:info.group,first:dt}]}));
   const obs=payload.coverage?payload.coverage.observedFrom:null;
   const obsMs=obs==null?NaN:typeof obs==='number'?obs*1000:parseStamp(obs);
   const since=obsMs>lsMs?new Date(obsMs):null;
-  return{range:name,hourly,n,buckets,since,facts,jobs,ends:jc.end!=null,breaks,agents,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+  return{range:name,hourly,n,buckets,since,facts,jobs,ends:jc.end!=null,breaks,agents,types:types?[...new Set(types)]:null,runs,previous,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
 }
 
 // ---- payload-free usage (history off): /api/insights only, day or hour per point
@@ -141,7 +153,7 @@ function decodeUsage(insights,range,{modelName=String,hidden=new Set(),now=new D
       const s=pts.get(k);
       const cost=s&&isNum(s.apiEquivalentCost)?s.apiEquivalentCost:null;
       facts.push({i,at:null,h:null,q:null,p:p.name,m:null,k:null,c:null,tok:null,cost:null,t:s&&isNum(s.tokens)?s.tokens:0,
-        usd:cost,past:-1,flags:s&&s.costPartial?2:0,req:null});
+        usd:cost,extra:0,flags:s&&s.costPartial?2:0,req:null});
     });
   }
   const items=[];
@@ -159,7 +171,7 @@ function decodeUsage(insights,range,{modelName=String,hidden=new Set(),now=new D
   const modelTotals=[...byName.values()];
   for(const x of mk)models.set(x.key,{key:x.key,provider:x.provider,name:x.key});
   modelTotals.sort((a,b)=>b.t-a.t);
-  return{range,hourly,n,buckets,since:null,facts,jobs:[],breaks:null,agents:null,chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
+  return{range,hourly,n,buckets,since:null,facts,jobs:[],breaks:null,agents:null,types:null,runs:[],previous:null,chats:new Map(),models,tagged:false,coverage:null,service:null,hasKind:false,modelTotals};
 }
 
 // Map(bucket index -> providers) for recorded limit hits, by local date
@@ -176,6 +188,46 @@ function limitBuckets(limitDays,M){
   return out;
 }
 
+const limitName=e=>e.fiveHour>=100?'5-hour':e.weekly>=100?'weekly':'';
+// How full a provider's plan weeks get: the median peak of the finished weeks. A week ends when the reading falls by
+// 2 points or more, after 7 days without one, or before it would pass 8 days. Null under two weeks with 4+ readings.
+function weekPeak(limitDays,provider){
+  const weeks=[],dayOf=s=>Math.round(parseStamp(s)/864e5);let cur=null,last=null;
+  const list=(limitDays||[]).filter(e=>e&&e.provider===provider&&isNum(e.weekly)).map(e=>({d:dayOf(e.date),v:e.weekly})).sort((a,b)=>a.d-b.d);
+  for(const e of list){
+    if(!cur||e.v<=last.v-2||e.d-last.d>=7||e.d-cur.from>=8){cur={from:e.d,max:0,n:0};weeks.push(cur)}
+    cur.max=Math.max(cur.max,e.v);cur.n++;last=e;
+  }
+  const done=weeks.slice(0,-1).filter(w=>w.n>=4).map(w=>w.max).sort((a,b)=>a-b),h=done.length>>1;
+  return done.length<2?null:Math.round(done.length%2?done[h]:(done[h-1]+done[h])/2);
+}
+// What the limit notes need besides the days: {read: buckets with a reading, hits: [provider, limit, bucket], today, peaks}
+function limitInfo(limitDays,M){
+  const list=Array.isArray(limitDays)?limitDays.filter(Boolean):[],at=new Map(M.hourly?[]:M.buckets.map((b,i)=>[ymdOf(b.date),i])),lastDay=M.buckets[M.buckets.length-1]?.date;
+  const names=[...new Set(list.map(e=>e.provider))];
+  return{read:new Set(list.filter(e=>at.has(e.date)&&(isNum(e.fiveHour)||isNum(e.weekly))).map(e=>at.get(e.date))),
+    hits:list.filter(e=>e.hit===true&&at.has(e.date)).map(e=>[e.provider,limitName(e),at.get(e.date)]),
+    today:lastDay?list.filter(e=>e.hit===true&&e.date===ymdOf(lastDay)).map(e=>[e.provider,limitName(e)]):[],
+    peaks:M.range==='30d'?names.map(p=>[p,weekPeak(list,p)]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]):[]};
+}
+// The change from the 30 days before: {by, was, tokens, cause}, by as a share. Cost is compared only where both sides
+// are priced alike; else tokens are (tokens: true), and then there is no cause. Null when there is nothing to compare.
+function change(M,useCost){
+  const prev=M.previous;
+  if(M.range!=='30d'||!prev?.complete||prev.activeDays<5)return null;
+  const now=new Map(),was=new Map(prev.by.map(e=>[e.p,e]));
+  for(const f of M.facts){const e=now.get(f.p)||{t:0,usd:0,flags:0};e.t+=f.t;e.usd+=f.usd||0;e.flags|=f.flags|(f.usd==null&&f.t>0?1:0);now.set(f.p,e)}
+  const all=[...now.values(),...prev.by],add=(list,k)=>list.reduce((a,e)=>a+(e[k]||0),0);
+  const t1=add([...now.values()],'t'),t0=add(prev.by,'t'),c1=add([...now.values()],'usd'),c0=add(prev.by,'usd');
+  const unlike=all.some(e=>e.flags&5)||prev.by.some(e=>e.t>0&&e.usd==null)||[...now.values()].some(e=>e.flags&16)
+    ||[...new Set([...now.keys(),...was.keys()])].some(p=>((now.get(p)?.flags||0)^(was.get(p)?.flags||0))&10);
+  if(!useCost||unlike)return t0>0&&t1>0?{by:t1/t0-1,was:t0,tokens:true,cause:''}:null;
+  if(!(c0>0)||!(c1>0))return null;
+  const d=c1-c0,more=t0>0?(t1-t0)*c0/t0:0,mix=t0>0?c1-t1*c0/t0:0;
+  const names=d>0?['more tokens','a costlier mix']:['fewer tokens','a cheaper mix'],same=d&&t0>0&&more*d>0&&mix*d>0;
+  return{by:d/c0,was:c0,tokens:false,cause:!same?'':more/d>=2/3?names[0]:mix/d>=2/3?names[1]:''};
+}
+
 // ---- selections
 function weight(sel,useCost){
   if(!sel)return()=>1;
@@ -187,6 +239,8 @@ function weight(sel,useCost){
     case 'm':return f=>yes(f.m===v);
     case 'k':return f=>yes(f.k===v);
     case 'r':return f=>yes(f.m+'|'+f.k===v);
+    case 'y':return f=>yes(f.y===v);
+    case 'e':return f=>yes(f.m+'|'+f.y===v);
     case 'c':return f=>yes(f.c===v);
     case 'p':return f=>yes(f.p===v);
     case 'x':{const j=+v;return useCost?f=>(f.cost&&f.usd?f.cost[j]/f.usd:0):f=>(f.t?f.tok[j]/f.t:0)}
@@ -225,7 +279,7 @@ function drawnShares(values,at=2,cap=.5){
 }
 const value=(f,useCost)=>useCost?(f.usd||0):f.t;
 // Distinct agents among the entries a weight keeps. A part of an answer (or anything else not known here) has no count: null.
-const AGENT_DIMS=new Set(['b','s','q','m','k','r','c','p','t']);
+const AGENT_DIMS=new Set(['b','s','q','m','k','r','y','e','c','p','t']);
 function agentCount(M,sels,weightOf){
   if(!M.agents||!sels.every(s=>AGENT_DIMS.has(split(s)[0])))return null;
   const w=weightOf(sels),ids=new Set();
@@ -253,19 +307,33 @@ const group=(facts,keyFn,valueFn)=>{const m=new Map();for(const f of facts){cons
 const rank=m=>[...m].sort((a,b)=>b[1]-a[1]);
 const sum=m=>{let s=0;for(const v of m.values())s+=v;return s};
 
+// A review that asked for changes did its job, so it counts as done. Partial is a job that ended short.
+const ended=j=>j.r==='mid'&&(j.end?j.end==='finished':Boolean(j.v))?'ok':j.r;
 // What one finished job cost: failed tries are paid for by the jobs that finished. Jobs with no result, or with no
-// recorded use, are left out of both sides. The value is null when nothing finished or nothing is priced.
+// recorded use, add nothing to the figure, but every result is counted. The value is null when nothing finished or
+// nothing is priced.
 function perJob(jobs,useCost){
-  let v=0,done=0,failed=0,none=0,some=false,floor=false;
+  let v=0,paid=0,done=0,failed=0,none=0,some=false,floor=false;
   for(const j of jobs){
     if(!j.end){none++;continue}
-    if(j.t==null)continue;
     if(j.end==='finished')done++;else failed++;
+    if(j.t==null)continue;
+    if(j.end==='finished')paid++;
     if(!useCost){v+=j.t;some=true;continue}
     if(j.usd!=null){v+=j.usd;some=true}
     if(j.usd==null||(j.flags&3))floor=true;
   }
-  return{value:some&&done?v/done:null,done,failed,none,atLeast:some&&done>0&&floor};
+  return{value:some&&paid?v/paid:null,done,failed,none,atLeast:some&&paid>0&&floor};
+}
+// What went to jobs that ended without finishing, over the ones with a known amount.
+function unfinished(jobs,useCost){
+  const list=jobs.filter(j=>j.end&&j.end!=='finished'&&j.t!=null&&(!useCost||j.usd!=null));
+  return{value:list.reduce((a,j)=>a+(useCost?j.usd:j.t),0),n:list.length,atLeast:useCost&&list.some(j=>j.flags&3)};
+}
+// The average agent run, whatever its result, over the runs with a known amount.
+function perRun(runs,useCost){
+  const list=useCost?runs.filter(x=>x.usd!=null):runs;
+  return{value:list.length?list.reduce((a,x)=>a+(useCost?x.usd:x.t),0)/list.length:null,n:list.length,of:runs.length,atLeast:useCost&&list.some(x=>x.flags&3)};
 }
 // Share of the output spent thinking, over the requests that say so.
 function thinking(facts){
@@ -317,7 +385,7 @@ function planMultiple(M,prices){
   return plans>0&&total>0?{times:total/plans,atLeast,...(uncounted&&{only:[...used]})}:null;
 }
 
-return{perJob,thinking,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
+return{perJob,unfinished,perRun,ended,change,weekPeak,limitInfo,thinking,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
   usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares,agentCount,agentText};
 })();
 /* insights-core:end */
@@ -333,7 +401,7 @@ const InsightsPage=(()=>{
   const PART=["Output","New input","Cached input"],PART_FACT=["what the models wrote","text sent the first time","old text again"],PART_COLOR=["#7688c4","#e6ecff","#a9b9e4"],PART_TEXT=["#b3c1f0","#f2f5ff","#d3ddfb"];
   const QUARTER=["Night","Morning","Afternoon","Evening"],HEAT=["#151b36","#26325f","#45578f","#7f94cf","#c3d0f7","#ffffff"];
   // How a job ended: the column's name, its colour, and its right edge within the results.
-  const RESULT=["ok","mid","bad"],ENDED=[["Done","grn",30],["To fix","yel",78],["Blocked","red",134]],ENDW=134,JOBW=64,CAP=5,VIEW=145,PAST=16,OWN={b:"days",s:"days",q:"days",c:"chats"};
+  const RESULT=["ok","mid","bad"],ENDED=[["Done","grn",30],["Partial","yel",78],["Blocked","red",134]],ENDW=134,JOBW=64,RUNW=72,CAP=5,VIEW=145,PAST=16,OWN={b:"days",s:"days",q:"days",c:"chats"};
   const still=()=>reducedMotion();
   const $=(q,r)=>r.querySelector(q),$$=(q,r)=>[...r.querySelectorAll(q)];
   const shortDate=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
@@ -343,6 +411,8 @@ const InsightsPage=(()=>{
   let providers=[],partBase=[0,0,0],play=0,headAt=0,shown=0,countFrame=0,hovered=null,drag=0,downX=0;
   // Where each list was scrolled to, and the range and unit that was for. ours: a scroll made here to show a focused row.
   let lists=new Map(),listsFor="",ours=null;
+  // The bottom card's view: work, agents or runs. Empty is the first one on offer.
+  let bottom="";
   // The selections a replay runs inside, given back when it ends.
   let kept=[];
   let lights=[],lightFrame=0,lightLast=0,wave=null,pointer=null,observer=null,waiting=null,widthFrame=0;
@@ -365,12 +435,23 @@ const InsightsPage=(()=>{
   const bucketName=i=>{const d=bucketDate(i);return !d?"":M().hourly?clockLabel(d.getHours()):shortDate(d);};
 
   // A selection as a weight per fact (or job).
-  const weight=s=>C.weight(s,cost);
+  // All days that hit a limit are one selection.
+  const LIMITS="b:limits",weight=s=>s===LIMITS?f=>view.limits.has(f.i)?1:0:C.weight(s,cost);
+  const shows=id=>view.show?.[id]!==false,partChosen=()=>pins.some(p=>kindOfSel(p)==="x");
+  // The rows, jobs or runs the selections keep. A part of an answer picks none of its own.
+  const kept1=(sels=pins)=>{const g=narrowedBy(sels.filter(p=>kindOfSel(p)!=="x"));return f=>g(f)>0;};
+  // What long prompts added to an amount, where a model charges more for them. Null when nothing, or not to be shown.
+  const extraOn=()=>cost&&shows("extra")&&!partChosen(),overOf=p=>p==="Codex"?"272K":"100K";
+  function extraSaid(o,s){
+    if(!extraOn())return null;
+    const mine=weight(s),g=narrowedBy(o.sels),v=o.rows.reduce((a,f)=>a+f.extra*mine(f)*g(f),0);
+    return v>=.005?fmt(v)+(o.rows.some(f=>f.flags&18)?"+":""):null;
+  }
   const narrowedBy=sels=>C.combine(sels,weight);
   // One item's own figure: what the other selections leave of it. Its own dimension never hides it, so a sibling keeps a figure.
   // from: the rows to look through, when the caller already has the item's own.
   function own(s,from=facts){
-    const mine=weight(s),skip=["m","k"].includes(kindOfSel(s))?[C.dim(s),"r"]:[C.dim(s)];
+    const mine=weight(s),skip=["m","k","y"].includes(kindOfSel(s))?[C.dim(s),"r","e"]:[C.dim(s)];
     const read=sels=>{const g=narrowedBy(sels),rows=[];let v=0;for(const f of from){const x=mine(f)*g(f);if(x>0){rows.push(f);v+=value(f)*x;}}return {v,rows};};
     // A part is a share of every row, not a set of rows: with a part chosen, its share would count twice.
     const lit=kindOfSel(s)==="x"?null:read(pins);
@@ -380,19 +461,22 @@ const InsightsPage=(()=>{
   }
   // How many agents did one kind of work, under the same selections as its figure.
   function agentsOf(s,o){
-    if(kindOfSel(s)!=="k"||!o.rows.length||pins.some(p=>kindOfSel(p)==="x"))return "";
+    const t=kindOfSel(s);if((t!=="k"&&t!=="y")||!o.rows.length||partChosen())return "";
     const mine=weight(s);
+    if(t==="y"&&arg(s)!=="Your chats"){const n=runsOf(s,o.sels).length;return n?`${n.toLocaleString("en-US")} ${n===1?"run":"runs"}`:"";}
     return C.agentText(arg(s),C.agentCount(M(),[...o.sels,s],()=>{const g=narrowedBy(o.sels);return e=>mine(e)*g(e);}));
   }
+  const runsOf=(s,sels)=>{const mine=weight(s),on=kept1(sels);return M().runs.filter(x=>mine(x)>0&&on(x));};
   const figure=o=>({money:unpriced(o.rows)?"unpriced":o.rows.length?fmt(o.v):"none",more:o.rows.length>0&&floor(o.rows)});
   function label(s){
     const t=kindOfSel(s),v=arg(s);
+    if(s===LIMITS)return `${view.limits.size} limit ${view.limits.size===1?"day":"days"}`;
     if(t==="b")return bucketName(+v);
     if(t==="s"){const[i,q]=v.split("_");return `${bucketName(+i)}, ${QUARTER[+q].toLowerCase()}`;}
     if(t==="q")return QUARTER[+v]+"s";
     if(t==="m")return v;
-    if(t==="k")return v;
-    if(t==="r"){const[m,k]=v.split("|");return `${m}, ${k}`;}
+    if(t==="k"||t==="y")return v;
+    if(t==="r"||t==="e"){const[m,k]=v.split("|");return `${m}, ${k}`;}
     if(t==="c")return chatName(v);
     if(t==="x")return PART[+v];
     if(t==="t"){const d=new Date(+v*1000);return "Up to "+(M().hourly?clockLabel(d.getHours()):shortDate(d));}
@@ -435,10 +519,29 @@ const InsightsPage=(()=>{
       heat+=index.map(i=>`<g data-s="s:${i}_${q}"><rect x="${gx+i*slot}" y="${ty+q*rowH}" width="${slot}" height="${rowH}" fill="transparent"/><rect x="${x(i)}" y="${ty+q*rowH+1}" width="${bw}" height="${rowH-2.5}" rx="2.5" fill="#0d1018"/><rect class="lt" data-c="${i}_${q}" x="${x(i)}" y="${ty+q*rowH+1}" width="${bw}" height="${rowH-2.5}" rx="2.5"/></g>`).join("");
     }
     const grid=[1,.5].map(v=>`<line x1="${gx}" x2="${w}" y1="${h-(h-9)*v}" y2="${h-(h-9)*v}" class="rule"/><text class="x" x="0" y="${h+4-(h-9)*v}">${axisLabel(max*v)}</text>`).join("");
-    const limitNote=hit?`<span class="red" tabindex="0" data-tip="Seen by Branchglance&#10;earlier limits may be missing">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`:"";
+    // Days before the history began count in no average, and today is not over yet.
+    const began=m.since?index.findIndex(i=>i===n-1||bucketDate(i+1)>m.since):0,info=view.limitInfo,peaks=shows("weeks")?info.peaks:[];
+    const hitBy=i=>info.hits.filter(x=>x[2]===i).map(([p,name])=>name?`${p} ${name}`:p).join(" and ");
+    const weekText=p=>{const v=peaks.find(x=>x[0]===p)?.[1];return v==null?"":`weeks ~${v}%`;};
+    const noteTip=[...new Set([...info.hits.map(x=>x[0]),...peaks.map(x=>x[0])])].map(p=>{
+      const mine=info.hits.filter(x=>x[0]===p),names=new Set(mine.map(x=>x[1]));
+      return [p,mine.length?`${names.size===1&&mine[0][1]?mine[0][1]+" ":""}${mine.length} ${mine.length===1?"day":"days"}${weekText(p)?",":""}`:"",weekText(p)].filter(Boolean).join(" ");
+    }).slice(0,2).join("\n");
+    const picks=shows("limits")&&!hourly;
+    const limitNote=hit?`<span class="red" tabindex="0" data-i="limits"${picks?` data-s="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. ${esc(noteTip.replace("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
+      :hourly&&info.today.length?`<span class="red" tabindex="0" data-i="limits" data-tip="${esc(info.today.map(([p,name])=>`${p} ${name} limit`.replace("  "," ")).slice(0,2).join("\n"))}">hit a limit today</span>`
+      :peaks.length?`<span tabindex="0" data-i="limits" data-tip="${esc(`${peaks[0][0]} plan weeks\nusual peak of a finished week`)}">${esc(peaks[0][0])} weeks ${narrow?"":"reach "}about ${peaks[0][1]}%</span>`:"";
+    // Average use on the days that hit a limit beside the other days with a reading, under the other selections.
+    function limitDaysSaid(){
+      if(pins.filter(p=>C.dim(p)==="b").join()!==LIMITS)return "";
+      const g=narrowedBy(pins.filter(p=>C.dim(p)!=="b")),past=index.filter(i=>i>=began&&i<n-1),on=past.filter(i=>limits.has(i)),off=past.filter(i=>!limits.has(i)&&info.read.has(i)),blank=past.length-on.length-off.length;
+      if(on.length<3||off.length<5)return "";
+      const mean=days=>{const set=new Set(days),rows=facts.filter(f=>set.has(f.i)&&g(f)>0);return fmt(rows.reduce((a,f)=>a+value(f)*g(f),0)/days.length)+(floor(rows)?"+":"");};
+      return `<span tabindex="0" data-i="limits" data-tip="Average a day, without today${blank?`&#10;${blank} ${blank===1?"day":"days"} had no reading`:""}">Limit days <b>${mean(on)}</b>, ${narrow?"others":"other days"} <b>${mean(off)}</b></span>`;
+    }
     return {
       title:hourly?"Each hour":"Each day",cols:n+1,html:svg(grid+bars+heat+axis+(rows?`<text class="x key" x="${gx}" y="${H+KEY-2}">Brighter = more ${cost?"spent":"tokens"}</text>`:""),w,H+KEY),
-      say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?', <span class="red">limit recorded</span>':"",
+      say:s=>kindOfSel(s)==="b"&&limits.has(+arg(s))?`, <span class="red">${esc(hitBy(+arg(s)))} limit recorded</span>`:"",
       paint(g,kept){
         const lit=C.group(facts,key,g);
         const used=new Map(),under=new Map();
@@ -450,27 +553,25 @@ const InsightsPage=(()=>{
         const part=rows?C.group(facts,cellKey,g):new Map();
         for(const e of $$("[data-c]",this.el)){const v=part.get(e.dataset.c)||0;e.style.fill=HEAT[C.heatLevel(v,sorted)];e.style.opacity=v?1:0;}
         const top=C.rank(C.group(facts,f=>f.i,g))[0];
+        const against=kept&&limitDaysSaid();if(against)return against;
         if(kept)return top?`Most ${hourly?"at":"on"} <b>${esc(bucketName(top[0]))}</b>`:"Nothing";
-        const lead=`<b>${fmt(total/n)}</b> ${hourly?"an hour":"a day"}`;
+        const lead=`<b>${fmt(total/(n-began))}${floor(facts)?"+":""}</b> ${hourly?"an hour":"a day"}`;
         return lead+(limitNote?", "+limitNote:"");
       }};
   }
 
-  // ---- Chats: cost per chat; the pale end is what was spent once that chat was past 100K
-  const longRow=f=>f.p==="Claude"&&f.past===1;
+  // ---- Chats: cost per chat; the pale end is what its long prompts added
   function chatsPanel(){
-    const all=C.rank(C.group(facts,f=>f.c,value)),max=all[0]?.[1]||1,whole=new Map(all),long=C.group(facts.filter(longRow),f=>f.c,value),verb=()=>cost?"spent":"used";
+    const all=C.rank(C.group(facts,f=>f.c,value)),max=all[0]?.[1]||1,whole=new Map(all);
     return {
       title:"Chats",cols:1,html:'<div class="sc" data-sc="chats"></div>',id:null,
       say(s,short){
-        const key=arg(s);
-        if(chatProvider(key)==="Codex")return short?"size not recorded":"Size not recorded";
         // The same rows and selections as the chat's figure.
-        const o=own(s),g=narrowedBy(o.sels),mine=weight(s),past=o.rows.filter(longRow).reduce((a,f)=>a+value(f)*mine(f)*g(f),0);
-        return `<span class="pe">${C.pct(past/(o.v||1))} ${short?"":verb()+" "}past 100K</span>`;
+        const extra=extraSaid(own(s),s);
+        return extra?`${short?"":", "}<span class="pe">${extra} extra for long prompts</span>`:"";
       },
       paint(g){
-        const lit=C.group(facts,f=>f.c,g),litLong=C.group(facts.filter(longRow),f=>f.c,g);
+        const lit=C.group(facts,f=>f.c,g),by=narrowedBy(pins),pale=extraOn()?facts.filter(f=>f.extra>0):[],long=C.group(pale,f=>f.c,f=>f.extra),litLong=C.group(pale,f=>f.c,f=>f.extra*by(f));
         const h=narrowedBy(pins.filter(p=>C.dim(p)!=="c")),listed=C.group(facts,f=>f.c,f=>value(f)*h(f)),chosen=pins.filter(p=>kindOfSel(p)==="c").map(arg);
         // Every chat, biggest first. A chosen one stays listed with nothing left of it; the ones without a name come last.
         const ranked=pins.some(p=>C.dim(p)!=="c")?C.rank(listed):all,have=new Set(ranked.map(x=>x[0])),full=[...ranked,...chosen.filter(k=>!have.has(k)).map(k=>[k,0])];
@@ -499,12 +600,7 @@ const InsightsPage=(()=>{
           $("b",e).textContent=money+(more?"+":"");describe(e,money,more);
         });
         if(!C.sum(lit))return "Nothing";
-        // All Claude use counts, in named chats or not.
-        const claude=facts.filter(f=>f.p==="Claude"),base=claude.reduce((a,f)=>a+g(f),0),past=claude.filter(longRow).reduce((a,f)=>a+g(f),0);
-        // "<1%" here: "under 1%" is cut off beside the title.
-        const share=base?C.pct(past/base).replace("under ","&lt;"):"";
-        if(base)return `<span class="pe" tabindex="0" data-i="past" data-tip="Share of Claude ${cost?"cost":"use"}&#10;with over 100K of context">${narrow?`${share} of Claude ${cost?"cost":"use"} after 100K context`:`Claude ${share} past 100K context`}</span>`;
-        return `<b>All</b> of ${pins.every(p=>kindOfSel(p)==="p")?"Codex":cost?"this cost":"this use"}`;
+        return pins.length?`<b>All</b> of ${pins.every(p=>kindOfSel(p)==="p")?pins.map(p=>esc(arg(p))).join(" and "):cost?"this cost":"this use"}`:"";
       }};
   }
 
@@ -512,26 +608,53 @@ const InsightsPage=(()=>{
   // One line per model and kind, as thick as its spend. Names and amounts are plain text at its ends.
   const LINE=3,LIGHTS=7,LIGHT_MS=2300,LIGHT_GAP=170,TAIL=120;
   let light=null,lineFrame=0,hoverWork=false,fresh=true,flows=[],span=[0,0];
-  // What of a Haiku 5.5 figure was spent past 100K of context, where it costs more; null when none is known.
-  function haikuPast(o,s){
-    const mine=weight(s),g=narrowedBy(o.sels),rows=o.rows.filter(f=>longRow(f)&&/haiku\D*5\D?5/i.test(f.m)),v=rows.reduce((a,f)=>a+value(f)*mine(f)*g(f),0);
-    return v>0?fmt(v)+(floor(rows)?"+":""):null;
+  // Views of the bottom card that this range can fill. Tagged work comes first; without tags the agents are the work.
+  function views(){
+    const m=M(),agents=m.types?.some(t=>t!=="Your chats");
+    return !m.types||(m.tagged&&!agents)?["work"]:[...(m.tagged?["work"]:[]),"agents",...(m.runs.length?["runs"]:[])];
   }
-  function workPanel(w){
-    const m=M(),jobs=m.jobs,tagged=m.tagged,results=tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
-    const key=f=>f.m+"|"+f.k,edges=C.group(facts,key,value),byModel=C.group(facts,f=>f.m,value),byKind=C.group(facts,f=>f.k,value);
+  const viewNow=()=>{const all=views();return all.includes(bottom)?bottom:all[0];};
+  const tabsHTML=()=>{const all=views(),now=viewNow();return all.length<2?"":`<span class="i-tabs" role="group" aria-label="Show">${all.map(v=>`<button type="button" class="i-tab" data-i="view-${v}" aria-pressed="${v===now}">${v[0].toUpperCase()+v.slice(1)}</button>`).join("")}</span>`;};
+  function show(next){
+    if(next===viewNow())return;
+    bottom=next;
+    // Jobs do not say which agent did them, so a chosen agent can't go along to the work.
+    if(next==="work"){pins=pins.filter(p=>!["y","e"].includes(kindOfSel(p)));remember();}
+    draw(0);
+    const box=$('[data-sc="flow"]',root);if(box){box.scrollTop=0;scrolled(box);}
+    lists.delete("flow");
+  }
+  // The biggest runs, one line each. A run is whole, in the hour it began.
+  function runsPanel(){
+    const amount=x=>cost?x.usd:x.t,NAME={ok:["Done",""],mid:["Partial","yel"],bad:["Blocked","red"]},tagged=M().tagged;
+    const began=x=>{const d=new Date(x.at*1000);return M().hourly?clockLabel(d.getHours()):`${shortDate(d)}, ${clockLabel(d.getHours())}`;};
+    return {title:"Runs",cols:1,html:`<div class="ru${tagged?"":" nr"}"></div>`,say:()=>"",paint(){
+      flows=[];
+      const all=M().runs.filter(kept1()).sort((a,b)=>(amount(b)??-1)-(amount(a)??-1)),box=$(".ru",this.el);
+      rewrite(box,all.length?`<div class="hd"><span>Agent</span><span>Model</span>${narrow?"":`<span>Chat</span><span>Began</span>${tagged?"<span>Result</span>":""}`}<span class="amt">${cost?"Cost":"Tokens"}</span></div>`+all.slice(0,CAP).map((x,i)=>{
+        const v=amount(x),money=v==null?"unpriced":fmt(v)+(cost&&x.flags&3?"+":""),[name,tint]=NAME[C.ended(x)]||["No result","q"],other=cost?`${C.tokens(x.t)} tokens`:x.usd==null?"unpriced":C.usd(x.usd)+(x.flags&3?"+":"");
+        const second=narrow?[began(x),other,...(tagged?[name.toLowerCase()]:[])].join(", "):other;
+        return `<div tabindex="0" data-i="run-${i}" data-tip="${esc(chatName(x.c)+"\n"+second)}" aria-label="${esc([x.y,x.m,chatName(x.c),began(x),tagged?name:"",other,money].filter(Boolean).join(", "))}"><span>${esc(x.y)}</span><span style="color:${textOf(x.p)}">${esc(x.m||"")}</span>${narrow?"":`<span>${esc(chatName(x.c))}</span><span>${esc(began(x))}</span>${tagged?`<span class="${tint}">${name}</span>`:""}`}<b class="amt">${money}</b></div>`;}).join(""):"");
+      return !all.length?"No agent runs here":all.length>CAP?`${CAP} biggest of ${all.length.toLocaleString("en-US")} runs`:`${all.length} ${all.length===1?"run":"runs"}`;
+    }};
+  }
+  // by: "k" for kinds of work, "y" for who did it.
+  function workPanel(w,by="k"){
+    const agentView=by==="y",edge=agentView?"e":"r";
+    const m=M(),jobs=m.jobs,tagged=m.tagged,results=!agentView&&tagged&&jobs.length>=6,few=jobs.length<6,nar=narrow;
+    const key=f=>f.m+"|"+f[by],edges=C.group(facts,key,value),byModel=C.group(facts,f=>f.m,value),byKind=C.group(facts,f=>f[by],value);
     // A model or kind whose use is all unpriced has no amount to draw but keeps its block, marked "unpriced".
-    for(const f of facts)if(f.t>0)for(const[map,k]of [[byModel,f.m],[byKind,f.k]])if(!map.has(k))map.set(k,0);
+    for(const f of facts)if(f.t>0)for(const[map,k]of [[byModel,f.m],[byKind,f[by]]])if(!map.has(k))map.set(k,0);
     // By spend; work of no known kind comes last.
-    const rest=k=>k==="Other",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
+    const rest=k=>k==="Other"||k==="No label"||k==="Unnamed agents",order=map=>[...map].sort((a,b)=>rest(a[0])-rest(b[0])||b[1]-a[1]).map(x=>x[0]);
     const mo=order(byModel),ko=order(byKind);
-    // Column names stay put above the rows, which scroll once they are more than fit. A Haiku row with use past 100K has a second line.
+    // Column names stay put above the rows, which scroll once they are more than fit. A model that charged extra for long prompts has a second line.
     const rcol=results&&!nar&&w>=640,rows=Math.max(mo.length,ko.length),HEAD=20,bh=nar?34:22;
-    const pastRows=new Set(mo.filter(n=>haikuPast({rows:facts.filter(f=>f.m===n),sels:[]},"m:"+n))),more=pastRows.size*PAST,fits=!nar&&rows<=CAP;
+    const pastRows=new Set(mo.filter(n=>cost&&shows("extra")&&facts.reduce((a,f)=>a+(f.m===n?f.extra:0),0)>=.005)),more=pastRows.size*PAST,fits=!nar&&rows<=CAP;
     const pitch=nar?40:fits?Math.min(38,(more?VIEW-more:CAP*27)/rows):24,tall=names=>names.length*pitch+(names===mo?more:0),H=fits?more?VIEW:CAP*27:Math.max(tall(mo),tall(ko));
     // Agent counts get their own right-hand column; on a narrow page they share the amount's line, if it has room.
-    const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0;
-    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?Math.max(98,Math.round(w*.26)):142+cw,rw=rcol?ENDW+jw:0,x1=w-kw-(rw?rw+14:0);
+    const cw=m.agents&&!nar?84:0,jw=rcol&&jobs.some(j=>j.end&&j.t!=null)?JOBW:0,pr=agentView&&!nar&&m.runs.length>0;
+    const lw=nar?Math.max(112,Math.round(w*.3)):162,kw=nar?agentView?Math.max(120,Math.round(w*.38)):Math.max(98,Math.round(w*.26)):(agentView?190:142)+cw,rw=rcol?ENDW+jw:pr?RUNW:0,x1=w-kw-(rw?rw+14:0);
     // The shorter side sits centred against the longer one, or starts level with it when they scroll.
     const spots=new Map([mo,ko].map(names=>{let y=(H>VIEW?0:(H-tall(names))/2)+(pitch-bh)/2;return [names,new Map(names.map(n=>{const at=y;y+=pitch+(names===mo&&pastRows.has(n)?PAST:0);return [n,at];}))];}));
     const top=(names,n)=>spots.get(names).get(n),cy=(list,n)=>top(list,n)+bh/2;
@@ -548,40 +671,50 @@ const InsightsPage=(()=>{
     span=[lw,x1];
     const cx=(lw+x1)/2,line=(p,q)=>`M${lw} ${p}C${cx} ${p} ${cx} ${q} ${x1} ${q}`,wires=new Map(list.map(e=>[e.k,{...e,d:line(e.p,e.q)}]));
     // A floor's "+" sits in the gap beside the figures, so digits and names stay put. Without results the kinds end at the edge.
-    const hangs=t=>!nar&&(t==="m"||rcol);
+    const hangs=t=>!nar&&(t==="m"||rcol||pr);
     const block=(names,t,x,bw)=>names.map(n=>{
-      const y=top(names,n),name=n,own=facts.filter(f=>(t==="m"?f.m:f.k)===n),tail=t==="k"?cw:0,max=Math.floor((bw-tail-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
+      const y=top(names,n),name=n,own=facts.filter(f=>f[t]===n),tail=t==="m"?0:cw,max=Math.floor((bw-tail-(nar?0:unpriced(own)?72:floor(own)&&!hangs(t)?66:58))/7.2);
       // A narrow column too small for both keeps the count in the tooltip.
-      const agents=t==="k"&&m.agents&&(!nar||bw>=120)?`<text class="ct e2" x="${x+bw}" y="${y+(nar?32:16)}"></text>`:"";
+      const agents=t!=="m"&&m.agents&&(!nar||bw>=120)?`<text class="ct e2" x="${x+bw}" y="${y+(nar?32:16)}"></text>`:"";
       const tint=t==="m"&&providerOf(n)?` style="fill:${textOf(providerOf(n))}"`:"";
       return `<g class="lb" data-s="${t}:${esc(n)}"><rect class="hit" x="${x}" y="${y}" width="${bw}" height="${bh+(t==="m"&&pastRows.has(n)?PAST:0)}"/><text class="nn" x="${x}" y="${y+16}"${tint}>${esc(name.length>max?name.slice(0,max-1)+"…":name)}</text><text class="v${nar?"":" e2"}" x="${nar?x:x+bw-tail}" y="${y+(nar?32:16)}"></text>${t==="m"&&pastRows.has(n)?`<text class="x hp" x="${x}" y="${y+(nar?47:32)}"></text>`:""}${agents}</g>`;
     }).join("");
     // Lines soften into the text at both ends.
     const ink=p=>`url(#i-ink-${PROVIDERS.indexOf(p)+1})`;
     const inks=[null,...PROVIDERS].map((p,i)=>`<linearGradient id="i-ink-${i}" gradientUnits="userSpaceOnUse" x1="${lw}" x2="${x1}" y1="0" y2="0">${[[0,.15],[.16,1],[.84,1],[1,.15]].map(([at,o])=>`<stop offset="${at}" style="stop-color:${p?colorOf(p):"#98a3c7"};stop-opacity:${o}"/>`).join("")}</linearGradient>`).join("");
-    const heads=nar?"":[[0,"Model",""],[x1+10,"Work",""],...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join("")+(rcol?`<text class="x e2 rh" x="${w}" y="-10">Jobs with a result</text><line class="rule" x1="${w-ENDW}" x2="${w}" y1="-3.5" y2="-3.5"/>`:""),headLine=nar?"":svg(heads,w,HEAD);
+    const heads=nar?"":[[0,"Model",""],[x1+10,agentView?"Agent":"Work",""],...(pr?[[w,"Per run"," e2"]]:[]),...(jw?[[w-rw+jw-14,"Per job"," e2"]]:[]),...(rcol?ENDED.map(([name,,edge])=>[w-ENDW+edge,name," e2"]):[])].map(([x,name,cls])=>`<text class="x${cls}" x="${x}" y="11">${name}</text>`).join("")+(rcol?`<text class="x e2 rh" x="${w}" y="-10">Jobs with a result</text><line class="rule" x1="${w-ENDW}" x2="${w}" y1="-3.5" y2="-3.5"/>`:""),headLine=nar?"":svg(heads,w,HEAD);
     // Small flows are drawn first and fainter, so the big ones read at a glance.
-    const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="r:${esc(r.k)}" style="--o:${(.2+.8*Math.sqrt(r.v/big)).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
-      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,"k",x1+10,kw-10),w,H);
+    const flow=svg(`<defs>${inks}</defs>`+[...wires.values()].reverse().map(r=>`<g data-s="${edge}:${esc(r.k)}" style="--o:${Math.max(.07,(r.v/big)**.9).toFixed(2)}"><path class="gh" stroke="${ink(r.c)}" stroke-width="${thick(r.v).toFixed(2)}" d="${r.d}"/><path class="hit" d="${r.d}"/><path class="lt rb" data-r="${esc(r.k)}" stroke="${ink(r.c)}" d="${r.d}"/></g>`).join("")
+      +'<g class="i-fl" aria-hidden="true"></g>'+block(mo,"m",0,lw-10)+block(ko,by,x1+10,kw-10),w,H);
     // How each kind's jobs ended, in figures under the column names.
-    const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>j.k===k&&j.r===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
+    const count=(k,on)=>RESULT.map(r=>jobs.filter(j=>j.k===k&&C.ended(j)===r&&on(j)).length),tot=a=>a[0]+a[1]+a[2];
     const jobKinds=results?ko.filter(k=>tot(count(k,()=>true))):[];
     const found=on=>jobs.filter(j=>j.v&&on(j)).reduce((a,j)=>a.map((v,i)=>v+j.v[i]),[0,0,0]);
-    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px">${ENDED.map(([,color,edge])=>`<b class="${color}" style="right:${ENDW-edge}px"></b>`).join("")}${jw?`<em class="pj" style="right:${ENDW+14}px"></em>`:""}</div>`).join(""):"";
+    const resultRows=rcol?jobKinds.map(k=>`<div class="rs" data-s="k:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px">${ENDED.map(([,color,edge])=>`<b class="${color}" style="right:${ENDW-edge}px"></b>`).join("")}${jw?`<em class="pj" style="right:${ENDW+14}px"></em>`:""}</div>`).join(""):pr?ko.map(k=>`<div class="rs" data-s="y:${esc(k)}" style="top:${top(ko,k)}px;width:${rw}px"><em class="pj" style="right:0"></em></div>`).join(""):"";
     // Parts of an answer do not narrow jobs.
     const matches=sels=>{const g=narrowedBy(sels.filter(p=>kindOfSel(p)!=="x"));return j=>g(j)>0;};
     // A lead never reports a result, so it isn't one that is missing.
-    const each=(k,on)=>C.perJob(jobs.filter(j=>j.k===k&&(j.end||j.k!=="Lead")&&on(j)),cost),eachText=p=>p.value==null?"unpriced":fmt(p.value)+(p.atLeast?"+":"");
+    const jobsOf=(k,on)=>jobs.filter(j=>j.k===k&&(j.end||j.k!=="Lead")&&on(j)),each=(k,on)=>C.perJob(jobsOf(k,on),cost),eachText=p=>p.value==null?"unpriced":fmt(p.value)+(p.atLeast?"+":"");
     const jobText=p=>`${p.done} finished, ${p.failed} not${p.none?`, ${p.none} no result`:""}`;
+    // A price from under five finished jobs says little, so none is shown.
+    const enough=p=>p.done>=5;
+    // From 10 jobs with a result, what went to at least 3 that did not finish.
+    const lostText=(k,on,p)=>{
+      if(!shows("jobs")||p.done+p.failed<10)return "";
+      const x=C.unfinished(jobsOf(k,on),cost);
+      return x.n<3?"":`${fmt(x.value)}${x.atLeast?"+":""} of the total went to ${x.n} that didn't finish`;
+    };
     // Where more than a fifth of the jobs have no result, the figure rests on the others, so the page says so.
     const gaps=p=>p.none>.2*(p.done+p.failed+p.none);
     const SEVERITY=["serious","medium","minor"],problems=n=>n===1?"problem":"problems";
     const reviewText=(v,short)=>`${short?"":"Problems found: "}<span class="red">${v[0]} serious</span>, ${v[1]} medium, ${v[2]} minor`;
-    const counts=a=>[[a[0],"grn","done"],[a[1],"yel","to fix"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
+    const counts=a=>[[a[0],"grn","done"],[a[1],"yel","partial"],[a[2],"red","blocked"]].filter(x=>x[0]).map(([n,c,t])=>`<span class="${c}">${n} ${t}</span>`).join(", ");
+    // Beside the views a narrow line has room for two figures. Each row's tooltip has all three.
+    const brief=a=>nar&&views().length>1&&a[1]+a[2]?counts([a[0],0,0])+`${a[0]?", ":""}${a[1]+a[2]} not finished`.replace(a[0]?" finished":"",""):counts(a);
     return {
-      title:results?nar?w<340?"Work":"Models and work":"Models, work and results":tagged||nar||few?"Models and work":"Models and agents",cols:1,html:`${headLine}<div class="sc" data-sc="flow" style="height:${VIEW}px"><div class="wk">${flow}${resultRows}</div></div>`,
+      tabs:tabsHTML(),title:agentView?"Models and agents":results?nar?w<340?"Work":"Models and work":"Models, work and results":"Models and work",cols:1,html:`${headLine}<div class="sc" data-sc="flow" style="height:${VIEW}px"><div class="wk">${flow}${resultRows}</div></div>`,
       // How far a side moves for each pixel scrolled: the shorter one less, so both reach their ends together.
-      speed:(t,box)=>{const view=box.clientHeight,room=box.scrollHeight-view;return room>0?Math.max(0,tall(t==="k"?ko:mo)-view)/room:0;},
+      speed:(t,box)=>{const view=box.clientHeight,room=box.scrollHeight-view;return room>0?Math.max(0,tall(t===by?ko:mo)-view)/room:0;},
       follow(box){
         const shift=t=>+(box.scrollTop*(1-this.speed(t,box))).toFixed(1),dm=shift("m"),dk=shift("k");
         if(box.scrollHeight<=box.clientHeight||this.at===dm+"|"+dk)return;
@@ -589,71 +722,88 @@ const InsightsPage=(()=>{
         for(const e of $$(".lb",box))e.setAttribute("transform",`translate(0 ${e.dataset.s[0]==="m"?dm:dk})`);
         for(const e of $$(".rs",box))e.style.transform=`translateY(${dk}px)`;
         for(const r of wires.values())r.d=line(r.p+dm,r.q+dk);
-        for(const e of $$('g[data-s^="r:"]',box)){const r=wires.get(arg(e.dataset.s));for(const p of $$("path",e))p.setAttribute("d",r.d);}
+        for(const e of $$(`g[data-s^="${edge}:"]`,box)){const r=wires.get(arg(e.dataset.s));for(const p of $$("path",e))p.setAttribute("d",r.d);}
         for(const r of flows)r.d=wires.get(r.k).d;
         $$(".i-fl>g",box).forEach((e,i)=>{for(const p of $$("path",e))p.setAttribute("d",flows[i].d);});
       },
       say(s,short){
-        const t=kindOfSel(s);if(short&&t==="m")return haikuPast(own(s),s)?'<span class="pe">past 100K costs 5× as much</span>':"";if(!results||(t!=="k"&&t!=="r"))return "";
+        const t=kindOfSel(s);if(short&&t==="m")return extraSaid(own(s),s)?'<span class="pe">long prompts cost more</span>':"";if(!results||(t!=="k"&&t!=="r"))return "";
         const other=matches(own(s).sels),mine=weight(s),on=j=>other(j)&&mine(j)>0;
         const v=found(on),ended=t==="k"?counts(count(arg(s),other)):"";
         // The tooltip has room for one: the worst finding, or the worst way a job ended.
         if(short){
+          // A narrow page has no result columns, so the tooltip has all three.
+          if(nar&&ended)return ended;
           const p=t==="k"&&jw?each(arg(s),other):null;
           if(p?.done)return `${p.done} of ${p.done+p.failed} finished`;
           if(arg(s).split("|").pop()==="Review"&&tot(v)){const i=v.findIndex(Boolean);return `<span${i?"":' class="red"'}>${v[i]} ${SEVERITY[i]}</span> ${problems(v[i])}`;}
           if(t!=="k")return "";
           const n=count(arg(s),other),i=[2,1,0].find(x=>n[x]);
-          return i===undefined?"":`<span class="${["grn","yel","red"][i]}">${n[i]} ${["done","to fix","blocked"][i]}</span>`;
+          return i===undefined?"":`<span class="${["grn","yel","red"][i]}">${n[i]} ${["done","partial","blocked"][i]}</span>`;
         }
         return arg(s).split("|").pop()==="Review"&&tot(v)?`, found <span class="red">${v[0]} serious</span>, ${v[1]} medium, ${v[2]} minor`:ended&&", "+ended;
       },
       paint(g,kept){
-        const lit=C.group(facts,key,g),mm=C.group(facts,f=>f.m,g),kk=C.group(facts,f=>f.k,g);
-        // A partly chosen flow lights that share of its thickness.
+        const lit=C.group(facts,key,g),mm=C.group(facts,f=>f.m,g),kk=C.group(facts,f=>f[by],g);
+        // A partly chosen flow lights that share of its thickness, and is as bright as its share of the biggest chosen one.
+        const most=Math.max(...lit.values(),1e-9);
         for(const e of $$("[data-r]",this.el)){
           const r=wires.get(e.dataset.r),v=lit.get(e.dataset.r)||0;
+          if(kept)e.style.setProperty("--o",Math.max(.07,(v/most)**.9).toFixed(2));else e.style.removeProperty("--o");
           e.style.strokeWidth=(v?Math.min(thick(r.v),Math.max(.9,thick(r.v)*v/r.v)):0).toFixed(2);
         }
         const before=flows.map(r=>r.d).join();
         flows=C.rank(lit).filter(x=>x[1]>0&&wires.has(x[0])).slice(0,LIGHTS).map(([k])=>({...wires.get(k),w:thick(wires.get(k).v)}));
         if(hoverWork&&!play&&before!==flows.map(r=>r.d).join())pulse(Infinity);
         for(const e of $$(".lb",this.el)){
-          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,all=facts.filter(f=>(model?f.m:f.k)===n);
+          const id=e.dataset.s,n=arg(id),model=id[0]==="m",v=(model?mm:kk).get(n)||0,all=facts.filter(f=>f[model?"m":by]===n);
           e.classList.toggle("no",!v&&(kept||!unpriced(all)));
           const o=own(id),{money,more}=figure(o),agents=agentsOf(id,o),slot=$(".ct",e);
-          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);const p=!model&&jw?each(n,matches(o.sels)):null;
-          describe(e,money,more,[agents,p?.done?`${eachText(p)} per finished job, ${jobText(p)}`:""].filter(Boolean).join(", "));
+          $(".v",e).textContent=money+(more?"+":"");$(".v",e).setAttribute("dx",more&&hangs(id[0])?8:0);const p=!model&&jw?each(n,matches(o.sels)):null,run=!model&&pr?C.perRun(runsOf(id,o.sels),cost):null;
+          describe(e,money,more,[agents,p&&enough(p)?`${eachText(p)} per finished job, ${jobText(p)}`:"",p&&enough(p)?lostText(n,matches(o.sels),p):"",run?.value!=null?`${eachText(run)} per run`:""].filter(Boolean).join(", "));
           if(slot)slot.textContent=agents;
-          const line=$(".hp",e);if(line){const past=haikuPast(o,id);line.textContent=past?`${past} past 100K${nar?"":", at 5× rate"}`:"";if(past)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${past} of it past 100K of context, which costs 5 times as much`);}
+          const line=$(".hp",e);if(line){const extra=extraSaid(o,id),over=overOf(providerOf(n));line.textContent=extra?`${extra} extra over ${over}${nar||extra.length>4?"":" tokens"}`:"";if(extra)e.setAttribute("aria-label",`${e.getAttribute("aria-label")}, ${extra} of it extra, for prompts over ${over} tokens`);}
         }
-        const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>j.r===r&&on(j)).length);
+        const on=matches(pins),ended=RESULT.map(r=>jobs.filter(j=>C.ended(j)===r&&on(j)).length);
         for(const e of $$(".rs",this.el)){
-          const k=arg(e.dataset.s),c=count(k,on);
+          const k=arg(e.dataset.s),slot=$(".pj",e);
+          if(pr){
+            const list=runsOf(e.dataset.s,own(e.dataset.s).sels),p=C.perRun(list,cost),said=p.value!=null&&!partChosen();
+            slot.textContent=said?eachText(p):"";
+            if(said)slot.dataset.tip=`${eachText(p)} per run\n${p.n<p.of?`${p.n.toLocaleString("en-US")} of ${p.of.toLocaleString("en-US")} runs have a price`:"whole runs, by when they began"}`;else delete slot.dataset.tip;
+            e.classList.toggle("no",kept&&!kk.get(k));
+            continue;
+          }
+          // The same selections as the row's amount, so a sibling of a chosen kind keeps its results.
+          const here=matches(own(e.dataset.s).sels),c=count(k,here);
           e.classList.toggle("no",kept&&!tot(c));
           $$("b",e).forEach((q,i)=>{q.textContent=c[i].toLocaleString("en-US");q.classList.toggle("zero",!c[i]);});
-          const slot=$(".pj",e),p=slot&&each(k,on),priced=p&&p.done>0;
+          const p=slot&&each(k,here),priced=p&&enough(p);
           if(slot){
             slot.textContent=priced?eachText(p):"";slot.classList.toggle("part",priced&&gaps(p));
-            if(priced)slot.dataset.tip=`${eachText(p)} per finished job\n${jobText(p)}`;else delete slot.dataset.tip;
+            if(priced)slot.dataset.tip=`${eachText(p)} per finished job\n${lostText(k,here,p)||jobText(p)}`;else delete slot.dataset.tip;
           }
         }
         const a=C.rank(mm)[0],b=C.rank(kk)[0];
         this.el.style.setProperty("--gl",a&&providerOf(a[0])==="Codex"?"108 114 255":"232 129 63");
         if(!a)return "Nothing";
+        if(agentView){
+          const all=m.runs.filter(kept1()),none=all.filter(x=>!C.ended(x)).length,said=n=>n.toLocaleString("en-US");
+          if(all.length)return `${said(all.length)} ${all.length===1?"run":"runs"}${nar||!none?"":none===all.length?", no results recorded":`, ${said(none)} with no result recorded`}`;
+        }
         const work=pins.filter(p=>p[0]==="k"||p[0]==="r");
         const v=found(on),reviews=results&&work.length&&work.every(p=>p.endsWith("Review"))&&tot(v)>0;
         // The columns already say how jobs ended, so the head says what the reviews found.
-        const told=jobs.filter(j=>j.v&&on(j)).length,serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(j=>j.k))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
-        const said=[reviews?reviewText(v,narrow||open>0):serious?`${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} found <span class="red">${serious.toLocaleString("en-US")} serious</span> ${problems(serious)}`:"",
+        const told=jobs.filter(j=>j.v&&on(j)).length,asked=jobs.filter(j=>j.v&&j.r==="mid"&&on(j)).length,serious=rcol?v[0]:0,open=rcol&&m.ends?[...new Set(jobs.map(j=>j.k))].map(k=>each(k,on)).filter(gaps).reduce((a,p)=>a+p.none,0):0;
+        const said=[reviews?reviewText(v,narrow||open>0):rcol&&(serious||asked)?`<span tabindex="0" data-i="reviews" data-tip="Latest round of each review">${asked?`${asked.toLocaleString("en-US")} of ${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} asked for changes, `:`${told.toLocaleString("en-US")} ${told===1?"review":"reviews"} found `}${serious?`<span class="red">${serious.toLocaleString("en-US")} serious</span>`:"none serious"}</span>`:"",
           open?`<span tabindex="0" data-i="open-jobs" data-tip="${jw?"Per job leaves them out":"Nothing per job yet"}&#10;Some may still be running">${open.toLocaleString("en-US")} ${open===1?"job has":"jobs have"} no result</span>`:""].filter(Boolean);
         if(said.length)return said.join(", ");
-        if(results)return counts(ended)||"No finished jobs";
+        // The columns already add up to this.
+        if(results)return rcol&&tot(ended)?"":brief(ended)||"No finished jobs";
         if(!b)return "";
         if(pins.some(p=>p[0]==="m"))return `Mostly <b>${esc(b[0])}</b>`;
         if(nar)return `Mostly <b>${esc(a[0])}</b>`;
-        const doing=C.rank(C.group(facts.filter(f=>f.m===a[0]),f=>f.k,g))[0]?.[0];
-        return `Mostly <b>${esc(a[0])}</b>${doing&&doing!=="Other"?`, on ${esc(doing.toLowerCase())}`:""}`;
+        return `Mostly <b>${esc(a[0])}</b>`;
       }};
   }
   // ---- the light in the lines: a soft streak runs along each of the largest chosen flows, from model to work
@@ -747,6 +897,20 @@ const InsightsPage=(()=>{
     if(t.atLeast)return "at API prices, or more";
     return t.incomplete?"at API prices, incomplete":"at API prices";
   }
+  // How this month compares with the 30 days before, and why when one reason is most of it.
+  function changeHTML(){
+    const c=shows("change")?C.change(M(),cost):null;if(!c)return "";
+    const by=Math.round(Math.abs(c.by)*100),fell=c.by<0,units=cost&&c.tokens;
+    const said=by?`${fell?"down":"up"} <b>${by.toLocaleString("en-US")}%</b>${units?narrow?" tokens":" in tokens":""}`:"level with before";
+    const tip=`30 days before: ${c.tokens?C.tokens(c.was)+" tokens":C.usd(c.was)}\n${units?"tokens, as some use has no full price":c.tokens?"tokens of every shown provider":"both periods use today's prices"}`;
+    return `<span class="chg" tabindex="0" data-i="change" data-tip="${esc(tip)}">, ${said}${c.cause&&!narrow?`<span class="why">, mostly ${c.cause}</span>`:""}</span>`;
+  }
+  // The notes beside the total come first: the reason goes when they don't fit, then the change.
+  function fitChange(hl){
+    if(narrow||!$(".chg",hl))return;
+    const tight=()=>[hl,...$$(".i-note",hl)].some(e=>e.scrollWidth>e.clientWidth+1);
+    for(const q of [".why",".chg"]){if(!tight())return;$(q,hl)?.remove();}
+  }
   function count(to,plus){
     const from=shown;
     // A redraw part way through a count keeps counting into the new figure.
@@ -813,7 +977,7 @@ const InsightsPage=(()=>{
     const kept=pins.length>0,one=pins.length===1?pins[0]:null,w=narrowedBy(pins),g=kept?f=>value(f)*w(f):value,lit=C.group(facts,f=>f.p,g),base=C.group(facts,f=>f.p,value),v=C.sum(lit);
     root.classList.toggle("sel",kept);root.classList.toggle("kept",kept);
     const heads={};
-    for(const id in panels){const head=panels[id].paint(g,kept);heads[id]=one&&OWN[kindOfSel(one)]===id?place(one,id):head;}
+    for(const id in panels){const head=panels[id].paint(g,kept);heads[id]=one&&one!==LIMITS&&OWN[kindOfSel(one)]===id?place(one,id):head;}
     const due=!play||performance.now()-headAt>240;if(due)headAt=performance.now();
     if(due)for(const id in heads){panels[id].a=heads[id];head(id);}
     $$(".i-sp i",root).forEach((e,i)=>{$("u",e).style.width=(lit.get(providers[i])||0)/(base.get(providers[i])||1)*100+"%";});
@@ -829,7 +993,8 @@ const InsightsPage=(()=>{
     $$(".i-px [data-s]",root).forEach((e,i)=>e.setAttribute("aria-label",[PART[i],partSaid(i,true)].filter(Boolean).join(", ")));
     const me=new Set(pins);
     for(const p of pins){
-      if(p[0]==="r"){const[m,k]=arg(p).split("|");me.add("m:"+m);me.add("k:"+k);}
+      if(p[0]==="r"||p[0]==="e"){const[m,k]=arg(p).split("|");me.add("m:"+m);me.add((p[0]==="r"?"k:":"y:")+k);}
+      if(p===LIMITS)for(const i of view.limits.keys())me.add("b:"+i);
     }
     $$("[data-s]",root).forEach(e=>e.classList.toggle("me",me.has(e.dataset.s)));
     const shownValues=providers.map(p=>lit.get(p)||0),both=providers.length===2&&cost&&shownValues.every(x=>x>=10);
@@ -842,8 +1007,9 @@ const InsightsPage=(()=>{
     const tail=kept
       // A narrow line has no room for the names beside the total, so they and the note go under it.
       ?`${share}${narrow?`<span class="i-sel">${name}${part}</span>`:part+name}${clear}`
-      :`<span class="i-unit">${esc(unit(facts))}</span>${note()}${planHTML()}`;
+      :`<span class="i-unit">${esc(unit(facts))}${changeHTML()}</span>${note()}${planHTML()}`;
     hl.innerHTML=`<b>${empty?"No match":unknown?"unpriced":fmt(v)+(more?"+":"")}</b>`+(empty?'<span>No usage has all of these</span>':"")+tail;
+    if(!kept)fitChange(hl);
     if(empty){cancelAnimationFrame(countFrame);countFrame=0;shown=0;}else if(!unknown)count(v,more?"+":"");
     // What the pointer is on may be gone, or a price may have nothing left to say.
     if(hovered)hovered.isConnected&&(hovered.dataset.s!=null||hovered.dataset.tip!=null)?tipShow():over(null);
@@ -858,7 +1024,7 @@ const InsightsPage=(()=>{
     const suffix=n%100>10&&n%100<14?"th":["th","st","nd","rd"][n%10]||"th",what={b:M().hourly?" hour":" day",s:" part of a day",c:" chat",q:" part of the day"}[t],word="sq".includes(t)?"busiest":"biggest";
     const lead=n===1?`<b>${word[0].toUpperCase()+word.slice(1)}</b>`:`<b>${n}${suffix}</b> ${word}`;
     const extra=panels[id].say?.(s)||"";
-    return lead+what+(t==="c"?narrow?", "+extra.replace("Size","size"):"":extra);
+    return lead+what+(t==="c"&&!narrow?"":extra);
   }
   const head=(id,html)=>{const a=panels[id]?.el&&$(".i-a",panels[id].el);if(a)rewrite(a,html??panels[id].a??"");};
   // The pointer or keyboard preview of one item: its own figures in one small tooltip. Nothing else changes.
@@ -868,7 +1034,7 @@ const InsightsPage=(()=>{
     const extra=(panels[item.closest(".i-p")?.dataset.id]?.say?.(s,true)||"").replace(/^, /,"");
     // A count already beside the row is not said again, and a part of an answer shows its own share.
     const agents=item.classList.contains("rs")||$(".ct",item)?.textContent?"":agentsOf(s,o);
-    const said=part?partSaid(+arg(s)):"",name=label(s),figureText=money+(more?"+":""),facts=said?[esc(said)]:[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",part?PART_FACT[+arg(s)]+($(".sh,.brk",item)?", drawn short":""):"",agents,extra].filter(Boolean).slice(0,2);
+    const said=part?partSaid(+arg(s)):"",name=label(s),figureText=money+(more?"+":""),facts=said?[esc(said)]:[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",narrow&&kindOfSel(s)==="k"?extra:"",part?PART_FACT[+arg(s)]+($(".sh,.brk",item)?", drawn short":""):"",agents,extra].filter((x,i,all)=>x&&all.indexOf(x)===i).slice(0,2);
     // A tooltip that only says what the item already shows is left out.
     if(!facts.length&&item.textContent.includes(name)&&item.textContent.includes(figureText))return "";
     return tipMarkup(name,figureText,facts);
@@ -882,7 +1048,7 @@ const InsightsPage=(()=>{
   function tipPlace(){
     const tip=root&&$(".i-tip",root);if(!tip||tip.hidden||!hovered)return;
     const page=root.getBoundingClientRect(),scale=root.offsetWidth?page.width/root.offsetWidth:1,box=hovered.getBoundingClientRect();
-    const line=tipAt&&hovered.dataset.s?.startsWith("r:"),x=((tipAt?tipAt.x:box.left+box.width/2)-page.left)/scale;
+    const line=tipAt&&/^[re]:/.test(hovered.dataset.s||""),x=((tipAt?tipAt.x:box.left+box.width/2)-page.left)/scale;
     const top=((line?tipAt.y:box.top)-page.top)/scale,bottom=((line?tipAt.y+12:box.bottom)-page.top)/scale;
     const w=tip.offsetWidth,h=tip.offsetHeight,min=(host.scrollTop||0)-root.offsetTop;
     let left=x-w/2,y=top-h-6;
@@ -912,10 +1078,10 @@ const InsightsPage=(()=>{
     const box=el.closest(".sc"),scale=root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1,t=kindOfSel(el.dataset.s);
     const off=(view,e,pad)=>{const a=view.getBoundingClientRect(),b=e.getBoundingClientRect();return (b.top<a.top?b.top-a.top-3:Math.max(0,b.bottom+pad*scale-a.bottom))/scale;};
     if(box){
-      const row=t==="r"?$$(".lb",box).find(e=>e.dataset.s==="m:"+arg(el.dataset.s).split("|")[0])||el:el,speed=box.dataset.sc==="flow"?panels.work.speed(t,box):1,by=off(box,row,15);
+      const row=t==="r"||t==="e"?$$(".lb",box).find(e=>e.dataset.s==="m:"+arg(el.dataset.s).split("|")[0])||el:el,speed=box.dataset.sc==="flow"?panels.work.speed(t,box):1,by=off(box,row,15);
       if(by&&speed){box.scrollTop+=by/speed;scrolled(box);ours=[box,box.scrollTop];}
     }
-    const by=t==="r"?0:off(host,el,4);if(by)host.scrollTop+=by;
+    const by=t==="r"||t==="e"?0:off(host,el,4);if(by)host.scrollTop+=by;
   }
   function roving(el){
     $$("[data-s]:not(.rs)",el).forEach((e,i)=>{e.setAttribute("tabindex",i?"-1":"0");e.setAttribute("role","button");e.setAttribute("aria-label",label(e.dataset.s));});
@@ -1019,7 +1185,10 @@ const InsightsPage=(()=>{
     pins=C.toggle(pins,s);remember();
     const box=target?.getBoundingClientRect?.();
     if(box)wave={t:performance.now(),x:box.left+box.width/2,y:box.top+box.height/2};
+    const lost=target&&target===document.activeElement;
     paint();wakeLight();relight();
+    // The limit note is replaced by its figures, so the focus moves on to the chip.
+    if(lost&&!target.isConnected&&!root.contains(document.activeElement))$(".i-chip",root)?.focus();
   }
   // A kept day stays the same day when the data moves under it. An hour never turns into a day, nor a day into an hour.
   function remember(){hourlyPins=M().hourly;stamps=new Map(pins.filter(p=>C.dim(p)==="b").map(p=>[p,bucketDate(parseInt(arg(p),10))?.getTime()]));}
@@ -1028,6 +1197,8 @@ const InsightsPage=(()=>{
     pins=pins.flatMap(p=>{
       const t=kindOfSel(p);let s=p;
       if(t==="t")return [];
+      if(p===LIMITS)return !M().hourly&&view.limits.size&&shows("limits")&&valid(p)?[p]:[];
+      if(["y","e"].includes(t)&&viewNow()==="work")return [];
       if(t==="b"||t==="s"){
         const i=hourlyPins!==M().hourly?-1:M().buckets.findIndex(b=>b.date.getTime()===stamps.get(p));
         if(i<0)return [];
@@ -1051,6 +1222,7 @@ const InsightsPage=(()=>{
       if(play){stop();if(all||(!other&&!item))return;}
       if(all){clearPins();return;}
       if(chip){drop(+chip.dataset.drop,chip);return;}
+      if(other?.dataset.i?.startsWith("view-")){show(other.dataset.i.slice(5));return;}
       if(other)return;
       if(drag===2){drag=0;return;}
       if(item){const s=event.pointerType==="touch"&&item.dataset.s[0]==="s"?"b:"+parseInt(arg(item.dataset.s),10):item.dataset.s;pick(s,item);}
@@ -1101,7 +1273,7 @@ const InsightsPage=(()=>{
 
   // ---- draw
   const TIPBOX='<div class="i-tip" role="tooltip" aria-hidden="true" hidden></div>';
-  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h"><span class="t">${esc(p.title)}</span><span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
+  const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h">${p.tabs||`<span class="t">${esc(p.title)}</span>`}<span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
   function skeleton(){
     const blank=(id,title,full)=>panel(id,{title,html:""},full);
     return `<div class="iw loading" aria-busy="true"><div class="i-hero dash-hero dash-hero-loading"><div class="i-hl"><b class="i-blank" aria-hidden="true"></b></div></div><div class="i-g">${blank("days","Each day")}${blank("chats","Chats")}${blank("work","Models, work and results",true)}</div></div>`;
@@ -1131,7 +1303,7 @@ const InsightsPage=(()=>{
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
-    panels={days:daysPanel(half),chats:full?chatsPanel():chatsOff(),work:full?workPanel(w):modelsOff()};
+    panels={days:daysPanel(half),chats:full?chatsPanel():chatsOff(),work:!full?modelsOff():viewNow()==="runs"?{...runsPanel(),tabs:tabsHTML()}:workPanel(w,viewNow()==="agents"?"y":"k")};
     const values=C.group(facts,f=>f.p,value);
     partBase=full?PART.map((_,i)=>facts.reduce((a,f)=>a+value(f)*C.weight("x:"+i,cost)(f),0)):[0,0,0];
     const bar=(cls,s,flex,color,extra="")=>`<i ${s?`data-s="${esc(s)}" `:""}style="flex:${flex} 1 0;--c:${color}"><u></u>${extra}</i>`;
@@ -1174,7 +1346,7 @@ const InsightsPage=(()=>{
   // The same note after a redraw; the history line's own words move on with every read.
   const refocusHint=text=>{const all=$$("[data-tip]",root);(all.find(e=>e.dataset.tip===text)||$(".i-hist",root))?.focus();};
   // Everything a drawing depends on besides the decoded model itself.
-  const keyOf=(v,notes=v.notes)=>JSON.stringify([v.mode,v.range,v.cost,v.loading,notes,v.prices,v.limits,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
+  const keyOf=(v,notes=v.notes)=>JSON.stringify([v.mode,v.range,v.cost,v.loading,notes,v.prices,v.limits,v.limitInfo,v.show,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
   function render(el,next,how=0){
     if(host!==el){host=el;drawn=null;observer?.disconnect?.();bind(el);}
     const metricChanged=cost!==next.cost;
@@ -1210,7 +1382,7 @@ const InsightsPage=(()=>{
     if(play){cancelAnimationFrame(play);play=0;}
     kept=[];
     cancelAnimationFrame(lightFrame);lightFrame=0;cancelAnimationFrame(countFrame);countFrame=0;
-    pins=[];stamps=new Map();lists=new Map();hovered=null;pointer=null;wave=null;shown=0;
+    pins=[];bottom="";stamps=new Map();lists=new Map();hovered=null;pointer=null;wave=null;shown=0;
   }
   // ---- the header's and Settings' tooltips: the page's own look, under the control (above when there is no room)
   function chromeTips(view){
@@ -1313,10 +1485,11 @@ const InsightsPage=(()=>{
     const names=[...new Set([...PLAN_PROVIDERS,...policies.map(row=>row.name)])];
     const policyNote=state.policy?.policyFile==="malformed"?'<p class="dash-setting-note">Policy file ignored; defaults in use</p>':"";
     const providers=`<section class="dash-settings-group dash-providers-group" aria-label="Providers"><h2>Providers</h2>${names.map(providerRow).join("")}${policyNote}${error(state.planError)}</section>`;
+    const insights=`<section class="dash-settings-group" aria-label="Insights"><h2>Insights</h2>${INSIGHT_SWITCHES.map(([id,name])=>rowHTML(name,"",segment(name,[["on","On"],["off","Off"]].map(([value,label])=>`<button type="button" data-dashboard-insight="${id}" data-value="${value}" aria-pressed="${insightOn(id)===(value==="on")}">${label}</button>`).join("")))).join("")}</section>`;
     const versionNote=typeof state.identity?.version==="string"?`v${esc(state.identity.version)}`:state.settingsLoaded?"Version unavailable":"";
     const debugPanel=`<div class="dash-debug-panel"${state.debugReport?"":" hidden"}><p class="dash-setting-note">No chat text, file paths, account details or tokens.</p><textarea class="dash-debug-text" id="dash-debug-report" readonly spellcheck="false" aria-label="Debug report text" rows="12">${esc(state.debugReport||"")}</textarea><div class="dash-debug-actions"><button class="dash-action" data-dashboard-action="debug-copy">Copy</button><button class="dash-action" data-dashboard-action="debug-issue">Open GitHub issue</button><button class="dash-action" data-dashboard-action="debug-close">Close</button></div></div><p class="dash-status${state.debugError?" error":""}" id="dash-debug-status" role="status">${esc(state.debugStatus||"")}</p>`;
     const more=`<section class="dash-settings-group dash-reset-group dash-debug-group" aria-label="More"><h2>More${versionNote?`<span class="dash-h2-note">${versionNote}</span>`:""}</h2>${rowHTML("Resets, Claude and history",esc(resetActionSummary()),`<button class="dash-action" data-dashboard-action="reset-settings-manage">Open</button>`)}${error(state.manageError)}${rowHTML("Report a bug","",`<button class="dash-action" data-dashboard-action="debug-preview">Preview report</button>`)}${debugPanel}</section>`;
-    return `<div class="dash-settings-columns">${status}${widget}${providers}${more}</div>`;
+    return `<div class="dash-settings-columns">${status}${widget}${providers}${insights}${more}</div>`;
   }
   const DEBUG_ISSUE_URL="https://github.com/apratxxm/branchglance/issues/new?template=bug_report.yml";
   const DEBUG_TITLE="# Branchglance debug report";
@@ -1373,6 +1546,11 @@ const InsightsPage=(()=>{
   const DASHBOARD_HEIGHT=583,COMPACT_DASHBOARD_HEIGHT=478;
   const hiddenChats=()=>{try{const value=JSON.parse(localStorage.getItem("tokenTrackerRunwayHiddenChats")||"[]");return Array.isArray(value)?value:[];}catch{return [];}};
   const plainModelName=raw=>modelName(raw).replace(/\s*·\s*long context$/i,"");
+  // The figures Insights adds to its totals, each with a switch in Settings. Kept here as well when storage is blocked.
+  const INSIGHT_SWITCHES=[["change","Change from the 30 days before"],["weeks","How full plan weeks get"],["limits","Limit days against other days"],["extra","Extra cost of long prompts"],["jobs","Cost of unfinished jobs"]],switched={};
+  const insightOn=id=>switched[id]??readPref(`branchglanceInsights.${id}`,"on")!=="off";
+  const insightShows=()=>Object.fromEntries(INSIGHT_SWITCHES.map(([id])=>[id,insightOn(id)]));
+  function setInsight(id,on){if(!INSIGHT_SWITCHES.some(x=>x[0]===id))return;if(writePref(`branchglanceInsights.${id}`,on?"on":"off"))delete switched[id];else switched[id]=on;state.settingsRenderKey="";render();}
   const planPrices=()=>Object.fromEntries(PLAN_PROVIDERS.map(name=>[name,planPrice(name)]));
   const RECHECK_AFTER=15*60000,READ_FAILURE_SHOWN=24*3600000;
   // A server that does not send verifyingSince keeps the old rule: any open re-check.
@@ -1426,8 +1604,8 @@ const InsightsPage=(()=>{
       if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",short:["Only one figure per day"],title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
       if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",title:"The daily fallback has no model totals for a shorter window."});
     }
-    const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map();
-    return state.lastView={M,mode,range,limits,notes,cost:state.metric==="cost",prices:planPrices()};
+    const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map(),limitInfo=InsightsCore.limitInfo(usageReady?state.insights.limitDays:null,M);
+    return state.lastView={M,mode,range,limits,limitInfo,show:insightShows(),notes,cost:state.metric==="cost",prices:planPrices()};
   }
   // Unknown cost is never shown as zero, so Cost is offered only when something shown carries a price.
   const usedFacts=()=>(pageView()?.M.facts||[]).filter(fact=>fact.t>0);
@@ -1451,7 +1629,7 @@ const InsightsPage=(()=>{
       // Compare what the page shows: ingestion stamps move on every read without changing a figure.
       // The window's edges move on every fetch; only a quarter hour can move a bar or a date.
       const rg=value.range||{},edges=[rg.name,rg.start,Math.floor(rg.localStart/900),Math.floor((rg.end-1)/900)];
-      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected,value.agents,value.breaks,rechecking(coverage)]);
+      key=JSON.stringify([range,edges,value.rows,value.jobs,value.chats,value.models,value.kinds,value.tagged,value.pricingVersion,value.service?.state,coverage.status,coverage.observedFrom,coverage.gapCount,coverage.unknownUsageRecords,coverage.readFailures,coverage.providersNotCollected,value.agents,value.breaks,value.agentTypes,value.runs,value.previous,rechecking(coverage)]);
       if(value.service?.state==="error")history="paused";
     }else{
       const reason=String(value?.error||"");
@@ -1611,12 +1789,12 @@ const InsightsPage=(()=>{
     // While the window is still growing, new data waits: drawing it then would stall the movement.
     const held=state.holdUntil-Date.now();
     if(held>0&&state.tab==="insights"){if(state.holdTimer==null)state.holdTimer=setTimeout(()=>{releaseHold();render();},held);syncSize();return;}
-    const insightsKey=[state.version,state.ledgerVersion,state.history,state.source,state.range,state.metric,state.tab,clockPref(),JSON.stringify(planPrices()),hiddenChats().join(),state.loadError,state.insights?"":state.loading].join("|");
+    const insightsKey=[state.version,state.ledgerVersion,state.history,state.source,state.range,state.metric,state.tab,clockPref(),JSON.stringify([planPrices(),insightShows()]),hiddenChats().join(),state.loadError,state.insights?"":state.loading].join("|");
     if(insightsKey!==state.renderKey){state.renderKey=insightsKey;drawInsights();}
     const settings=$("#dashboard-settings");
     if(settings&&state.tab==="settings"){
       const settingsKey=[state.source,JSON.stringify(state.policy),state.identity?.version,state.identity?.build,state.settingsLoaded,state.settingsStatus,state.settingsBusy,state.settingsError,state.planError,state.manageError,state.inspectionMessage,state.lock?.revision,state.keepOpen?.keepOpenRevision,state.inspection?.choice,state.inspection?.status,readPref("branchglanceClockFormat","12"),state.monitors.map(m=>`${m.id}:${m.label}:${m.selected}`).join("|")].join("|");
-      if(settingsKey!==state.settingsRenderKey){const focus=document.activeElement,selector=focus?.dataset?.dashboardAction?`[data-dashboard-action="${focus.dataset.dashboardAction}"]`:focus?.dataset?.dashboardProviderDisplay?`[data-dashboard-provider-display="${focus.dataset.dashboardProviderDisplay}"][data-provider-name="${focus.dataset.providerName}"]`:focus?.dataset?.dashboardClock?`[data-dashboard-clock="${focus.dataset.dashboardClock}"]`:focus?.dataset?.dashboardLock?`[data-dashboard-lock="${focus.dataset.dashboardLock}"]`:focus?.dataset?.dashboardPlan?`[data-dashboard-plan="${focus.dataset.dashboardPlan}"]`:focus?.dataset?.inspectionHotkey?`[data-inspection-hotkey="${focus.dataset.inspectionHotkey}"]`:null,oldGroup=settings.querySelector(".dash-reset-group");state.settingsRenderKey=settingsKey;const template=document.createElement("template");template.innerHTML=settingsHTML();const newGroup=template.content.querySelector(".dash-reset-group"),src=group=>group?.querySelector("iframe.reset-embed")?.getAttribute("src");
+      if(settingsKey!==state.settingsRenderKey){const focus=document.activeElement,selector=focus?.dataset?.dashboardInsight?`[data-dashboard-insight="${focus.dataset.dashboardInsight}"][data-value="${focus.dataset.value}"]`:focus?.dataset?.dashboardAction?`[data-dashboard-action="${focus.dataset.dashboardAction}"]`:focus?.dataset?.dashboardProviderDisplay?`[data-dashboard-provider-display="${focus.dataset.dashboardProviderDisplay}"][data-provider-name="${focus.dataset.providerName}"]`:focus?.dataset?.dashboardClock?`[data-dashboard-clock="${focus.dataset.dashboardClock}"]`:focus?.dataset?.dashboardLock?`[data-dashboard-lock="${focus.dataset.dashboardLock}"]`:focus?.dataset?.dashboardPlan?`[data-dashboard-plan="${focus.dataset.dashboardPlan}"]`:focus?.dataset?.inspectionHotkey?`[data-inspection-hotkey="${focus.dataset.inspectionHotkey}"]`:null,oldGroup=settings.querySelector(".dash-reset-group");state.settingsRenderKey=settingsKey;const template=document.createElement("template");template.innerHTML=settingsHTML();const newGroup=template.content.querySelector(".dash-reset-group"),src=group=>group?.querySelector("iframe.reset-embed")?.getAttribute("src");
         // Moving an iframe in the DOM reloads it, so a mounted reset form stays where it is and only its siblings are replaced.
         if(oldGroup&&newGroup&&src(oldGroup)&&src(oldGroup)===src(newGroup)){const keep=oldGroup.parentNode,nodes=[...newGroup.parentNode.childNodes],at=nodes.indexOf(newGroup);[...keep.childNodes].forEach(node=>{if(node!==oldGroup)node.remove();});oldGroup.before(...nodes.slice(0,at));oldGroup.after(...nodes.slice(at+1));}
         else settings.replaceChildren(template.content);
@@ -1699,6 +1877,7 @@ const InsightsPage=(()=>{
     const hotkey=event.target?.closest?.("[data-inspection-hotkey]");if(hotkey){setInspectionHotkey(hotkey.dataset.inspectionHotkey);return;}
     const tab=event.target?.closest?.("[data-dashboard-tab]");if(tab){selectTab(tab.dataset.dashboardTab);return;}
     if(event.target?.closest?.("#dashboard-refresh")){void loadInsights();return;}
+    const figure=event.target?.closest?.("[data-dashboard-insight]");if(figure){setInsight(figure.dataset.dashboardInsight,figure.dataset.value==="on");return;}
     const clock=event.target?.closest?.("[data-dashboard-clock]");if(clock){setClockFormat(clock.dataset.dashboardClock);return;}
     const hold=event.target?.closest?.("[data-dashboard-lock]");if(hold){void setHoldPosition(hold.dataset.dashboardLock==="on");return;}
     const display=event.target?.closest?.("[data-dashboard-provider-display]");if(display){setProviderDisplay(display.dataset.providerName,display.dataset.dashboardProviderDisplay);return;}

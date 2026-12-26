@@ -459,7 +459,7 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
     { value: 6, done: 2, failed: 1, none: 1, atLeast: false }, "a failed try is paid for by the finished ones; no result is left out");
   assert.equal(IC.perJob([job("finished", 2), job("finished", 4), job("unfinished", 6)], false).value, 150);
   assert.deepEqual(IC.perJob([job("finished", 2), job("finished", null, null)], true),
-    { value: 2, done: 1, failed: 0, none: 0, atLeast: false }, "a job without recorded use is on neither side");
+    { value: 2, done: 2, failed: 0, none: 0, atLeast: false }, "a job without recorded use is counted but adds nothing to the average");
   assert.deepEqual(IC.perJob([job("finished", 2), job("finished", null)], true), { value: 1, done: 2, failed: 0, none: 0, atLeast: true });
   assert.equal(IC.perJob([job("finished", 2, 100, 1)], true).atLeast, true, "partly priced is a floor");
   assert.deepEqual(IC.perJob([job("finished", null)], true), { value: null, done: 1, failed: 0, none: 0, atLeast: false }, "unpriced is never $0");

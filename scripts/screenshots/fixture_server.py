@@ -24,7 +24,7 @@ BREAKDOWN_MODELS = [["Claude", "claude-opus-5-6"], ["Claude", "claude-sonnet-5-6
                     ["Codex", "gpt-6.2-sol"], ["Codex", "gpt-6.1-terra"]]
 BREAKDOWN_KINDS = ["lead", "build", "review", "research", "check", "other"]
 BREAKDOWN_COLUMNS = ["h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf", "type"]
+                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf", "type", "extra"]
 JOB_COLUMNS = ["h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
                "cost", "tokens", "flags", "end"]
 BREAK_COLUMNS = ["h", "model", "kind", "chat", "past", "tokens", "cost", "count"]
@@ -284,31 +284,51 @@ def breakdown(range_name="30d", variant="full", now=None):
         if variant == "few":
             jobs = jobs[:3]
 
-    # Agent types: a provider's own chats are main; subagents are not main, and Codex ones have no name.
-    def agent_type(provider, chat):
-        if chats[chat]["group"] != "agents":
-            return (provider, None, True)
-        return (provider, "Scout", False) if provider == "Claude" else (provider, None, False)
+    # Agent types: the lead work of a chat is main; the rest is its agents, and Codex ones have no name.
+    names = {"build": "Builder", "review": "Reviewer", "research": "Scout", "check": "Test runner"}
 
-    pairs = {(BREAKDOWN_MODELS[row[1]][0], row[3]) for row in rows} | {(job[1], job[4]) for job in jobs}
-    types = sorted({agent_type(provider, chat) for provider, chat in pairs},
+    def agent_type(provider, chat, kind):
+        if BREAKDOWN_KINDS[kind] == "lead" and chats[chat]["group"] != "agents":
+            return (provider, None, True)
+        return (provider, names.get(BREAKDOWN_KINDS[kind]) if provider == "Claude" else None, False)
+
+    # What the long prompts among a row's requests cost more than the model's own price: part of the row's cost.
+    def extra(row):
+        cost = row[9:12]
+        if None in cost:
+            return None
+        if row[1] == 2:
+            return round(sum(cost) * .8) if row[4] == 1 else 0
+        return round(cost[0] / 3 + (cost[1] + cost[2]) / 2) if row[1] == 4 and row[0] % 5 == 0 else 0
+
+    pairs = ({(BREAKDOWN_MODELS[row[1]][0], row[3], row[2]) for row in rows}
+             | {(job[1], job[4], job[3]) for job in jobs})
+    types = sorted({agent_type(*pair) for pair in pairs},
                    key=lambda value: (not value[2], value[0], value[1] or ""))
     type_index = {value: index for index, value in enumerate(types)}
-    rows = [row + [type_index[agent_type(BREAKDOWN_MODELS[row[1]][0], row[3])]] for row in rows]
-    agents = [entry + [type_index[agent_type(BREAKDOWN_MODELS[entry[2]][0], entry[1])]] for entry in agents]
+    rows = [row + [type_index[agent_type(BREAKDOWN_MODELS[row[1]][0], row[3], row[2])], extra(row)] for row in rows]
+    agents = [entry + [type_index[agent_type(BREAKDOWN_MODELS[entry[2]][0], entry[1], entry[3])]] for entry in agents]
 
-    # Agent runs: rows and jobs that ran in an agent chat. Untagged runs have no result or end.
-    runs = []
+    # Agent runs: each agent above once per provider, whole, in the hour it began. The recorded jobs give the first
+    # runs of their kind a result.
+    parts = {}
     for row in rows:
-        if chats[row[3]]["group"] == "agents":
-            parts = row[9:12]
-            cost = None if None in parts else sum(parts)
-            runs.append([row[0], BREAKDOWN_MODELS[row[1]][0], row[1], row[2], row[3], row[16], cost,
-                         row[6] + row[7] + row[8], row[12], None, None, False])
+        if not types[row[16]][2]:
+            slot = (row[0] // 7 + row[1]) % 4
+            parts.setdefault((row[3], row[2], slot, row[16]), []).append(row)
+    results = {}
     for job in jobs:
-        if job[2] is not None and job[10] is not None and chats[job[4]]["group"] == "agents":
-            runs.append([job[0], job[1], job[2], job[3], job[4], type_index[agent_type(job[1], job[4])],
-                         job[9], job[10], job[11], job[5], job[12], True])
+        if job[2] is not None and job[12] is not None:
+            results.setdefault((job[1], job[3]), []).append((job[5], job[12]))
+    runs = []
+    for (chat, kind, _, type_), mine in sorted(parts.items()):
+        biggest = max(mine, key=lambda row: sum(row[6:9]))
+        provider, costs = types[type_][0], [value for row in mine for value in row[9:12]]
+        waiting = results.get((provider, kind))
+        result, ended = waiting.pop(0) if waiting else (None, None)
+        runs.append([min(row[0] for row in mine), provider, biggest[1], kind, chat, type_,
+                     None if None in costs else sum(costs), sum(sum(row[6:9]) for row in mine),
+                     max(row[12] for row in mine), result, ended, ended is not None])
     runs.sort(key=lambda run: (run[0], run[1], run[2], run[3], run[4], run[5], run[11]))
 
     # The 30 days before a 30-day range: about 18% less cost and 19% fewer tokens (fictional).
