@@ -807,7 +807,10 @@ class CodexAppServer:
                 responses[4] = {"error": str(exc)}
         finally:
             if proc.stdin:
-                proc.stdin.close()
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass  # an unsent request; the process still has to be waited for
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:

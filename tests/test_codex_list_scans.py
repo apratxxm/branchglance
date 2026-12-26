@@ -2,6 +2,7 @@
 import json
 import queue
 import sqlite3
+import threading
 
 import pytest
 
@@ -104,11 +105,36 @@ def test_a_list_that_always_fails_keeps_the_limits(monkeypatch):
 
 
 def test_retries_share_one_deadline_and_keep_the_limits(monkeypatch):
-    server = FakeAppServer(lambda params: ERROR if params["useStateDbOnly"] else None)
+    # The limits arrive late, so a retry with a deadline of its own would run well past the first one.
+    def late_limits():
+        reply = json.dumps({"id": 2, "result": {"rateLimits": {"primary": {"usedPercent": 42}}}}) + "\n"
+        threading.Timer(0.6, server.lines.put, [reply]).start()
+    server = FakeAppServer(lambda params: ERROR if params["useStateDbOnly"] else None, on_limits=late_limits)
     started = providers.time.monotonic()
-    snap = ask(monkeypatch, server, timeout=0.4, full_scan=False)
-    assert providers.time.monotonic() - started < 0.75
-    assert "timed out" in snap.threads_error and snap.rate_limits
+    snap = ask(monkeypatch, server, timeout=1, full_scan=False)
+    assert providers.time.monotonic() - started < 1.35
+    assert [params["useStateDbOnly"] for params in server.lists] == [True, False]
+    assert "timed out" in snap.threads_error and snap.rate_limits["rateLimits"]["primary"]["usedPercent"] == 42
+
+
+def test_a_retry_that_cannot_be_written_keeps_the_limits(monkeypatch):
+    server = FakeAppServer(lambda params: ERROR)
+    write, waited = server.stdin.write, []
+
+    def broken_write(text):
+        if server.lists:
+            raise BrokenPipeError("gone")
+        write(text)
+
+    def broken_close():
+        server.lines.put(None)
+        raise OSError("the unsent request could not be flushed")
+
+    server.stdin.write, server.stdin.close = broken_write, broken_close
+    server.wait = lambda timeout=None: waited.append(timeout) or 0
+    snap = ask(monkeypatch, server, full_scan=False)
+    assert snap.rate_limits["rateLimits"]["primary"]["usedPercent"] == 42
+    assert snap.threads_error and waited
 
 
 def test_failed_limits_still_make_codex_unavailable(monkeypatch):

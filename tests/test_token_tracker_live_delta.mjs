@@ -109,6 +109,25 @@ test("a waiting chat that live no longer lists stops asking for full refreshes",
   assert.deepEqual(forced, [], "nothing is waiting, so no full refresh is asked for");
 });
 
+test("a busy chat that full refreshes never include asks for only one of them", async () => {
+  let step = 0, forced = 0;
+  const { T } = harness(async (url) => {
+    if (url.startsWith("/api/live")) return { ok: true, headers: { get: () => null }, json: async () => liveSample([{ ...chat("Codex:busy", "Busy"), id: "busy", provider: "Codex", activityAt: iso(baseNow - 1000 + ++step) }]) };
+    if (url.startsWith("/api/stats") && url.includes("refresh=1")) forced++;
+    return { ok: true, headers: { get: () => null }, json: async () => ({ ...emptySnapshot(), structureStamp: "s1" }) };
+  });
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  T.state.loading = false; T.state.live = null; T.state.snapshot = { ...emptySnapshot(), structureStamp: "s1" }; forced = 0;
+  for (let poll = 0; poll < 6; poll++) {
+    T.state.structuralRefreshAt = 0; // lift the throttle: every poll may ask
+    await T.pollLive();
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.ok(step >= 6, "every poll reached live");
+  assert.ok(forced <= 1, `asked ${forced} times`);
+  assert.equal(T.state.pendingOutside.size, 0);
+});
+
 test("delta mismatch refetches the full sample once and does not markFail", async () => {
   const calls = [];
   const full = liveSample([chat("a", "A")]);

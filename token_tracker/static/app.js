@@ -493,6 +493,7 @@ function moveGlow(ms){
     if(light.animationName==='runway-orbit'||(drift&&light.animationName==='compact-edge-drift'))light.currentTime+=ms;
 }
 function syncGlowBeat(){
+  if(!document.getAnimations)return; // no lights to move
   const moving=!document.hidden&&!document.body.classList.contains('glow-resting');
   if(moving===(glow.beat!==null))return;
   if(!moving){clearInterval(glow.beat);glow.beat=null;return;}
