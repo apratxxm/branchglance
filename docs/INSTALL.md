@@ -27,8 +27,8 @@ Get-AuthenticodeSignature .\BranchglanceSetup.exe | Format-List Status, SignerCe
 ### Update, roll back, uninstall
 
 - **Update:** run the newer Setup. It installs the new release beside the old one, self-tests it, then switches over.
-- **Roll back:** `BranchglanceSetup.exe --rollback` restores the previous verified release.
-- **Install an older version:** turn Claude tracking off first. Older versions don't recognise the new hooks.
+- **Roll back:** `BranchglanceSetup.exe --rollback` restores the previous verified release. Turn Claude tracking off first if that release is older than the new Claude hooks: it doesn't recognise them.
+- **Install an older version:** turn Claude tracking off first, for the same reason.
 - **Uninstall:** Settings → Apps → Installed apps → Branchglance. It revokes Claude consent, backs up Claude settings and removes only Branchglance's own hooks, shortcuts and program files. Your settings and history in `%LOCALAPPDATA%\Branchglance` are kept.
 
 ## macOS (from source)
