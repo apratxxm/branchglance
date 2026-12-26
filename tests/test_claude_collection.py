@@ -344,3 +344,39 @@ def test_same_file_uses_a_change_stamp_that_path_and_handle_stats_agree_on(monke
     for field in base:
         assert not collection._same_file(path_stat, SimpleNamespace(**{**base, field: 99}, st_ctime_ns=10,
                                                                      st_birthtime_ns=7))
+
+
+@pytest.mark.parametrize("code,version,words", [
+    ("claude_too_old", "2.1.99", "Claude Code 2.1.99 is too old"),
+    ("claude_too_old", "C:/private", "Claude Code on this PC is too old"),
+    ("source_needs_git_bash", None, "source checkout needs Git Bash"),
+])
+def test_refused_enable_names_the_reason_until_the_next_change(setup_paths, monkeypatch, code, version, words):
+    def refuse():
+        raise claude_hook_install.HookInstallError("private text C:/secret", code, version)
+    monkeypatch.setattr(claude_hook_install, "install", refuse)
+    result = collection.enable()
+    assert result["ok"] is False and words in result["reason"]
+    # The settings page drops a failed reply and reads the status again.
+    after = collection.status()
+    assert after["state"] == "off" and after["reason"] == result["reason"]
+    assert "private" not in json.dumps([result, after]) and "secret" not in json.dumps([result, after])
+    assert collection.disable()["ok"] is True
+    assert collection.status()["reason"] is None
+
+
+def test_unknown_install_failure_keeps_the_general_reason(setup_paths, monkeypatch):
+    def refuse():
+        raise claude_hook_install.HookInstallError("private text C:/secret")
+    monkeypatch.setattr(claude_hook_install, "install", refuse)
+    assert collection.enable()["reason"] == "Claude Code hooks could not be installed."
+    assert collection.status()["reason"] is None
+
+
+@pytest.mark.parametrize("state,code,words", [("partial", "git_bash_removed", "Git Bash was removed"),
+                                              ("blocked", "source_needs_git_bash", "source checkout needs Git Bash")])
+def test_status_names_the_hook_reason(setup_paths, monkeypatch, state, code, words):
+    monkeypatch.setattr(claude_hook_install, "status", lambda: {
+        "state": state, "installed": ["Stop"], "reason": "private C:/secret", "reasonCode": code})
+    result = collection.status()
+    assert result["state"] == state and words in result["reason"] and "secret" not in json.dumps(result)

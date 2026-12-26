@@ -59,7 +59,7 @@ The host is a frameless, transparent, resizable, always-on-top pywebview window 
 
 ## Packaging and lifecycle
 
-`packaging/build.py` creates the Windows app release payload, native launcher, setup and uninstall executables from PyInstaller specs. `scripts/branchglance_installer/` stages verified releases, manages owned shortcuts and integrations, performs install/uninstall/rollback, and preserves user data. `scripts/launcher/Branchglance.cs` is the stable launcher used across versioned app releases and Claude hook invocation.
+`packaging/build.py` creates the Windows app release payload, native launcher, setup and uninstall executables from PyInstaller specs. `scripts/branchglance_installer/` stages verified releases, manages owned shortcuts and integrations, performs install/uninstall/rollback, and preserves user data. `scripts/launcher/Branchglance.cs` is the stable launcher used across versioned app releases and Claude hook invocation. On Windows the Claude hook runs inside `Branchglance.exe` itself and no longer goes through the release.
 
 There is no in-app network updater described here: update and rollback are handled through the release payload and installer lifecycle. Setup and uninstall code are Windows-specific.
 
