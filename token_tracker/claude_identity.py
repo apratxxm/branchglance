@@ -259,8 +259,25 @@ def read_claude_code_usage(identity: Identity | None, path: Path | None = None, 
         # so it is not current evidence; wait for Claude Code's next fetch.
         return {}
     windows = claude_statusline.parse_live_usage(cached.get("utilization"), observed_at=observed)
-    return {name: {"used_percentage": window["used_percentage"], "resets_at": window["resets_at"], "receivedAt": observed}
+    return {name: {"used_percentage": window["used_percentage"], "resets_at": window["resets_at"], "receivedAt": observed,
+                   "src": "claude-code"}
             for name, window in windows.items() if window.get("crossCheckPassed")}
+
+
+def plan_name(identity: Identity | None, path: Path | None = None) -> str | None:
+    """This account's plan tier as Claude Code last fetched it, for saved limit readings. None for another account."""
+    if identity is None:
+        return None
+    data = _read_account_document(Path(path) if path is not None else account_path())
+    account = data.get("oauthAccount") if isinstance(data, dict) else None
+    if (not isinstance(account, dict)
+            or (account.get("accountUuid"), account.get("organizationUuid")) != (identity.account_uuid, identity.org_id)):
+        return None
+    for key in ("userRateLimitTier", "organizationRateLimitTier"):
+        value = account.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    return None
 
 
 # Claude Code's config is large (hundreds of KB) and several services read it every few

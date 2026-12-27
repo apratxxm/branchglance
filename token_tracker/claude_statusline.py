@@ -233,7 +233,7 @@ def read(path, now=None, max_age=None, *, source="claude-statusline", include_or
                 continue
             if received > now + 60 or (max_age is not None and now - received > max_age):
                 continue
-            result[name] = {"used_percentage": used, "resets_at": reset, "receivedAt": received}
+            result[name] = {"used_percentage": used, "resets_at": reset, "receivedAt": received, "src": source}
         if include_org and source == "claude-cli" and result:
             result["identityFingerprint"] = data["identityFingerprint"]
             result["identityGeneration"] = data.get("identityGeneration")
@@ -476,6 +476,7 @@ def merge_usage(desktop, paths=None, now=None, max_age=600, *, org_id=None, cli_
             and cli.get("identityFingerprint") == identity_fingerprint):
         samples.append(cli)
     selected_times = []
+    readings = {}
     for name, key in (("five_hour", "fiveHour"), ("seven_day", "weekly")):
         reset, used, observed = desktop.get(key), desktop.get(key + "Percent"), desktop.get("observedAt")
         best = None
@@ -485,6 +486,11 @@ def merge_usage(desktop, paths=None, now=None, max_age=600, *, org_id=None, cli_
                       [sample.get(name) for sample in bound], now, identity_fingerprint)
         if best:
             result["_" + key + "Selected"] = True
+            if "src" in best:
+                # Raw values of the chosen sample, for limit_readings only; callers must remove _readings.
+                readings["5h" if name == "five_hour" else "week"] = {
+                    "used": best["used_percentage"], "resets_at": best["resets_at"],
+                    "receivedAt": best["receivedAt"], "src": best["src"]}
             open_window = best["resets_at"] is None or best["resets_at"] > now
             result[key] = best["resets_at"] if open_window else None
             result[key + "Percent"] = (best["used_percentage"] if best["used_percentage"] is not None and open_window
@@ -500,6 +506,8 @@ def merge_usage(desktop, paths=None, now=None, max_age=600, *, org_id=None, cli_
     if selected_times:
         # A shared timestamp must not make an older selected window appear fresher.
         result["observedAt"] = min(selected_times)
+    if readings:
+        result["_readings"] = readings
     return result
 
 if __name__ == "__main__":

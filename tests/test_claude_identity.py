@@ -225,8 +225,8 @@ def test_claude_code_usage_cache_is_read_for_the_verified_account(tmp_path):
     _code_usage_config(config)
     identity = _code_usage_identity(tmp_path, config)
     usage = read_claude_code_usage(identity, config, now=OBSERVED + 100)
-    assert usage == {"five_hour": {"used_percentage": 30, "resets_at": OBSERVED + 3600, "receivedAt": OBSERVED},
-                     "seven_day": {"used_percentage": 45, "resets_at": OBSERVED + 86400, "receivedAt": OBSERVED}}
+    assert usage == {"five_hour": {"used_percentage": 30, "resets_at": OBSERVED + 3600, "receivedAt": OBSERVED, "src": "claude-code"},
+                     "seven_day": {"used_percentage": 45, "resets_at": OBSERVED + 86400, "receivedAt": OBSERVED, "src": "claude-code"}}
 
 
 @pytest.mark.parametrize("change", [
