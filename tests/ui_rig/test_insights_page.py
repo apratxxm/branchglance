@@ -708,18 +708,26 @@ def test_a_refresh_with_the_same_figures_keeps_the_page_and_its_light(page):
         data = route.fetch().json()
         seen.append(1)
         data["rigStamp"] = len(seen)
-        data["previous"]["end"] += len(seen)  # it follows the clock
+        route.fulfill(json=data)
+
+    ends = []
+
+    def later(route):
+        data = route.fetch().json()
+        ends.append(data["previous"]["end"] + 60 * len(ends))  # the window before follows the clock
+        data["previous"]["end"] = ends[-1]
         route.fulfill(json=data)
 
     page.route("**/api/insights?*", stamped)
+    page.route("**/api/ledger/breakdown?*", later)
     open_insights(page)
     page.locator(f"{WORK} .i-h").hover()
     expect(page.locator(LIGHT).first).to_be_attached()
     page.evaluate("() => { window.__drawn = document.querySelector('#dashboard-insights .iw'); }")
-    before = len(seen)
+    before, reads = len(seen), len(ends)
     page.locator("#dashboard-refresh").dispatch_event("click")
     page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
-    assert len(seen) > before
+    assert len(seen) > before and len(ends) > reads
     assert page.evaluate("() => window.__drawn === document.querySelector('#dashboard-insights .iw')")
     assert page.locator(LIGHT).count()
 

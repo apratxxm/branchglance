@@ -92,7 +92,7 @@ def test_pressing_it_does_not_drag_the_window(page):
 
 @pytest.mark.parametrize("age,goes", ((0, True), (60000, False)))
 def test_settings_goes_to_the_claude_section_once(page, server, age, goes):
-    """The settings window starts at the switch when the hint opened it, and not later for a note left behind."""
+    """The settings window starts at the Claude section when the hint opened it, and not later for a note left behind."""
     page.set_viewport_size({"width": 440, "height": 360})
     page.evaluate("age => localStorage.setItem('branchglanceSettingsGoto', 'claude:' + (Date.now() - age))", age)
     page.goto(server + "/reset_actions.html#t=fictional")
