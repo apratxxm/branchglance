@@ -38,8 +38,8 @@ def check_tip(item, what, *, whole=False):
     item.dispatch_event("pointerover", {"pointerType": "mouse"})
     found = item.evaluate(TIP)
     assert 1 <= len(found["lines"]) <= 2 and all(height <= 18 for height in found["lines"]), (what, found)
-    # 264 is the approved design's width: at 200 the second line ("14% of total, $8.11 extra for long prompts") was cut.
-    assert found["width"] <= 264 and found["inside"] and not found["cutLine"], (what, found)
+    # 288 is the approved width: at 264 long chat names lost up to 20 px, and at 200 the second line ("14% of total, $8.11 extra for long prompts") was cut.
+    assert found["width"] <= 288 and found["inside"] and not found["cutLine"], (what, found)
     # A result line spans half a panel: its tooltip goes by the pointer, which a synthetic event does not have.
     assert not found["covers"], (what, found)
     if whole:
@@ -123,6 +123,18 @@ def test_insights_has_no_native_title_and_every_tooltip_fits(page):
         hint = hints.nth(i)
         hint.scroll_into_view_if_needed()
         check_tip(hint, hint.get_attribute("data-tip"), whole=True)
+
+
+@pytest.mark.parametrize("width", (360, 280))
+def test_a_chat_tooltip_stays_inside_a_narrow_page(page, width):
+    page.set_viewport_size({"width": 720, "height": 608})
+    open_insights(page)
+    page.add_style_tag(content=f"#dashboard-view:not([hidden]){{width:{width}px!important;min-width:0!important;max-width:{width}px!important}}")
+    expect(page.locator(".iw.nar")).to_have_count(1)
+    chat = page.locator('.iw .li[data-s^="c:"]').first
+    chat.scroll_into_view_if_needed()
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    check_tip(chat, width)
 
 
 def test_a_long_hostile_name_stays_text_on_one_line(page):
