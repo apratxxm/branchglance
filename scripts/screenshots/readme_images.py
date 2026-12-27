@@ -86,7 +86,7 @@ def month(range_name="30d"):
         chat["title"] = chat_name(chat["title"])
     row_at, job_at = data["columns"].index, data["jobColumns"].index
     lead, claude = data["kinds"].index("lead"), [i for i, model in enumerate(data["models"]) if model[0] == "Claude"]
-    for rows, fields in ((data["rows"], [row_at(name) for name in ("requests", "tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead", "thinkTok", "thinkOf")]),
+    for rows, fields in ((data["rows"], [row_at(name) for name in ("requests", "tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead", "thinkTok", "thinkOf", "extra")]),
                          (data["jobs"], [job_at(name) for name in ("cost", "tokens")])):
         for row in rows:
             for at in fields:
@@ -102,6 +102,12 @@ def month(range_name="30d"):
     for row in data["rows"]:
         if row[peak] and row[peak] > 100_000:
             row[peak] = round(100_000 + (row[peak] - 100_000) * .25)
+    # Work shows every model without scrolling as long as only one of them has a second line, for its extra cost.
+    # So Haiku sent no prompts over its 100K limit this month.
+    haiku = [i for i, model in enumerate(data["models"]) if "haiku" in model[1]]
+    for row in data["rows"]:
+        if row[1] in haiku and row[row_at("extra")]:
+            row[row_at("extra")], row[peak] = 0, min(row[peak] or 0, 98_000)
     # Claude's main chats had a break now and then, and sent part of their old text again as new input.
     data["breaks"]["rows"] = [[*row[:5], round(row[row_at("tokNew")] * .6), round(row[row_at("costNew")] * .6), 1]
                               for row in data["rows"] if row[1] in claude and row[2] == lead]
