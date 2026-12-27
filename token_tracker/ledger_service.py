@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from . import product, features, insights
 from .claude_hook_install import claude_config_dir
-from .ledger import (BREAKDOWN_SCHEMA_VERSION, Ledger, LedgerUnavailable, assemble_breakdown, read_breakdown,
+from .ledger import (BREAKDOWN_SCHEMA_VERSION, FLAG_SIZE_UNKNOWN, Ledger, LedgerUnavailable, assemble_breakdown, read_breakdown,
                      read_summary)
 from .ledger_model import PROVIDERS, pricing_version
 from .provider_policy import POLICIES, policy_for
@@ -392,13 +392,17 @@ def _previous_window(now: float) -> tuple[int, int]:
 
 def _previous_payload(found: Mapping[str, Any], health: Mapping[str, Any], coverage: Mapping[str, Any],
                       now: float) -> dict[str, Any]:
-    """Complete only when both windows were read from the start and nothing is being caught up."""
+    """Complete only when both windows were read from the start, nothing is being caught up and every request
+    before has the prompt size its price needs."""
     since = coverage.get("verifyingSince")
-    settled = health.get("state") == "live" and (
+    # "live" can leave up to one pass of new bytes unread. Bytes only being checked again get the grace instead.
+    unread = coverage.get("pendingBytes", 0) - coverage.get("verifyingBytes", 0)
+    sized = not any(flags & FLAG_SIZE_UNKNOWN for _tokens, _cost, flags in found["byProvider"].values())
+    settled = health.get("state") == "live" and unread <= 0 and (
         since is None or now - datetime.fromisoformat(since).timestamp() < VERIFYING_GRACE_SECONDS)
     zone = _dated_zone(now)
     days = {datetime.fromtimestamp(hour, zone).date() for hour in found["hours"]}
-    return {"start": found["start"], "end": found["end"], "complete": bool(found["observed"] and settled),
+    return {"start": found["start"], "end": found["end"], "complete": bool(found["observed"] and settled and sized),
             "activeDays": len(days),
             "byProvider": [[provider, tokens, None if cost is None else round(cost * 1_000_000), flags]
                            for provider, (tokens, cost, flags) in sorted(found["byProvider"].items())]}

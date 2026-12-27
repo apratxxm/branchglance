@@ -542,8 +542,11 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
             if before is not None:
                 # Read after the cache: where reading began can change without a new revision.
                 since = [store.meta_value(conn, "observedFrom:" + name) for name in before["used"]]
-                aggregate = {**aggregate, "previous": {**before, "observed": all(
-                    value is not None and int(value) <= before["start"] for value in since)}}
+                # The window's exact end moves within the hour the cache holds.
+                aggregate = {**aggregate, "previous": {**before, "start": previous[0], "end": previous[1],
+                    "observed": all(value is not None and int(value) <= previous[0] for value in since)}}
+            # Also outside the cache: a new source can name an agent's type without a new revision.
+            aggregate = {**aggregate, "threads": store.thread_evidence(conn)}
         return revision, coverage, aggregate
     except (sqlite3.Error, OSError) as error:
         raise LedgerUnavailable("ledger database could not be read") from error
@@ -757,9 +760,15 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
     before = None
     if previous is not None:
         prev_start, prev_end = previous
+        # Through the hour the end falls in, even on its first second, so the cache key names these hours.
+        after = prev_end + 1
         # (provider, model, tier) -> [requests, *VALUE_COLUMNS]
         window: dict[tuple[str, str, str], list[int]] = {}
         days: dict[int, int] = {}  # hour -> requests
+        unsized = 0  # Claude requests with no prompt size, which the hourly rollups don't keep
+        if ledger_model.CLAUDE in shown:
+            unsized = conn.execute("SELECT COUNT(*) FROM facts WHERE hour >= ? AND hour < ? AND provider = ? "
+                                   "AND prompt_peak IS NULL", (prev_start, after, ledger_model.CLAUDE)).fetchone()[0]
 
         def add_window(hour: int, key: tuple[str, str, str], values: list[int]) -> None:
             if key[0] in shown:
@@ -767,19 +776,21 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                 window[key] = values if total is None else [a + b for a, b in zip(total, values)]
                 days[hour] = days.get(hour, 0) + values[0]
 
-        for row in store.window_totals(conn, prev_start, prev_end):
+        for row in store.window_totals(conn, prev_start, after):
             add_window(row[0], (row[1], row[2], row[3]), list(row[4:]))
         for sign, fact in store.staged_changes(conn):
-            if prev_start <= fact["hour"] < prev_end:
+            if prev_start <= fact["hour"] < after:
                 values = store.vector(fact["fields"])
                 add_window(fact["hour"], (fact["provider"], fact["model"], fact["price_tier"]),
                            [sign, *(sign * values[name] for name in value_columns)])
+                if fact["provider"] == ledger_model.CLAUDE in shown:
+                    unsized += sign * (fact.get("prompt_peak") is None)
         by_provider: dict[str, list[Any]] = {}  # provider -> [tokens, cost or None, flags]
         for (provider, model, tier), values in sorted(window.items()):
             if not values[0]:
                 continue
             record = dict(zip(value_columns, values[1:]))
-            parts, flags = price(provider, model, tier, record, False)
+            parts, flags = price(provider, model, tier, record, provider == ledger_model.CLAUDE and unsized > 0)
             total = by_provider.setdefault(provider, [0, None, 0])
             total[0] += record["total"]
             total[2] |= flags
@@ -790,7 +801,7 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                   "hours": [hour for hour, count in days.items() if count > 0], "used": sorted(used)}
     return {"previous": before, "rows": rows, "jobs": jobs, "runs": runs, "tagged": tagged or bool(jobs),
             "breaks": {key: value for key, value in breaks.items() if value[2]},
-            "tracked": tracked, "requests": claude_requests, "threads": store.thread_evidence(conn)}
+            "tracked": tracked, "requests": claude_requests}
 
 
 def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
