@@ -174,3 +174,15 @@ def test_the_comparison_hides_while_bytes_are_unread(tmp_path, monkeypatch):
     assert bytes_left(500, 0) is False
     assert bytes_left(900, 400) is False
     assert bytes_left(400, 400) is True  # only being checked again, which has its own grace
+
+
+def test_the_previous_window_follows_its_exact_end_within_an_hour(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY)
+    db.fact("Claude", "edge", thread="m", hour=NOW - 30 * DAY)
+    first = previous(db, monkeypatch)
+    later = call(db, now=NOW + 60, monkeypatch=monkeypatch)["previous"]
+    assert (first["end"], later["end"]) == (NOW - 30 * DAY, NOW - 30 * DAY + 60)
+    assert (first["byProvider"][0][1], later["byProvider"][0][1]) == (2200, 2200)  # the end's own hour, both times
+    assert call(db, now=NOW + 90, monkeypatch=monkeypatch)["previous"]["end"] == NOW - 30 * DAY + 90

@@ -542,8 +542,9 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
             if before is not None:
                 # Read after the cache: where reading began can change without a new revision.
                 since = [store.meta_value(conn, "observedFrom:" + name) for name in before["used"]]
-                aggregate = {**aggregate, "previous": {**before, "observed": all(
-                    value is not None and int(value) <= before["start"] for value in since)}}
+                # The window's exact end moves within the hour the cache holds.
+                aggregate = {**aggregate, "previous": {**before, "start": previous[0], "end": previous[1],
+                    "observed": all(value is not None and int(value) <= previous[0] for value in since)}}
         return revision, coverage, aggregate
     except (sqlite3.Error, OSError) as error:
         raise LedgerUnavailable("ledger database could not be read") from error
@@ -757,6 +758,8 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
     before = None
     if previous is not None:
         prev_start, prev_end = previous
+        # Through the hour the end falls in, even on its first second, so the cache key names these hours.
+        after = prev_end + 1
         # (provider, model, tier) -> [requests, *VALUE_COLUMNS]
         window: dict[tuple[str, str, str], list[int]] = {}
         days: dict[int, int] = {}  # hour -> requests
@@ -767,10 +770,10 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                 window[key] = values if total is None else [a + b for a, b in zip(total, values)]
                 days[hour] = days.get(hour, 0) + values[0]
 
-        for row in store.window_totals(conn, prev_start, prev_end):
+        for row in store.window_totals(conn, prev_start, after):
             add_window(row[0], (row[1], row[2], row[3]), list(row[4:]))
         for sign, fact in store.staged_changes(conn):
-            if prev_start <= fact["hour"] < prev_end:
+            if prev_start <= fact["hour"] < after:
                 values = store.vector(fact["fields"])
                 add_window(fact["hour"], (fact["provider"], fact["model"], fact["price_tier"]),
                            [sign, *(sign * values[name] for name in value_columns)])
