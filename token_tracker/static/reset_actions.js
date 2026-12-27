@@ -362,11 +362,12 @@
   // The parent sizes the frame to this height, so the embedded form never scrolls on its own.
   if(embedded&&typeof ResizeObserver==="function"){const form=document.querySelector(".settings"),report=()=>window.parent.postMessage({type:"dashboard-reset-height",height:Math.ceil(form.getBoundingClientRect().height)},window.location.origin);new ResizeObserver(report).observe(form);report();}
   loadFeatures();
-  // "Track Claude" in the widget leaves a note to come straight to its switch. It is used once, and only while fresh.
+  // "Track Claude" in the widget leaves a note to come straight to its section. It is used once, and only while fresh.
+  // Focus goes to the heading, not the switch: a second Enter must not turn tracking on.
   function goToClaude() {
     if(embedded)return;
     try{const [target,at]=(localStorage.getItem("branchglanceSettingsGoto")||"").split(":");if(target!=="claude")return;localStorage.removeItem("branchglanceSettingsGoto");if(!(Math.abs(Date.now()-Number(at))<30000))return;}catch{return;}
-    $("#claude-collection")?.scrollIntoView?.({block:"start"});$("#claude-toggle")?.focus?.({preventScroll:true});
+    $("#claude-collection")?.scrollIntoView?.({block:"start"});$("#claude-heading")?.focus?.({preventScroll:true});
   }
   window.addEventListener?.("storage",event=>{if(event.key==="branchglanceSettingsGoto"&&event.newValue)goToClaude();});
   // After the sections above it have their final height.

@@ -708,6 +708,7 @@ def test_a_refresh_with_the_same_figures_keeps_the_page_and_its_light(page):
         data = route.fetch().json()
         seen.append(1)
         data["rigStamp"] = len(seen)
+        data["previous"]["end"] += len(seen)  # it follows the clock
         route.fulfill(json=data)
 
     page.route("**/api/insights?*", stamped)

@@ -49,6 +49,7 @@ CSV_COLUMNS = ("provider", "modelId", "displayName", "kind", "inputTotal", "cach
 HOUR_SECONDS = 3600
 # A verification this young is ordinary catching up, not a reason to hide the comparison.
 VERIFYING_GRACE_SECONDS = 15 * 60
+UNREAD_TAIL_BYTES = 1024 * 1024
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 _CURRENT: "LedgerService | None" = None
@@ -395,10 +396,11 @@ def _previous_payload(found: Mapping[str, Any], health: Mapping[str, Any], cover
     """Complete only when both windows were read from the start, nothing is being caught up and every request
     before has the prompt size its price needs."""
     since = coverage.get("verifyingSince")
-    # "live" can leave up to one pass of new bytes unread. Bytes only being checked again get the grace instead.
+    # "live" can leave up to one pass of new bytes unread; the last lines of a chat being written are too few to matter.
+    # Bytes only being checked again get the grace instead.
     unread = coverage.get("pendingBytes", 0) - coverage.get("verifyingBytes", 0)
     sized = not any(flags & FLAG_SIZE_UNKNOWN for _tokens, _cost, flags in found["byProvider"].values())
-    settled = health.get("state") == "live" and unread <= 0 and (
+    settled = health.get("state") == "live" and unread <= UNREAD_TAIL_BYTES and (
         since is None or now - datetime.fromisoformat(since).timestamp() < VERIFYING_GRACE_SECONDS)
     zone = _dated_zone(now)
     days = {datetime.fromtimestamp(hour, zone).date() for hour in found["hours"]}

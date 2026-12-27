@@ -392,3 +392,10 @@ def test_without_the_library_plain_chats_still_count(home, monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "zstandard", None)
     assert _total() == 100
     monkeypatch.undo()
+
+
+def test_a_line_full_of_escapes_is_named_once():
+    line = rb"\u0060" * 1000 + b"\n"
+    block = b"plain\n" + line + b"plain\n" + line
+    found = list(providers._hidden_key_lines(block, 0, len(block)))
+    assert found == [6, 6 + len(line) + 6]

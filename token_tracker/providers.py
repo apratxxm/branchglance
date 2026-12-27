@@ -4301,8 +4301,12 @@ def _compressed_blocks(handle: Any, zstandard: Any) -> Iterable[bytes]:
 
 def _hidden_key_lines(block: bytes, start: int, end: int) -> Iterable[int]:
     """Where lines start that could name a needle without containing it, as the plain reader sees them."""
-    for match in _NEEDLE_ESCAPE.finditer(block, start, end):
+    at = start
+    while match := _NEEDLE_ESCAPE.search(block, at, end):
         yield block.rfind(b"\n", 0, match.start()) + 1
+        at = block.find(b"\n", match.end(), end) + 1  # one hit settles a line, however many escapes it holds
+        if not at:
+            break
     if block.isascii():
         return
     try:

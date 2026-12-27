@@ -171,8 +171,11 @@ def test_the_comparison_hides_while_bytes_are_unread(tmp_path, monkeypatch):
             store.meta_set(conn, "verifyingBytes:Claude", verifying)
         return previous(db, monkeypatch)["complete"]
 
-    assert bytes_left(500, 0) is False
-    assert bytes_left(900, 400) is False
+    small, large = 500, 2 * 1024 * 1024
+    assert bytes_left(large, 0) is False
+    assert bytes_left(large + 400, 400) is False
+    assert bytes_left(small, 0) is True  # the tail of a chat being written
+    assert bytes_left(large, large - small) is True
     assert bytes_left(400, 400) is True  # only being checked again, which has its own grace
 
 
