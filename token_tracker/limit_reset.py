@@ -22,7 +22,7 @@ from . import product
 from .timeutil import parse_iso_epoch
 from .codex_client import CodexAppServer, CodexNotStarted, CodexUnavailable, resolve_codex, run_contained_codex
 from .providers import CODEX_FIVE_HOUR_MAX_AHEAD_SECONDS, _codex_window_minutes, _usage_percent, codex_windows
-from . import claude_statusline, claude_identity
+from . import claude_statusline, claude_identity, limit_readings, reset_use
 from .reset_actions import ResetActionDispatcher, default_action
 from .provider_policy import POLICIES, ProviderPolicy, ProviderPolicyError, policy_for
 
@@ -179,6 +179,34 @@ class LimitSample:
     five_hour_length_known: bool = False
 
 
+_CLAUDE_READING_SOURCES = ("claude-code", "claude-api")
+
+
+def record_claude_readings(readings: Any, identity: Any) -> None:
+    """Save the chosen Claude windows to limit_readings. Only the caller that passed its final generation check may call this.
+
+    Windows from the CLI file (or with no source) and windows without a percentage are skipped. Never raises.
+    """
+    try:
+        if not isinstance(readings, dict) or identity is None:
+            return
+        plan = claude_identity.plan_name(identity)
+        items = []
+        for window, raw in readings.items():
+            if not isinstance(raw, dict) or raw.get("src") not in _CLAUDE_READING_SOURCES:
+                continue
+            used = raw.get("used")
+            if isinstance(used, bool) or not isinstance(used, (int, float)):
+                continue
+            items.append(limit_readings.Reading(
+                window=window, used=used, reset=raw.get("resets_at"), at=raw.get("receivedAt"),
+                src=raw["src"], plan=plan))
+        if items:
+            limit_readings.record("Claude", items, account=identity.fingerprint)
+    except Exception:
+        return
+
+
 def claude_limit_sample() -> LimitSample:
     identity = claude_identity.current_identity()
     org = identity.org_id if identity else None
@@ -195,9 +223,12 @@ def claude_limit_sample() -> LimitSample:
                                          identity_generation=generation,
                                          identity_fingerprint=identity.fingerprint if identity else None,
                                          extra_samples=[code_usage, live_usage])
+    readings = usage.pop("_readings", None)
     latest = claude_identity.current_identity()
     if not latest or latest.generation != generation:
         generation = None
+    if identity and generation is not None:
+        record_claude_readings(readings, identity)
     observed_at = float(usage.get("observedAt") or 0)
     return LimitSample(
         _usage_percent(usage.get("fiveHourPercent")),
@@ -210,19 +241,49 @@ def claude_limit_sample() -> LimitSample:
 
 
 def _read_codex_limit_sample(client) -> LimitSample:
-    rate = client.rate_limits().get("rateLimits") or {}
+    return _read_codex_limit_sample_with_readings(client)[0]
+
+
+def _read_codex_limit_sample_with_readings(client) -> tuple[LimitSample, dict[str, Any]]:
+    """The LimitSample exactly as before, plus a private raw view of the same reply for limit_readings.
+
+    The raw view is never stored on LimitSample (it is saved with asdict) and never returned to callers.
+    """
+    reply = client.rate_limits()
+    rate = reply.get("rateLimits") or {}
     filed = codex_windows(rate)
     five, weekly = filed["fiveHour"] or {}, filed["weekly"] or {}
-    return LimitSample(
+    observed = time.time()
+    sample = LimitSample(
         _usage_percent(five.get("usedPercent")),
         _usage_percent(weekly.get("usedPercent")),
-        time.time(),
+        observed,
         five.get("resetsAt"),
         weekly.get("resetsAt"),
         five_hour_absent=filed["complete"] and filed["fiveHour"] is None,
         weekly_absent=filed["complete"] and filed["weekly"] is None,
         five_hour_length_known=_codex_window_minutes(filed["fiveHour"]) is not None,
     )
+    plan = rate.get("planType") if isinstance(rate, dict) else None
+    if plan is None:
+        plan = reply.get("planType")
+    windows = {
+        "5h": (filed["fiveHour"], sample.five_hour_absent),
+        "week": (filed["weekly"], sample.weekly_absent),
+    }
+    raw: dict[str, Any] = {"at": observed, "plan": plan, "windows": {}}
+    for name, (window, absent) in windows.items():
+        if absent:
+            raw["windows"][name] = {"used": None, "reset": None, "length": None, "absent": True}
+        elif isinstance(window, dict):
+            minutes = _codex_window_minutes(window)
+            raw["windows"][name] = {
+                "used": window.get("usedPercent"),
+                "reset": window.get("resetsAt"),
+                "length": None if minutes is None else minutes * 60.0,
+                "absent": False,
+            }
+    return sample, raw
 
 
 CODEX_QUOTA_TTL_SECONDS = 2.0
@@ -352,7 +413,7 @@ class CodexQuotaCache:
 
     def _refresh(self, attempt: int) -> None:
         try:
-            sample = _read_codex_limit_sample(self.client)
+            sample, raw_readings = _read_codex_limit_sample_with_readings(self.client)
             if not isinstance(sample, LimitSample):
                 raise TypeError("quota reader returned an invalid sample")
             checked_at = _checked_at(sample)
@@ -377,6 +438,29 @@ class CodexQuotaCache:
             self._last_error = None
             self._completed_attempt = attempt
             self.condition.notify_all()
+        self._record_readings(raw_readings)
+
+    def _record_readings(self, raw: dict[str, Any]) -> None:
+        """Save this successful read's raw windows to limit_readings, outside the condition.
+
+        Runs after the sample is published and waiters are woken. Nothing here can change the refresh result.
+        """
+        try:
+            readings = []
+            for name, window in raw["windows"].items():
+                readings.append(limit_readings.Reading(
+                    window=name, used=window["used"], reset=window["reset"], at=raw["at"], src="codex-app",
+                    plan=raw["plan"], absent=window["absent"], length=window["length"]))
+            if not readings:
+                return
+            client = self.client
+
+            def account() -> str | None:
+                return reset_use.codex_account_key(client.request_once("account/read", {"refreshToken": False}, 2))
+
+            limit_readings.record("Codex", readings, account=account)
+        except Exception:
+            return
 
     def read_for_action(self) -> LimitSample:
         """Require a successful read newer than this call's entry generation."""

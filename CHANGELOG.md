@@ -7,12 +7,14 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 ### Added
 
 - Insights shows the cost per finished job for each kind of work. Failed tries count towards the price, and jobs with no result are left out.
-- **Longest** in the Chats panel ranks chats by the biggest context each one reached. Claude only.
+- Insights has **This 5h** and **This week**, which count each provider from the start of its own current limit window. A line for each says how much is used and whether it lasts until the reset.
+- Insights and the widget say when you will run out if you keep going at the same pace.
 - Insights shows how much of your output was thinking, and what Claude sent again after breaks over 1 hour. Older use is filled in slowly from logs of the last 31 days.
 - A tick on each limit bar marks how much you would have used by now at an even pace.
 - With Claude tracking off and no chats, the widget offers **Track Claude**, which opens Settings at that switch.
 - Insights has **Agents** and **Runs** next to **Work**: what each agent used, and each single run.
 - Insights compares 30 days with the 30 days before (after about 59 days of history), marks days a limit was reached, and shows what long-prompt prices added. Switches in Settings turn these on or off.
+- With usage history on, Branchglance now saves your limit readings on this computer, so a later version can show what used up a limit. Nothing shows them yet. Deleting a provider's history deletes them too; if you go back to 0.6.0, its delete leaves them. See [Privacy](docs/PRIVACY.md#what-it-stores).
 
 ### Changed
 
@@ -31,6 +33,9 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 ### Fixed
 
 - Usage history no longer stops when a log file moves while it is being read.
+- The provider bar in Insights fills its whole width when the total is under $1.
+- Hours in Insights show their real start time in time zones that are off by half an hour, such as 10:30 instead of 10.
+- On narrow widths, the Insights ranges have their own row instead of running into the tabs.
 
 ## [0.6.0] - 2026-12-25
 

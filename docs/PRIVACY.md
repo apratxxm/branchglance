@@ -29,6 +29,18 @@ A debug report is not on this list. Branchglance builds one only when you ask fo
 
 Settings, the last snapshot and (if you enable it) the usage ledger live under `%LOCALAPPDATA%\Branchglance` on Windows. On macOS, the app and settings are in `~/Library/Application Support/Branchglance` and saved state in `~/Library/Application Support/TokenTracker`. The uninstaller keeps them; on Windows delete the folder, and on macOS run `./macos/build.sh uninstall --purge`, to remove them. A provider's saved ledger history can be deleted in the reset-action settings. The ledger keeps token counts (including thinking tokens, and old text sent again after a break of over an hour), model names, times, the providers' chat and message IDs, hashed file paths, kinds of work and job outcome words (such as `done` or `changes_needed`) with findings counts. If one of your messages contains a job name such as `myapp-sonnet-fix-login`, it keeps that name, up to 120 characters. It also keeps the word on a `kind:` line, even one it doesn't recognise, and the type name of a Claude subagent. To spot breaks it also remembers, for each Claude log, the time, size and hashed message ID of the last response it read. After an update it may read Claude logs from the last 31 days once more to fill in those counts. It keeps no other prompt, answer or title text.
 
+With usage history on, Branchglance also saves your limit readings: the percentage, when it resets, when it was read, when the previous value was last seen, which source gave it, the plan name the provider gives, and a short code that tells accounts apart. The code is made with a random secret kept on this computer, so it can't be matched to an email address without that secret. Readings stay on this computer, in a `limit-readings` folder next to the usage ledger. Files older than 13 months are removed while Branchglance is running and reading limits.
+
+Deleting a provider's history deletes its limit readings too. To delete:
+
+1. Turn collection off for that provider (Claude: in Settings; Codex: set `TOKEN_TRACKER_CODEX_COLLECT=0`).
+2. Restart Branchglance.
+3. If usage history is off, turn it on.
+4. Delete the history.
+5. Turn usage history off again if you don't want it. While it's on, the other provider's history is saved too if its collection is on.
+
+Separately, Branchglance keeps each day's highest limit percentage for up to 366 days, even when usage history is off. Deleting history doesn't remove those.
+
 A limit reset you confirm is saved before it is sent, so a lost reply can't quietly spend a second one: a hashed account key, the reset's id, the request id, its kind, title, description, expiry and count, and the time. It stays until the result is known; a short notice of the outcome stays until you have seen it. These ids are never shown, logged or put in a debug report. The reset log records only provider, kind, outcome and time.
 
 The Insights page reads chat titles for up to the last 31 days, including older Codex titles that may quote the start of your first message. It also reads which agent belongs to which chat, to count agents under their chat. It shows both with your token counts, kinds of work and job outcomes. The titles and links are served only to this computer and are not written to disk by this feature. Insights also saves the range and metric you picked, which extra figures are switched on, and any plan prices you typed, in the app's browser storage. Insights shows agent type names and, for each agent run, its start hour, model, chat, cost, tokens and result, on this computer only.

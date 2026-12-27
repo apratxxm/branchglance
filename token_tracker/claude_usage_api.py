@@ -684,7 +684,7 @@ class ClaudeUsageRefresher:
     @staticmethod
     def _parse(body, received):
         parsed = claude_statusline.parse_live_usage(body, observed_at=received)
-        return {name: {k: window[k] for k in ("used_percentage", "resets_at", "receivedAt")}
+        return {name: {**{k: window[k] for k in ("used_percentage", "resets_at", "receivedAt")}, "src": "claude-api"}
                 for name, window in parsed.items() if window.get("crossCheckPassed")}
 
     def _error(self, status, headers, fingerprint):
