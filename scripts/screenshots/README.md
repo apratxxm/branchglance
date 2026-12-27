@@ -11,7 +11,6 @@ For the pictures in the main README, run these one after the other:
 ```
 python scripts/screenshots/readme_hero.py
 python scripts/screenshots/readme_images.py
-python scripts/screenshots/readme_features.py
 ```
 
-The first makes the opening animation, the second the Insights one and its still, the third the feature pictures. They need Playwright, Pillow and Microsoft Edge, use fictional data on the app's own dark background, and write to `docs/images/`.
+The first makes the opening animation, the second the whole Insights window: moving, still, and in its narrow layout for phones. They need Playwright, Pillow and Microsoft Edge, use fictional data, and write to `docs/images/`.

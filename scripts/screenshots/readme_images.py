@@ -1,8 +1,8 @@
-"""Render the README animations: the real pages on fictional data, centred on one plain backdrop.
+"""Render the README's Insights pictures: the whole window on fictional data, with nothing cut off or put behind it.
 
-Needs Playwright, Pillow and Microsoft Edge. For insights it writes an .svg that moves
-pictures of the page about with CSS, so every screen plays it at its own rate, and a still .png (for readers
-who turn motion off) to docs/images. readme_hero.py uses the same parts for the opening animation.
+Needs Playwright, Pillow and Microsoft Edge. It writes an .svg that moves pictures of the page about with CSS, so
+every screen plays it at its own rate, a still .webp for readers who turn motion off, and a still of the window's
+narrow layout for phones, to docs/images. readme_hero.py uses the same parts for the opening animation.
 
 No size of the app is written here. The films are drawn on a canvas of fixed width, the page is
 captured at whatever pixel ratio fills it, and every position is read from the page.
@@ -49,10 +49,23 @@ def app_sizes():
 # The shared fixture spends $25,000 a month and its longest chats outgrow their models. These pictures use a smaller month.
 SHRINK = 20
 NAMES = {"Spike 22": "Search ranking", "Spike 29": "Session cleanup", "Spike 07": "Queue backlog"}
+# The other short chats, which show once a day is picked: "Fix login", "Test search" and so on.
+VERBS, THINGS = ("Fix", "Test", "Review", "Speed up", "Tidy", "Plan"), ("login", "search", "exports", "billing", "alerts", "uploads", "backups")
+
+
+def chat_name(title):
+    if title in NAMES or not (title or "").startswith("Spike "):
+        return NAMES.get(title, title)
+    number = int(title.split()[1])
+    return f"{VERBS[number % len(VERBS)]} {THINGS[number // len(VERBS) % len(THINGS)]}"
+
+
 # Opens Insights on cost, with a $100 plan for each provider.
 OPEN_INSIGHTS = """() => { localStorage.setItem('branchglanceInsightsMetric', 'cost');
   for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '100');
   window.__tokenTrackerTest.openDashboard(); }"""
+
+RELEASED = "#dashboard-insights [data-i=longest] { display: none }"  # what 0.6.0 doesn't have
 
 # Insights says when it last read your history. Like the widget's clock, it shows one fixed time here.
 SET_CLOCK = """() => { const walk = document.createTreeWalker(document.querySelector('#dashboard-insights'), NodeFilter.SHOW_TEXT);
@@ -63,7 +76,7 @@ def month(range_name="30d"):
     """The fixture's Insights data at a believable size: every amount of tokens and money divided by the same number."""
     data = breakdown(range_name)
     for chat in data["chats"]:
-        chat["title"] = NAMES.get(chat["title"], chat["title"])
+        chat["title"] = chat_name(chat["title"])
     row_at, job_at = data["columns"].index, data["jobColumns"].index
     lead, claude = data["kinds"].index("lead"), [i for i, model in enumerate(data["models"]) if model[0] == "Claude"]
     for rows, fields in ((data["rows"], [row_at(name) for name in ("requests", "tokOut", "tokNew", "tokRead", "costOut", "costNew", "costRead", "thinkTok", "thinkOf")]),
@@ -139,7 +152,6 @@ def snapshot(base, chats):
     return data
 
 
-MARGIN = 24
 EASE = "cubic-bezier(.4,0,.2,1)"
 
 
@@ -358,7 +370,7 @@ def insights(browser, base):
         page, errors = open_page(browser, base, "tree", width, height, ratio)
         page.evaluate(OPEN_INSIGHTS)
         page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
-        page.add_style_tag(content='#dashboard-insights [data-i=longest] { display: none }')  # not in 0.6.0
+        page.add_style_tag(content=RELEASED)
         page.wait_for_timeout(1500)
         page.evaluate(SET_CLOCK)
         return page, errors
@@ -370,8 +382,11 @@ def insights(browser, base):
     page.context.close()
     page, errors = start(INSIGHTS_WIDE * SCALE / size["width"], viewport, 1000)
     window = Window(page, view, INSIGHTS_WIDE)
-    days = page.locator("#dashboard-insights [data-id=days] g[data-s^='b:']")
-    day = f"#dashboard-insights [data-id=days] g[data-s='b:{round((days.count() - 1) * .75)}']"
+    # The pointer picks the busiest day.
+    busiest = page.evaluate("""() => { const days = [...document.querySelectorAll("#dashboard-insights [data-id=days] g[data-s^='b:']")];
+      const tall = day => Math.max(0, ...[...day.querySelectorAll('.gh')].map(bar => bar.getBoundingClientRect().height));
+      return days.reduce((best, day) => tall(day) > tall(best) ? day : best).dataset.s; }""")
+    day = f"#dashboard-insights [data-id=days] g[data-s='{busiest}']"
     left, top, right, bottom = window.box(day)
     spots = {"day": ((left + right) / 2, top + (bottom - top) * .8)}
     # Somewhere nothing answers the pointer: the margin beside the panels.
@@ -402,23 +417,40 @@ def insights(browser, base):
     return shots, spots
 
 
-def insights_film(page, shots, spots):
+def insights_film(shots, spots):
     """The pointer picks one day, the other panels follow, and the choice is cleared again."""
     rest = shots["rest"]
     wide, tall = INSIGHTS_WIDE, round(rest.height / SCALE)
-    film = Film(wide + 2 * MARGIN, tall + 2 * MARGIN, 8.4)
+    film = Film(wide, tall, 8.4)
     reach, click, away, at_clear, clear = 1.4, 2.1, 3.3, 5.6, 6.2
-    film.add(f'<g transform="translate({MARGIN} {MARGIN})">', picture(rest))
+    film.add(picture(rest))
     # Each look lies over the last and leaves only once the page at rest is wanted again.
     for name, start, end in (("pointed", reach, clear), ("chosen", click, clear), ("filtered", away + .2, clear), ("clearing", at_clear - .1, clear)):
         film.add(f'<g class="{film.shown(start, end, .18)}">{picture(shots[name])}</g>')
-    film.add("</g>")
-    place = lambda name: (MARGIN + spots[name][0], MARGIN + spots[name][1])
-    home = (MARGIN + wide * .42, MARGIN + tall * .86)
-    film.pointer([(0, *home), (.4, *home), (reach, *place("day")), (away, *place("day")), (away + .7, *home),
-                  (at_clear - .8, *home), (at_clear, *place("clear")), (clear + .5, *place("clear")), (film.seconds - .3, *home)],
-                 [(click, *place("day")), (clear, *place("clear"))])
-    film.save("insights", stage(page, film.width, film.height))
+    home = (wide * .42, tall * .86)
+    film.pointer([(0, *home), (.4, *home), (reach, *spots["day"]), (away, *spots["day"]), (away + .7, *home),
+                  (at_clear - .8, *home), (at_clear, *spots["clear"]), (clear + .5, *spots["clear"]), (film.seconds - .3, *home)],
+                 [(click, *spots["day"]), (clear, *spots["clear"])])
+    film.save("insights")
+
+
+def insights_phone(browser, base):
+    """The whole window in the app's own narrow layout, unrolled so nothing scrolls."""
+    wide, sharp = 420, 2.5  # narrow enough to read on a phone, wide enough that every label still fits
+    page, errors = open_page(browser, base, "tree", wide, 1300, sharp)
+    page.add_style_tag(content=f"#dashboard-view:not([hidden]) {{ width: {wide}px !important; min-width: 0 !important; max-width: {wide}px !important }}" + RELEASED)
+    page.evaluate(OPEN_INSIGHTS)
+    page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
+    page.evaluate("""() => { for (let el = document.querySelector('#dashboard-insights .iw'); el && el !== document.body; el = el.parentElement)
+      for (const [name, value] of [['height', 'auto'], ['max-height', 'none'], ['overflow', 'visible']]) el.style.setProperty(name, value, 'important'); }""")
+    page.evaluate(SET_CLOCK)
+    page.mouse.move(1, 1)
+    page.wait_for_timeout(1200)
+    image = opened(page.screenshot(clip=page.locator("#dashboard-view").bounding_box(), animations="disabled"))
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    page.context.close()
+    save(rounded(image, 14 * sharp), "insights-phone")
 
 
 # The made-up desktop with nothing on it, a little out of focus, so what lies on it stands out.
@@ -435,21 +467,21 @@ def stage(page, width, height):
     return opened(page.screenshot(omit_background=True))
 
 
-def rounded(image):
+def rounded(image, radius=16 * SCALE):
     """Round the window's corners, as Windows does."""
     mask = Image.new("L", (image.width * 2, image.height * 2), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), round(16 * SCALE), fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), round(radius), fill=255)
     image.putalpha(ImageChops.multiply(image.getchannel("A"), mask.resize(image.size, Image.LANCZOS)))
     return image
 
 
-def still(page, name, window, margin=MARGIN, wide=None):
-    frame = stage(page, wide or round(window.width / SCALE) + 2 * margin, round(window.height / SCALE) + 2 * margin)
-    frame.alpha_composite(window, (round(margin * SCALE), round(margin * SCALE)))
-    frame.save(OUT / f"{name}.png", optimize=True)
+def save(image, name):
+    image.save(OUT / f"{name}.webp", quality=92, method=6)
+    print(name, image.size, round((OUT / f"{name}.webp").stat().st_size / 1024), "KB")
 
 
 def main():
+    released()  # fails here, not as an empty panel in the picture
     data = payloads()
     server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, responses=data))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -457,12 +489,12 @@ def main():
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="msedge")
-            page = browser.new_page(device_scale_factor=SCALE)
             shots, _ = widget(browser, base, data["/api/stats"], SESSION, SESSION)
             shots["closed"].save(OUT / "widget-collapsed.png", optimize=True)  # for the guide, without the backdrop
             shots, spots = insights(browser, base)
-            insights_film(page, shots, spots)
-            still(page, "insights", shots["rest"])
+            insights_film(shots, spots)
+            save(shots["rest"], "insights")
+            insights_phone(browser, base)
             browser.close()
     finally:
         server.shutdown()

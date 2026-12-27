@@ -24,46 +24,31 @@
 
 <p align="center">Works with Codex and Claude Code.</p>
 
-## Yellow means it needs you
+<p align="center">Yellow means a chat needs you, and the arrows show if your limits will last.</p>
 
-See which chat is waiting for an answer, then jump back to it.
+<br>
 
-<p>
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/question-phone.webp">
-  <img alt="A yellow chat marked Needs you, with its question open under it: How long should a session last? Thirty minutes or one hour. Below is a Copy resume command button" src="docs/images/question.webp" width="860">
-</picture>
+<h3 align="center">And see where it all went.</h3>
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/images/insights-phone.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/insights.webp">
+    <img alt="The whole Insights window on sample data: 30 days of cost by day, chat, model and kind of work" src="docs/images/insights.svg" width="838">
+  </picture>
 </p>
 
-## Know if your limits will last
+<p align="center">Sample data, at API prices.<br>
+Cost per job comes in the next release.</p>
 
-The arrow warns you when you're going too fast. On Windows, use a banked reset here.
+<br>
 
-<p>
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/limits-phone.webp">
-  <img alt="Two limits with pace arrows, and an open panel offering a banked 5-hour reset and a banked weekly reset, each with a Use reset button" src="docs/images/limits.webp" width="860">
-</picture>
-</p>
-
-## In the next release: what a job cost
-
-See which model did which work, and what each finished job cost at API prices. This is sample data.
-
-<p>
-<picture>
-  <source media="(max-width: 600px)" srcset="docs/images/jobs-phone.webp">
-  <img alt="Insights on sample data: what each model cost, which kinds of work it did, and for builds, reviews and research the cost per finished job and how many were done, need fixing or are blocked" src="docs/images/jobs.webp" width="860">
-</picture>
-</p>
-
-Not in 0.6.0 yet. Turn on usage history and add [two short lines](docs/CONFIGURATION.md#usage-ledger-and-by-work) to your agent's brief and answer.
-
-## Set up in three steps
+## Set up
 
 1. Run `BranchglanceSetup.exe`, then open **Branchglance** from the Start menu.
 2. Using Codex? Sign in to it, and its chats show up on their own.
 3. Using Claude Code? In **Settings**, turn on **Track Claude chats**.
+4. Want chats and work in Insights? In **Settings**, turn on **Track usage by work**.
 
 <details>
 <summary><b>macOS 14 or later</b> (build it yourself; not yet tested on a real Mac)</summary>
@@ -79,15 +64,8 @@ cd branchglance
 More in the [macOS guide](macos/README.md).
 </details>
 
-## Private by default
+It runs on your computer. No account, no analytics, no transcripts uploaded. [What it reads, sends and stores](docs/PRIVACY.md).
 
-It runs on your computer. No account, no analytics, no transcripts uploaded.<br>
-[See exactly what it reads, sends and stores](docs/PRIVACY.md).
-
-## More
-
-[Guide](docs/GUIDE.md) &nbsp; [Settings](docs/CONFIGURATION.md) &nbsp; [How it works](docs/ARCHITECTURE.md) &nbsp; [Changelog](CHANGELOG.md) &nbsp; [All docs](docs/README.md)
-
-[Support](SUPPORT.md) &nbsp; [Contributing](docs/CONTRIBUTING.md) &nbsp; [Security](SECURITY.md) &nbsp; [Code signing](docs/CODE_SIGNING_POLICY.md)
+[Guide](docs/GUIDE.md) &nbsp; [Changelog](CHANGELOG.md) &nbsp; [All docs](docs/README.md) &nbsp; [Support](SUPPORT.md) &nbsp; [Contributing](docs/CONTRIBUTING.md) &nbsp; [Security](SECURITY.md)
 
 [MIT license](LICENSE). Third-party parts keep [their own](THIRD_PARTY_NOTICES.md). The name and logo aren't licensed as trademarks.
