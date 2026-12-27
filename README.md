@@ -38,8 +38,7 @@
   </picture>
 </p>
 
-<p align="center">Sample data, at API prices.<br>
-Cost per job comes in the next release.</p>
+<p align="center">Sample data, at API prices.</p>
 
 <br>
 

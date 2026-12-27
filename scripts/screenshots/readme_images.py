@@ -65,7 +65,14 @@ OPEN_INSIGHTS = """() => { localStorage.setItem('branchglanceInsightsMetric', 'c
   for (const name of ['Codex', 'Claude']) localStorage.setItem('branchglancePlanPrice.' + name, '100');
   window.__tokenTrackerTest.openDashboard(); }"""
 
-RELEASED = "#dashboard-insights [data-i=longest] { display: none }"  # what 0.6.0 doesn't have
+# A list that scrolls ends in a half-faded row. These pictures end every list after a whole one.
+WHOLE_LISTS = """grow => { for (const list of document.querySelectorAll('#dashboard-insights .sc')) {
+  list.style.maskImage = 'none';
+  const panel = list.closest('.i-p'), more = list.scrollHeight - list.clientHeight;
+  if (grow && more > 0 && panel?.dataset.id === 'work') { panel.style.height = panel.offsetHeight + more + 'px'; list.style.height = list.scrollHeight + 'px'; list.style.maxHeight = 'none'; }
+  const end = list.getBoundingClientRect().bottom + 1;
+  for (const row of list.querySelectorAll('[data-s]')) row.style.visibility = row.getBoundingClientRect().bottom > end ? 'hidden' : '';
+} }"""
 
 # Insights says when it last read your history. Like the widget's clock, it shows one fixed time here.
 SET_CLOCK = """() => { const walk = document.createTreeWalker(document.querySelector('#dashboard-insights'), NodeFilter.SHOW_TEXT);
@@ -101,16 +108,7 @@ def month(range_name="30d"):
     return data
 
 
-def released(range_name="30d"):
-    """The same month without what 0.6.0 doesn't show: thinking, breaks, chat sizes and the cost of a job."""
-    data = month(range_name)
-    for columns, rows, keep in (("columns", "rows", 13), ("jobColumns", "jobs", 9)):
-        data[columns], data[rows] = data[columns][:keep], [row[:keep] for row in data[rows]]
-    del data["breaks"]
-    return data
-
-
-def payloads(insights=released):
+def payloads(insights=month):
     data = fixtures()
     data["/api/ledger/breakdown"] = insights
     for provider in data["/api/stats"]["providers"]:
@@ -377,7 +375,6 @@ def insights(browser, base):
         page, errors = open_page(browser, base, "tree", width, height, ratio)
         page.evaluate(OPEN_INSIGHTS)
         page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
-        page.add_style_tag(content=RELEASED)
         page.wait_for_timeout(1500)
         page.evaluate(SET_CLOCK)
         return page, errors
@@ -399,25 +396,29 @@ def insights(browser, base):
     # Somewhere nothing answers the pointer: the margin beside the panels.
     spots["aside"] = (6, window.box("#dashboard-insights .i-g")[1])
 
+    def shoot():
+        page.evaluate(WHOLE_LISTS, False)
+        return window.shoot()
+
     def point(name):
         page.mouse.move(*window.point(*spots[name]))
         page.wait_for_timeout(500)
 
     point("aside")
-    shots = {"rest": window.shoot()}
+    shots = {"rest": shoot()}
     point("day")
-    shots["pointed"] = window.shoot()
+    shots["pointed"] = shoot()
     page.mouse.down()
     page.mouse.up()
     page.locator("#dashboard-insights .iw.kept").wait_for()
     page.wait_for_timeout(600)
-    shots["chosen"] = window.shoot()
+    shots["chosen"] = shoot()
     point("aside")
-    shots["filtered"] = window.shoot()
+    shots["filtered"] = shoot()
     clear = window.box("#dashboard-insights [data-i=all]")
     spots["clear"] = ((clear[0] + clear[2]) / 2, (clear[1] + clear[3]) / 2)
     point("clear")
-    shots["clearing"] = window.shoot()
+    shots["clearing"] = shoot()
     if errors:
         raise RuntimeError("\n".join(errors))
     page.context.close()
@@ -445,7 +446,7 @@ def insights_phone(browser, base):
     """The whole window in the app's own narrow layout, unrolled so nothing scrolls."""
     wide, sharp = 420, 2.5  # narrow enough to read on a phone, wide enough that every label still fits
     page, errors = open_page(browser, base, "tree", wide, 1300, sharp)
-    page.add_style_tag(content=f"#dashboard-view:not([hidden]) {{ width: {wide}px !important; min-width: 0 !important; max-width: {wide}px !important }}" + RELEASED)
+    page.add_style_tag(content=f"#dashboard-view:not([hidden]) {{ width: {wide}px !important; min-width: 0 !important; max-width: {wide}px !important }}")
     page.evaluate(OPEN_INSIGHTS)
     page.locator("#dashboard-insights .iw:not(.loading)").wait_for()
     page.evaluate("""() => { for (let el = document.querySelector('#dashboard-insights .iw'); el && el !== document.body; el = el.parentElement)
@@ -453,6 +454,8 @@ def insights_phone(browser, base):
     page.evaluate(SET_CLOCK)
     page.mouse.move(1, 1)
     page.wait_for_timeout(1200)
+    page.evaluate(WHOLE_LISTS, True)
+    page.wait_for_timeout(300)
     image = opened(page.screenshot(clip=page.locator("#dashboard-view").bounding_box(), animations="disabled"))
     if errors:
         raise RuntimeError("\n".join(errors))
@@ -488,7 +491,7 @@ def save(image, name):
 
 
 def main():
-    released()  # fails here, not as an empty panel in the picture
+    month()  # fails here, not as an empty panel in the picture
     data = payloads()
     server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, responses=data))
     threading.Thread(target=server.serve_forever, daemon=True).start()
