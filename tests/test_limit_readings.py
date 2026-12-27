@@ -696,3 +696,29 @@ def test_retention_retries_after_a_failure_and_after_the_clock_moves_back(env, m
     write_file(env, old, b"")
     rec(env, t - 3600, rd(12, t - 3600, window="week", reset=t + 3600))
     assert not (ldir(env) / old).exists()
+
+
+def test_an_unreadable_file_of_one_provider_does_not_stop_the_other(env, monkeypatch):
+    write_file(env, "Codex-2027-01.jsonl", raw_line(at=NOW - 100, src="codex-app"))
+    real = lr._tail_lines
+
+    def busy(path):
+        if path.name.startswith("Codex"):
+            raise PermissionError("in use")
+        return real(path)
+
+    monkeypatch.setattr(lr, "_tail_lines", busy)
+    rec(env, NOW, rd(20, NOW, src="codex-app"), provider="Codex")
+    rec(env, NOW, rd(20, NOW))
+    assert len(lines(env, "Codex")) == 1 and [line["used"] for line in lines(env)] == [20.0]
+
+
+def test_a_dropped_line_and_a_clock_set_back_never_give_prev_after_at(env, monkeypatch):
+    rec(env, NOW, rd(10, NOW))
+    with monkeypatch.context() as patch:
+        patch.setattr(lr, "MAX_FILE_BYTES", 1)
+        rec(env, NOW + 60, rd(20, NOW + 60))
+    back = NOW - 3600
+    rec(env, back, rd(30, back, reset=NOW + 3600))
+    line = lines(env)[-1]
+    assert line["at"] == back and line["prev"] is None

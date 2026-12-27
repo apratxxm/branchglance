@@ -261,7 +261,7 @@ class LimitReadings:
         self.clock = clock
         self.may_write = may_write if may_write is not None else _instance_mutex_held
         self.history_on = history_on if history_on is not None else _default_history_on
-        self._loaded = False
+        self._loaded: set[str] = set()
         self._seen: dict[tuple[str, str], dict[str, Any]] = {}
         self._last: dict[tuple[str, str], dict[str, Any]] = {}
         self._recent: dict[tuple[str, str], list[float]] = {}
@@ -321,7 +321,7 @@ class LimitReadings:
             now = self.clock()
             if not self._writable_locked():
                 return
-            self._load_locked()
+            self._load_locked(provider)
             accepted = self._accepted_locked(provider, cands, now)
             if not accepted:
                 return
@@ -341,7 +341,7 @@ class LimitReadings:
             now = self.clock()
             if not self._writable_locked():
                 return
-            self._load_locked()
+            self._load_locked(provider)
             if key is None:
                 self._pause_until[provider] = now + ACCOUNT_PAUSE_SECONDS
             if not self._history(provider):
@@ -415,7 +415,9 @@ class LimitReadings:
             line = self._line(cand, prev_default, acct)
             if self._due_locked(provider, key, line, acct_known=acct_known):
                 if key in self._carry:
-                    line["prev"] = self._carry.pop(key)
+                    carried = self._carry.pop(key)
+                    if carried is None or carried < line["at"]:  # later than the line only after the clock moved back
+                        line["prev"] = carried
                 self._write_locked(provider, key, line)
             self._seen[key] = dict(line)
 
@@ -499,21 +501,20 @@ class LimitReadings:
         if len(times) > 512:
             del times[:-512]
 
-    def _load_locked(self) -> None:
-        if self._loaded:
+    def _load_locked(self, provider: str) -> None:
+        if provider in self._loaded:
             return
-        # A read error leaves this unset: the reading is skipped and the next one loads again.
-        for provider in PROVIDERS:
-            for path in _provider_files(self.dir, provider)[-2:]:
-                for raw in _tail_lines(path):
-                    line = _parse_line(raw)
-                    if line is None:
-                        continue
-                    key = (provider, line["w"])
-                    self._last[key] = line
-                    self._seen[key] = dict(line)
-                    self._note_recent(key, line["at"])
-        self._loaded = True
+        # A read error leaves the provider unloaded: its reading is skipped and the next one loads again.
+        for path in _provider_files(self.dir, provider)[-2:]:
+            for raw in _tail_lines(path):
+                line = _parse_line(raw)
+                if line is None:
+                    continue
+                key = (provider, line["w"])
+                self._last[key] = line
+                self._seen[key] = dict(line)
+                self._note_recent(key, line["at"])
+        self._loaded.add(provider)
 
     def _drop_state_locked(self, provider: str) -> None:
         for table in (self._seen, self._last, self._recent, self._queue, self._carry):

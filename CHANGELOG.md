@@ -36,6 +36,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - The provider bar in Insights fills its whole width when the total is under $1.
 - Hours in Insights show their real start time in time zones that are off by half an hour, such as 10:30 instead of 10.
 - On narrow widths, the Insights ranges have their own row instead of running into the tabs.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

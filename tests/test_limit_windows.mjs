@@ -193,6 +193,16 @@ const state=(...args)=>five(...args).state;
   }
 }
 
+// Three hours without a refresh: limits go by the real clock, so Insights says "ended" when the widget shows the reset.
+{
+  const {T,sent}=boot(),state=()=>sent.at(-1)[1].fiveHour[0].state;
+  show(T,row("Codex",band(62,now+2.5*HOUR),okWeek()));T.tick();assert.equal(state(),"live");
+  now+=3*HOUR;T.tick();assert.equal(state(),"ended");
+  // A newer reading that arrives before the next good refresh isn't from the future.
+  T.state.snapshot.providers=[row("Codex",band(5,now+4.5*HOUR),okWeek())];T.tick();assert.equal(state(),"live");
+  now=START;
+}
+
 // What Insights gets.
 {
   const {T,sent}=boot();
