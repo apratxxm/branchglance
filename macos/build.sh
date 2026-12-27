@@ -96,7 +96,7 @@ if [ "$1" = "install" ]; then
     if [ ! -x "$ROOT/.venv/bin/python" ]; then
         python3 -m venv "$ROOT/.venv"
     fi
-    "$ROOT/.venv/bin/python" -m pip install -q --disable-pip-version-check zstandard==0.25.0
+    "$ROOT/.venv/bin/python" -m pip install -q --disable-pip-version-check zstandard==0.26.0
     # bg-codex, as on Windows: add this folder to PATH, or call it by its full path.
     mkdir -p "$ROOT/bin"
     cat > "$ROOT/bin/bg-codex" <<LAUNCHER

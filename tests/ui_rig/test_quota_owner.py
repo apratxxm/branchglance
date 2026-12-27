@@ -12,12 +12,20 @@ QUOTA = """([state]) => {
   t.render(data); t.notch.autoExpanded = false; window.tokenTrackerCloseInspection();
 }"""
 
-ROWS = """() => ['#resets', '#weekly-resets'].flatMap(id => [...document.querySelectorAll(id + ' .rr')].map(row => {
+ROWS = """() => { const paint = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  const rgb = el => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = getComputedStyle(el).backgroundColor; paint.fillRect(0, 0, 1, 1);
+    return [...paint.getImageData(0, 0, 1, 1).data]; };
+  return ['#resets', '#weekly-resets'].flatMap(id => [...document.querySelectorAll(id + ' .rr')].map(row => {
   const top = document.querySelector(id).getBoundingClientRect().top, place = s => row.querySelector(s).getBoundingClientRect();
   const name = row.querySelector('.rr-left .rr-provider');
   return {claude: row.classList.contains('provider-claude'), figure: place('.rr-left b').top - top, bar: place('.meter').top - top,
-    colour: getComputedStyle(row.querySelector('.meter i')).backgroundColor, name: name && name.getBoundingClientRect().width > 5 ? name.textContent : null};
-}))"""
+    colour: getComputedStyle(row.querySelector('.meter i')).backgroundColor, rgb: rgb(row.querySelector('.meter i')), name: name && name.getBoundingClientRect().width > 5 ? name.textContent : null};
+})); }"""
+
+
+def luminance(rgba):
+    linear = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in (v / 255 for v in rgba[:3])]
+    return .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2]
 
 
 def rows(page, state):
@@ -41,7 +49,9 @@ def test_each_provider_keeps_its_own_bar_colour(page, state):
 
 def test_an_old_reading_is_dimmer_than_a_live_one(page):
     live, stale = rows(page, "live"), rows(page, "stale")
-    assert all(a["colour"] != b["colour"] for a, b in zip(live, stale)), (live, stale)
+    assert all(a["rgb"][3] == b["rgb"][3] == 255 for a, b in zip(live, stale)), (live, stale)
+    # The bars sit on a near-black panel, so less luminance is less contrast.
+    assert all(luminance(b["rgb"]) < luminance(a["rgb"]) * .8 for a, b in zip(live, stale)), (live, stale)
 
 
 def test_a_missing_reading_shows_the_provider_name(page):
