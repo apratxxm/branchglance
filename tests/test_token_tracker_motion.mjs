@@ -73,7 +73,7 @@ const node=selector=>{
 };
 const root=node("html");root.clientWidth=600;
 const bodyClasses=new Set();
-const context={window:{__TOKEN_TRACKER_TEST__:true,__TOKEN_TRACKER_RUNWAY__:true,__TOKEN_TRACKER_REFINED__:true,__TOKEN_TRACKER_COMPACT__:true},
+const context={performance,window:{__TOKEN_TRACKER_TEST__:true,__TOKEN_TRACKER_RUNWAY__:true,__TOKEN_TRACKER_REFINED__:true,__TOKEN_TRACKER_COMPACT__:true},
   document:{querySelector:node,querySelectorAll(){return [];},documentElement:root,body:{dataset:{},classList:{add(name){bodyClasses.add(name);},remove(name){bodyClasses.delete(name);},contains(name){return bodyClasses.has(name);},toggle(name,on){on?bodyClasses.add(name):bodyClasses.delete(name);}}},hidden:false,activeElement:null,addEventListener(){}},
   localStorage:{getItem(){return null;},setItem(){}},fetch:async()=>({ok:true,json:async()=>({ok:true})}),Intl,Date,Math,Number,JSON,AbortController,AbortSignal,
   setTimeout(callback,delay){const id=++timerId;timers.set(id,{callback,delay,due:fakeNow+delay});return id;},clearTimeout(id){timers.delete(id);},setInterval(){return 0;}};

@@ -602,9 +602,11 @@ class Ingestor:
             due_entries = [due_by_id[identity] for identity in rotated_debt_ids if identity in due_by_id]
         else:
             rotated_debt_ids = []
+            due_by_id = {}
             due_entries = []
         due_keys = {(name, path) for name, path in due_entries}
-        due_identities = {(provider, self._path_key(path)) for provider, path in due_entries}
+        # From debt_ids, not looked up again: a path that has moved since would name a file outside that list.
+        due_identities = {identity for identity in rotated_debt_ids if identity in due_by_id}
         ordered = due_entries + [entry for entry in discovered if entry not in due_keys]
         self._capped_scan_used = False
         self._awaiting_slot = False
@@ -622,7 +624,13 @@ class Ingestor:
             self._refresh_pass_cursors()
             old_identity = (provider, self._path_key(path))
             identity = old_identity  # ingest_file checks the path itself, `found` the files skipped here
-            source_position = source_positions[old_identity]
+            source_position = source_positions.get(old_identity)
+            if source_position is None:
+                # Compat mode only: the path moved to a file this pass has not ordered. The next pass reads it;
+                # until then, later logs of the same Codex thread must not get ahead of it.
+                if provider == model_mod.CODEX and isinstance(hint := self._codex_thread_hint(path), str):
+                    unresolved_positions.setdefault(hint, []).insert(0, -1)
+                continue
             thread = source_threads.get(old_identity)
             prior = unresolved_positions.get(thread, []) if provider == model_mod.CODEX and thread else []
             blocked = bool(prior and bisect.bisect_left(prior, source_position) > 0)

@@ -1036,7 +1036,6 @@ def _known_local_app_data() -> Path:
     """Resolve LocalAppData independently of inherited environment variables."""
     if os.name != "nt":
         raise OSError("Windows known folder unavailable")
-    from ctypes import wintypes
     GUID = _windows_receipt_types()[0]
     folder = GUID(0xF1B32785, 0x6FBA, 0x4FCF,
                   (ctypes.c_ubyte * 8)(0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91))
@@ -1105,7 +1104,6 @@ def _create_private_inbox(directory: Path, file: Path) -> None:
         if fd is not None:
             os.close(fd)
         return
-    from ctypes import wintypes
     from .product import current_user_sid
     SECURITY_ATTRIBUTES = _windows_receipt_types()[3]
     kernel, advapi = _windows_receipt_api("private_inbox")

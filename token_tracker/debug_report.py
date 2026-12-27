@@ -54,7 +54,7 @@ DROPPED = ("id", "key", "parentKey", "threadId", "sessionId", "parentId", "paren
            "displayName", "agentName", "agentRole", "path", "cwd", "workspace", "branch", "prompt",
            "pendingQuestion", "pendingOptions", "pendingQuestionIds", "activity", "executionActivity",
            "tokens", "cost", "usage", "identity")
-MODULES = ("agent_links", "bg_codex", "claude_cache", "claude_collection", "claude_events", "claude_hook",
+MODULES = ("agent_links", "bg_codex", "claude_collection", "claude_events", "claude_hook",
            "claude_hook_install", "claude_identity", "claude_provider", "claude_statusline", "claude_usage_api",
            "codex_client", "debug_report", "features", "insights", "ledger", "ledger_classify",
            "ledger_ingest", "ledger_model", "ledger_service", "ledger_store", "limit_reset", "macos_process",

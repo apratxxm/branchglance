@@ -102,8 +102,12 @@ def test_the_clock_is_whole_in_every_state_and_clear_of_the_icons(page):
 
 
 def lights(page):
-    return page.evaluate("""() => document.getAnimations().filter(a => a.animationName === 'runway-orbit' && a.playState === 'running')
-      .map(a => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.direction]; })""")
+    """The lights that really move: their own clock advances while we watch."""
+    return page.evaluate("""async () => {
+      const seen = document.getAnimations().filter(a => a.animationName === 'runway-orbit').map(a => [a, a.currentTime]);
+      await new Promise(done => setTimeout(done, 350));
+      return seen.filter(([a, was]) => a.currentTime > was)
+        .map(([a]) => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.direction]; }); }""")
 
 
 def test_the_light_runs_only_while_the_list_is_open_visible_and_motion_is_allowed(page):
@@ -144,6 +148,27 @@ def test_the_light_rests_when_the_list_is_left_open_and_moves_on_from_there(page
     page.mouse.move(area["x"] + 40, area["y"] + 20)
     page.wait_for_timeout(100)
     assert len(lights(page)) == 10
+
+
+def test_everything_that_moves_moves_together_ten_times_a_second(page):
+    page.emulate_media(reduced_motion="no-preference")
+    closed(page, 5, 1)
+    opened(page)
+    area = page.locator("#chat-list > .chat > .row").first.bounding_box()
+    page.mouse.move(area["x"] + 40, area["y"] + 20)
+    seen = page.evaluate("""async () => {
+      const all = document.getAnimations().filter(a => ['runway-orbit', 'compact-edge-drift'].includes(a.animationName));
+      const first = all.map(a => a.currentTime), start = performance.now(); let frames = 0, moves = 0, apart = 0, last = first[0];
+      while (performance.now() - start < 2000) {
+        await new Promise(requestAnimationFrame); frames++;
+        if (all[0].currentTime !== last) { last = all[0].currentTime; moves++; }
+        if (new Set(all.map((a, i) => Math.round(a.currentTime - first[i]))).size > 1) apart++;
+      }
+      return {names: [...new Set(all.map(a => a.animationName))].sort(), states: [...new Set(all.map(a => a.playState))],
+              frames, moves, apart, gone: last - first[0]}; }""")
+    assert seen["names"] == ["compact-edge-drift", "runway-orbit"] and seen["states"] == ["paused"]
+    assert 5 <= seen["moves"] <= 21 and seen["apart"] == 0, seen
+    assert 1600 <= seen["gone"] <= 2300, seen  # the pace is the same as before, only the steps are bigger
 
 
 def test_the_pointer_does_not_drive_the_light(page):

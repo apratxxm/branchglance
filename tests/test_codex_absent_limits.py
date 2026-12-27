@@ -251,7 +251,7 @@ def test_not_installed_is_told_apart_from_a_failed_read(monkeypatch):
     for error, expected in ((CodexNotInstalled("x"), True), (CodexUnavailable("x"), None)):
         codex = providers.CodexProvider()
 
-        def fail(error=error):
+        def fail(error=error, **_):
             raise error
 
         monkeypatch.setattr(codex.client, "snapshot", fail)
