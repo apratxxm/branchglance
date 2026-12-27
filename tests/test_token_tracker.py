@@ -4690,7 +4690,8 @@ def test_async_question_without_call_id_has_no_synthetic_identity_and_exact_supe
     call = {"type": "response_item", "payload": {"type": "function_call", "name": "request_user_input_async",
             "call_id": "call-b", "arguments": json.dumps({"questions": [{"title": "Exact?"}]})}}
     identity = ["request_user_input_async", "call-b", 0]
-    final = {"type": "response_item", "timestamp": datetime.now(timezone.utc).isoformat(),
+    # A second in the past: the reader skips a record stamped ahead of its clock, and a runner's clock can step back.
+    final = {"type": "response_item", "timestamp": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(),
              "payload": {"type": "message", "role": "assistant", "channel": "final",
              "content": "[tracker-questions]" + json.dumps({"superseded": [identity]}) + "[/tracker-questions]"}}
     path.write_text("\n".join(json.dumps(row) for row in [call, final]) + "\n", encoding="utf-8")

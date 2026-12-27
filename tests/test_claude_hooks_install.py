@@ -16,6 +16,7 @@ CMD = '"C:/Program Files/Branchglance/branchglance.exe" --claude-hook --branchgl
 REAL_FIND_GIT_BASH = installer.find_git_bash  # captured before the autouse stub
 REAL_SESSION_VERSIONS = installer._session_versions
 REAL_INSTALLED_VERSION = installer._installed_version
+REAL_COPY_VERSIONS = installer._copy_versions
 USER_GROUP = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine", "timeout": 5}]}
 
 
@@ -79,6 +80,7 @@ def git_bash_present(monkeypatch):
     # Never this PC's real transcripts or Claude Code.
     monkeypatch.setattr(installer, "_session_versions", lambda stop, now=None: installer._SessionVersions())
     monkeypatch.setattr(installer, "_installed_version", lambda: (False, None))
+    monkeypatch.setattr(installer, "_copy_versions", lambda: iter(()))
 
 
 def test_install_into_missing_file(env):
@@ -898,8 +900,9 @@ def installed_app(monkeypatch):
         monkeypatch.setattr(installer, "find_git_bash", lambda: "C:/Git/bin/bash.exe" if git_bash else None)
         monkeypatch.setattr(installer, "_session_versions",
                             lambda stop, now=None: installer._SessionVersions(set(sessions), complete))
-        monkeypatch.setattr(installer, "_installed_version",
-                            lambda: (copy is not None if found is None else found, copy))
+        installed = copy is not None if found is None else found
+        monkeypatch.setattr(installer, "_installed_version", lambda: (installed, copy))
+        monkeypatch.setattr(installer, "_copy_versions", lambda: iter([copy] if installed else []))
     return world
 
 
@@ -929,6 +932,39 @@ def test_form_follows_git_bash_and_versions(env, installed_app, world, expected)
         assert written(settings, event) == [expected]
     assert installer.status(settings, data_dir, CMD)["state"] == "installed"
     assert installer.install(settings, CMD, data_dir)["changed"] is False
+
+
+@windows_only
+@pytest.mark.parametrize("git_bash,outputs,expected", [
+    (True, ["2.1.150", "2.1.200"], EXEC_HOOK),                           # every copy reads args
+    (True, ["2.1.150", "2.1.99"], BASH_HOOK),                            # a later copy is older
+    (True, ["2.1.150", ""], BASH_HOOK),                                  # a later copy names no version
+    (True, ["2.1.150", OSError()], BASH_HOOK),                           # a later copy cannot be run
+    (True, ["2.1.150", None], BASH_HOOK),                                # no time left for a later copy
+    (False, ["2.1.150", "2.1.99"], EXEC_HOOK),                           # without Git Bash, the first readable one
+])
+def test_exec_form_needs_every_installed_copy_when_git_bash_is_there(env, installed_app, monkeypatch,
+                                                                    tmp_path, git_bash, outputs, expected):
+    settings, data_dir = env
+    installed_app(git_bash=git_bash, sessions=[NEW] if git_bash else [])
+    monkeypatch.setattr(installer, "_installed_version", REAL_INSTALLED_VERSION)
+    monkeypatch.setattr(installer, "_copy_versions", REAL_COPY_VERSIONS)
+    copies = [tmp_path / str(index) / "claude.exe" for index in range(len(outputs))]
+    monkeypatch.setattr(installer, "_claude_copies", lambda: copies)
+    clock = [0.0]
+    monkeypatch.setattr(installer.time, "monotonic", lambda: clock[0])
+
+    def output(path, seconds):
+        index = copies.index(path)
+        if index + 1 < len(outputs) and outputs[index + 1] is None:
+            clock[0] += installer.VERSION_SECONDS  # this answer uses up the whole limit
+        if isinstance(outputs[index], OSError):
+            raise outputs[index]
+        assert outputs[index] is not None, "asked a copy after the time limit"
+        return outputs[index]
+    monkeypatch.setattr(installer, "_version_output", output)
+    installer.install(settings, CMD, data_dir)
+    assert written(settings) == [expected]
 
 
 @windows_only
@@ -1085,6 +1121,7 @@ def test_versions_compare_as_numbers():
 
 @windows_only
 def test_installed_copy_skips_the_desktop_alias_and_unparseable_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(installer, "_copy_versions", REAL_COPY_VERSIONS)
     def copy(folder, output):
         folder.mkdir(parents=True)
         (folder / "claude.cmd").write_text(f"@echo {output}\n@echo ran>\"%~dp0ran\"\n", encoding="utf-8")
@@ -1119,7 +1156,7 @@ def test_cmd_copy_in_a_folder_cmd_exe_would_misread_is_not_run(tmp_path, monkeyp
 def test_status_starts_nothing_and_reads_no_transcripts(env, installed_app, monkeypatch):
     settings, data_dir = env
     installed_app(git_bash=False)
-    for name in ("_session_versions", "_installed_version"):
+    for name in ("_session_versions", "_installed_version", "_copy_versions"):
         monkeypatch.setattr(installer, name, lambda *a, **k: pytest.fail("status() must stay cheap"))
     assert installer.status(settings, data_dir)["state"] in {"missing", "blocked"}
 
@@ -1139,6 +1176,7 @@ def test_settings_that_stop_hooks_are_named_before_missing_git_bash(env, install
 @windows_only
 def test_a_slow_npm_copy_cannot_outlast_the_limit(tmp_path, monkeypatch):
     """claude.cmd starts node below cmd.exe; ending only cmd.exe would leave node running."""
+    monkeypatch.setattr(installer, "_copy_versions", REAL_COPY_VERSIONS)
     done = tmp_path / "done.txt"
     (tmp_path / "slow.py").write_text(
         f"import time\ntime.sleep(8)\nopen({str(done)!r}, 'w').close()\n", encoding="utf-8")
