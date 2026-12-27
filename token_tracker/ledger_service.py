@@ -394,7 +394,9 @@ def _previous_payload(found: Mapping[str, Any], health: Mapping[str, Any], cover
                       now: float) -> dict[str, Any]:
     """Complete only when both windows were read from the start and nothing is being caught up."""
     since = coverage.get("verifyingSince")
-    settled = health.get("state") == "live" and (
+    # "live" can leave up to one pass of new bytes unread. Bytes only being checked again get the grace instead.
+    unread = coverage.get("pendingBytes", 0) - coverage.get("verifyingBytes", 0)
+    settled = health.get("state") == "live" and unread <= 0 and (
         since is None or now - datetime.fromisoformat(since).timestamp() < VERIFYING_GRACE_SECONDS)
     zone = _dated_zone(now)
     days = {datetime.fromtimestamp(hour, zone).date() for hour in found["hours"]}

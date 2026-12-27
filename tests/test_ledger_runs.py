@@ -158,3 +158,19 @@ def test_past_days_use_the_offset_of_their_own_date(monkeypatch):
     midnight = datetime(2026, 10, 20, 4, tzinfo=timezone.utc).timestamp()  # 00:00 EDT, but 23:00 at EST
     found = {"start": 0, "end": 1, "observed": True, "byProvider": {}, "hours": [midnight - 7200, midnight]}
     assert ledger_service._previous_payload(found, {"state": "live"}, {}, NOW)["activeDays"] == 2
+
+
+def test_the_comparison_hides_while_bytes_are_unread(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY)
+
+    def bytes_left(pending, verifying):
+        with store.transaction(db.conn) as conn:
+            store.meta_set(conn, "pendingBytes:Claude", pending)
+            store.meta_set(conn, "verifyingBytes:Claude", verifying)
+        return previous(db, monkeypatch)["complete"]
+
+    assert bytes_left(500, 0) is False
+    assert bytes_left(900, 400) is False
+    assert bytes_left(400, 400) is True  # only being checked again, which has its own grace
