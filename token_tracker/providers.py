@@ -4248,10 +4248,12 @@ _COMPRESSED_MAX_COUNTER = 2 ** 53
 _COMPRESSED_MAX_TIMESTAMP = 64
 _COMPRESSED_MAX_MODEL = 200
 _COMPRESSED_MAX_RATE = 16 * 1024
+# The only \u escapes that can spell part of a needle: a lower-case letter or "_".
+_NEEDLE_ESCAPE = re.compile(rb"\\u00(?:5[fF]|[67][0-9a-fA-F])")
 
 
 def _compressed_blocks(handle: Any, zstandard: Any) -> Iterable[bytes]:
-    """Decode one .zst within the limits. Codex states the decoded size, so a cut-off file shows."""
+    """Decode one .zst within the limits; a file cut short or not the stated size is rejected."""
     def read(call: Any, size: int) -> bytes:
         try:
             return call(size)
@@ -4261,7 +4263,7 @@ def _compressed_blocks(handle: Any, zstandard: Any) -> Iterable[bytes]:
     stated = zstandard.get_frame_parameters(read(handle.read, 64)).content_size
     if stated == zstandard.CONTENTSIZE_UNKNOWN or stated > _COMPRESSED_MAX_BYTES:
         raise _RolloutRejected("size not stated or over the limit")
-    handle.seek(0)
+    read(handle.seek, 0)
     decoded = 0
     decoder = zstandard.ZstdDecompressor(max_window_size=_COMPRESSED_MAX_WINDOW)
     with decoder.stream_reader(handle, read_across_frames=True, closefd=False) as reader:
@@ -4273,6 +4275,45 @@ def _compressed_blocks(handle: Any, zstandard: Any) -> Iterable[bytes]:
             yield block
     if decoded != stated:
         raise _RolloutRejected("cut off")
+    # The decoder also ends quietly inside a frame whose data is out but whose checksum isn't.
+    at, end = 0, read(os.fstat, handle.fileno()).st_size
+    while at < end:
+        read(handle.seek, at)
+        header = read(handle.read, 18)
+        if header[1:4] == b"\x2a\x4d\x18" and header[0] & 0xF0 == 0x50:  # skippable frame
+            at += 8 + int.from_bytes(header[4:8], "little")
+            continue
+        checksum = 4 if zstandard.get_frame_parameters(header).has_checksum else 0
+        at += zstandard.frame_header_size(header)
+        last = False
+        while not last:
+            read(handle.seek, at)
+            block = read(handle.read, 3)
+            if len(block) < 3:
+                raise _RolloutRejected("cut off")
+            value = int.from_bytes(block, "little")
+            last = bool(value & 1)
+            at += 3 + (1 if value >> 1 & 3 == 1 else value >> 3)  # a repeated byte is stored once
+        at += checksum
+    if at != end:
+        raise _RolloutRejected("cut off")
+
+
+def _hidden_key_lines(block: bytes, start: int, end: int) -> Iterable[int]:
+    """Where lines start that could name a needle without containing it, as the plain reader sees them."""
+    for match in _NEEDLE_ESCAPE.finditer(block, start, end):
+        yield block.rfind(b"\n", 0, match.start()) + 1
+    if block.isascii():
+        return
+    try:
+        str(memoryview(block)[start:end], "utf-8")  # no copy of the block
+    except UnicodeDecodeError:  # bytes dropped on decode could complete a key
+        for line in block[start:end].split(b"\n"):
+            try:
+                line.decode("utf-8")
+            except UnicodeDecodeError:
+                yield start
+            start += len(line) + 1
 
 
 def _token_lines(blocks: Iterable[bytes]) -> Iterable[bytes]:
@@ -4299,7 +4340,7 @@ def _token_lines(blocks: Iterable[bytes]) -> Iterable[bytes]:
         if first and end:
             first, start = False, block.index(b"\n") + 1
             yield block[:start]
-        starts = set()
+        starts = set(_hidden_key_lines(block, start, end))
         for needle in _TOKEN_EVENT_NEEDLES:
             at = block.find(needle, start, end)
             while at >= 0:
@@ -5040,6 +5081,15 @@ class CodexProvider:
     @classmethod
     def _compressed_summary(cls, path: Path) -> _TokenSummary | None:
         """A compressed chat's sums, read once per file state. Raises OSError when it can't be opened."""
+        # One decode per file however many callers; other files don't wait.
+        lock = cls._acquire_token_event_path_lock(str(path))
+        try:
+            return cls._compressed_summary_locked(path)
+        finally:
+            cls._release_token_event_path_lock(str(path), lock)
+
+    @classmethod
+    def _compressed_summary_locked(cls, path: Path) -> _TokenSummary | None:
         now = datetime.now().astimezone()
         stat = path.stat()
         # Days and hours are local, so they are only good for the time zone they were made in.
