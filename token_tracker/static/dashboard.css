@@ -140,7 +140,7 @@ body.runway-refined.runway-compact[data-notch-mode="dashboard"]:not(.phone) .das
 
 .dash-settings-columns{grid-template-columns:minmax(0,1fr);padding-left:12px;padding-right:12px;}
 }
-@container page (max-width:660px){
+@container page (max-width:719px){
 /* Too narrow for one line: tabs, unit and close first, the ranges under them. */
 body.runway-refined.runway-compact[data-notch-mode="dashboard"]:not(.phone) .dashboard-header{grid-template-rows:40px 32px;height:72px;min-height:72px;row-gap:0;}
 .dashboard-tabs,.dashboard-close{grid-row:1;}
@@ -150,7 +150,9 @@ body.runway-refined.runway-compact[data-notch-mode="dashboard"]:not(.phone) .das
 .dash-segment[aria-label="Date range"] button{padding:0 7px;}
 .dashboard-controls #dashboard-replay{grid-row:2;grid-column:2;justify-self:end;}
 .dashboard-controls #dashboard-refresh{grid-row:2;grid-column:3;justify-self:end;}
-.dashboard-controls #dashboard-replay span{display:none;}
+/* Settings has no ranges, so no second row. */
+#dashboard-view[data-tab="settings"] .dashboard-header{grid-template-rows:40px;height:40px;min-height:40px;}
+#dashboard-view[data-tab="settings"] .dashboard-controls{display:none;}
 }
 @media(prefers-reduced-motion:reduce){.dashboard-content,.dashboard-tab{transition:none!important;}}
 
@@ -383,8 +385,8 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .iw .pj.part{color:var(--sub);font-weight:400;}
 
 /* The biggest agent runs. */
-.iw .ru>div{display:grid;grid-template-columns:118px 84px minmax(0,1fr) 104px 66px 76px;gap:12px;height:27px;font-size:14px;line-height:22px;white-space:nowrap;}
-.iw .ru.nr>div{grid-template-columns:150px 100px minmax(0,1fr) 104px 76px;}
+.iw .ru>div{display:grid;grid-template-columns:118px 84px minmax(0,1fr) 132px 66px 76px;gap:12px;height:27px;font-size:14px;line-height:22px;white-space:nowrap;}
+.iw .ru.nr>div{grid-template-columns:150px 100px minmax(0,1fr) 132px 76px;}
 .iw .ru{min-height:165px;}
 .iw .ru>.hd{height:20px;font-size:12px;line-height:14px;}
 .iw .ru span{overflow:hidden;text-overflow:ellipsis;}
@@ -443,5 +445,5 @@ html.fixed-page body.dashboard-closing .dashboard-header{animation-delay:0ms;}
 .dashboard-controls #dashboard-replay:hover{color:var(--d-ink);background:#ffffff0a;}
 .dashboard-controls #dashboard-replay:focus-visible{outline:2px solid var(--source-accent);outline-offset:-2px;}
 .dashboard-controls #dashboard-replay svg{flex:none;}
-@container page (max-width:600px){.dashboard-controls #dashboard-replay{padding:0 8px;}.dashboard-controls #dashboard-replay span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}}
+@container page (max-width:860px){.dashboard-controls{gap:10px;}.dashboard-controls #dashboard-replay{padding:0 6px;}.dashboard-controls #dashboard-replay span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}}
 @media(prefers-reduced-motion:reduce){.iw *,.iw *::after{animation:none!important;transition:none!important;}}

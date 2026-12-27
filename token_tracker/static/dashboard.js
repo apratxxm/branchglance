@@ -1409,7 +1409,7 @@ const InsightsPage=(()=>{
     if(!facts.some(f=>f.t>0)){
       pins=[];
       const more=M().range==="30d"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';
-      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero">${winHTML()}<p class="i-empty">${view.needs?NEEDS[view.needs]:M().window&&!C.counted(view.wins).size?"Nothing to count until a limit is read.":"No usage in this range."}${more}</p>${note()}</div>${TIPBOX}</div>`;
+      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero">${winHTML()}<p class="i-empty">${view.needs?NEEDS[view.needs]:M().window&&!C.counted(view.wins).size&&!(view.wins.length&&view.wins.every(e=>e.state==="notStarted"))?"Nothing to count until a limit is read.":"No usage in this range."}${more}</p>${note()}</div>${TIPBOX}</div>`;
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
@@ -1521,7 +1521,7 @@ const InsightsPage=(()=>{
     view.addEventListener("scroll",hide,true);
     view.addEventListener("keydown",event=>{if(event.key==="Escape")hide();});
   }
-  return {render,reset,stop,rest,chromeTips};
+  return {render,reset,stop,rest,chromeTips,lines};
 })();
 /* insights-page:end */
   // Clock-format time of day for a payload stamp ("2:41 PM" or "14:41"); empty when the stamp is missing.
