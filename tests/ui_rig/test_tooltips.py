@@ -29,6 +29,7 @@ TIP = """item => {
   return {lines: [...tip.children].map(line => line.offsetHeight), width: tip.offsetWidth,
     inside: a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1,
     covers: a.left < r.right - .5 && a.right > r.left + .5 && a.top < r.bottom - .5 && a.bottom > r.top + .5,
+    cutLine: [...tip.querySelectorAll('.t2')].some(e => e.scrollWidth > e.clientWidth),
     cut: [...tip.querySelectorAll('.tn, .t2')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)};
 }"""
 
@@ -37,7 +38,8 @@ def check_tip(item, what, *, whole=False):
     item.dispatch_event("pointerover", {"pointerType": "mouse"})
     found = item.evaluate(TIP)
     assert 1 <= len(found["lines"]) <= 2 and all(height <= 18 for height in found["lines"]), (what, found)
-    assert found["width"] <= 200 and found["inside"], (what, found)
+    # 264 is the approved design's width: at 200 the second line ("14% of total, $8.11 extra for long prompts") was cut.
+    assert found["width"] <= 264 and found["inside"] and not found["cutLine"], (what, found)
     # A result line spans half a panel: its tooltip goes by the pointer, which a synthetic event does not have.
     assert not found["covers"], (what, found)
     if whole:
@@ -97,6 +99,10 @@ def test_insights_has_no_native_title_and_every_tooltip_fits(page):
                 item.dispatch_event("pointerover", {"pointerType": "mouse"})
                 expect(page.locator(TIPBOX)).to_be_visible()
                 continue
+            # The last chat is below the edge of its list: a pointer reaches it only once it is scrolled into view.
+            # Scrolling closes a tooltip, so its event has to pass first.
+            item.scroll_into_view_if_needed()
+            page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
             check_tip(item, selection)
             assert page.evaluate(TITLES, ui.DASHBOARD) == []
     notes = page.locator(f"{ui.INSIGHTS} [data-tip]")
