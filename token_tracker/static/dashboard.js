@@ -1,7 +1,9 @@
 (() => {
   const $=selector=>document.querySelector(selector);
-  const RANGE_DAYS={"24h":1,"7d":7,"30d":30,all:31};
-  const RANGE_NAME={"24h":"24 hours","7d":"7 days","30d":"30 days",all:"31 days"};
+  // The two ranges that follow each provider's own limit window. Usage has no such range: they are cut from a longer one.
+  const WINDOW_KEY={"5h":"fiveHour",week:"weekly"},FETCHED={"5h":"24h",week:"30d"},fetchedRange=range=>FETCHED[range]||range;
+  const RANGE_DAYS={"5h":1,week:7,"24h":1,"7d":7,"30d":30,all:31};
+  const RANGE_NAME={"5h":"the current 5 hours",week:"the current week","24h":"24 hours","7d":"7 days","30d":"30 days",all:"31 days"};
   const state={open:false,opener:null,tab:"insights",source:"Codex",range:"30d",metric:"cost",breakdown:null,history:null,ledgerVersion:0,ledgerKey:"",lastView:null,drawnKey:"",introDue:false,holdUntil:0,holdTimer:null,snapshot:null,statsSnapshot:null,insights:null,version:0,loadToken:0,policy:null,monitors:[],lock:null,keepOpen:null,inspection:null,inspectionMessage:"",placementError:"",manageError:"",resetAction:null,resetActionThreads:[],resetActionError:false,settingsLoaded:false,settingsBusy:false,frame:null,renderKey:"",settingsRenderKey:"",settingsStatus:"",settingsError:false,planError:"",planDraft:{},debugOpener:null,resultRange:null,resultValue:null,loading:false,loadError:false,refreshTimer:null,fadeTimer:null,fadeVersion:0,pendingViewChange:null,focusPlanPrice:false};
   const esc=value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
   const waitForBridge=(promise,timeoutMs=10000,message="Native action timed out.")=>{if(typeof setTimeout!=="function")return Promise.resolve(promise);let timer,registering=true;const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{if(registering)return;reject(new Error(message));},timeoutMs);});registering=false;return Promise.race([Promise.resolve(promise),timeout]).finally(()=>{if(typeof clearTimeout==="function")clearTimeout(timer);});};
@@ -17,9 +19,9 @@
   const localDate=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
   const dayLabel=value=>{const text=String(value||""),stamp=text.includes("T"),date=new Date(stamp?text:`${text}T12:00:00`);if(Number.isNaN(date.getTime()))return text;const clock=stamp?(clockPref()==="24"?{hour:"2-digit",minute:"2-digit",hourCycle:"h23"}:{hour:"numeric",hourCycle:"h12"}):{};return new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",...clock}).format(date);};
   const modelName=raw=>String(window.TokenTrackerFormatModel?.({model:raw})||raw||"");
-  // Clock format for chart labels: "24" gives 14:00, "12" gives 2 PM. Read live; the Insights key includes it, so a change re-labels the panel.
+  // Clock format for chart labels: "24" gives 14:00, "12" gives 2 PM, or 2:30 PM where hours start on the half. Read live; the Insights key includes it, so a change re-labels the panel.
   const clockPref=()=>readPref("branchglanceClockFormat","12")==="24"?"24":"12";
-  const clockLabel=hour=>clockPref()==="24"?`${String(hour).padStart(2,"0")}:00`:`${hour%12===0?12:hour%12} ${hour<12?"AM":"PM"}`;
+  const clockLabel=date=>InsightsCore.clockText(date,clockPref()==="24");
 /* insights-core:start */
 const InsightsCore=(()=>{
 const NS={'24h':24,'7d':7,'30d':30};
@@ -95,7 +97,7 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
     facts.push({i:bucket(h,dt),at:start+h*3600,h:dt.getHours(),q:Math.floor(dt.getHours()/6),p:mod.provider,m:mod.key,
       k:kindLabel(kinds[row[cols.kind]],tagged),c:chat.key,tok,cost,t:tok[0]+tok[1]+tok[2],
       usd:cost?cost[0]+cost[1]+cost[2]:null,y:typeOf(row[cols.type]),extra:isNum(row[cols.extra])?row[cols.extra]/1e6:0,flags:Number(row[cols.flags])||0,req:Number(row[cols.requests])||0,
-      peak:Number(row[cols.peak])||null,think:Number(row[cols.thinkTok])||0,thinkOf:Number(row[cols.thinkOf])||0});
+      think:Number(row[cols.thinkTok])||0,thinkOf:Number(row[cols.thinkOf])||0});
   }
   for(const row of payload.jobs||[]){
     const h=+row[jc.h],ms=Math.max(start+h*3600,ls)*1000,dt=new Date(ms),chat=chatOf(row[jc.chat]),mi=row[jc.model];
@@ -133,7 +135,81 @@ function decode(payload,{hiddenChats=new Set(),modelName=String}={}){
   const obs=payload.coverage?payload.coverage.observedFrom:null;
   const obsMs=obs==null?NaN:typeof obs==='number'?obs*1000:parseStamp(obs);
   const since=obsMs>lsMs?new Date(obsMs):null;
-  return{range:name,hourly,n,buckets,since,facts,jobs,ends:jc.end!=null,breaks,agents,types:types?[...new Set(types)]:null,runs,previous,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+  return{range:name,hourly,n,end,buckets,since,facts,jobs,ends:jc.end!=null,breaks,agents,types:types?[...new Set(types)]:null,runs,previous,chats,models,tagged,coverage:payload.coverage||null,service:payload.service||null,hasKind:true};
+}
+
+// ---- This 5h and This week: every provider from its own limit window
+// The limits that count: provider -> {from, start}, the whole ledger hour it is counted from (seconds) and the true start (ms).
+const counted=limits=>new Map((limits||[]).filter(e=>e.countedFrom!=null).map(e=>[e.name,{from:e.countedFrom/1000,start:e.start}]));
+const emptyWindow=range=>({range,window:true,hourly:false,n:0,end:null,buckets:[],since:null,facts:[],jobs:[],ends:false,breaks:null,agents:null,types:null,runs:[],previous:null,chats:new Map(),models:new Map(),tagged:false,coverage:null,service:null,hasKind:true,users:new Set()});
+// M cut to those windows. Rows keep their hour, so only the column they stand in is worked out again.
+function cut(M,range,limits){
+  const from=counted(limits),users=new Set(M.facts.filter(f=>f.t>0).map(f=>f.p));
+  if(!from.size)return{...emptyWindow(range),coverage:M.coverage,service:M.service,users};
+  const hourly=range==='5h',first=Math.min(...[...from.values()].map(w=>w.from)),buckets=[];
+  if(hourly)for(let t=first;!buckets.length||t<M.end;t+=3600)buckets.push({date:new Date(t*1000)});
+  else{
+    const d0=new Date(first*1000),last=ymdOf(new Date(Math.max(first,M.end-1)*1000));
+    for(let k=0;k<40;k++){const d=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()+k);buckets.push({date:d});if(ymdOf(d)>=last)break}
+  }
+  const n=buckets.length,at=new Map(buckets.map((b,i)=>[ymdOf(b.date),i]));
+  const column=x=>Math.min(n-1,hourly?Math.round((x.at-first)/3600):at.get(ymdOf(new Date(x.at*1000)))??n-1);
+  const keep=rows=>rows&&rows.filter(x=>from.has(x.p)&&x.at>=from.get(x.p).from).map(x=>({...x,i:column(x)}));
+  const facts=keep(M.facts),runs=keep(M.runs),has=new Set([...facts,...runs].map(x=>x.y));
+  return{...M,range,window:true,hourly,n,buckets,users,facts,runs,jobs:keep(M.jobs),agents:keep(M.agents),types:M.types&&M.types.filter(y=>has.has(y)),
+    breaks:M.breaks&&{...M.breaks,rows:keep(M.breaks.rows)},previous:null,since:M.since&&[...from.values()].some(w=>+M.since>w.start)?M.since:null};
+}
+// Limit days inside each provider's week. A day only says that a limit was hit, not when, so the day the window
+// began counts only when it began at midnight. Hours have no such marks.
+function windowDays(limitDays,range,limits){
+  const from=counted(limits);
+  if(range!=='week'||!Array.isArray(limitDays))return[];
+  return limitDays.filter(e=>{
+    if(!e||!from.has(e.provider))return false;
+    const d=new Date(from.get(e.provider).start),day=ymdOf(d);
+    return e.date>day||(e.date===day&&d.getHours()===0&&d.getMinutes()===0);
+  });
+}
+// ---- times: "2 PM", "2:30 PM", or "14:00" and "14:30" on a 24-hour clock
+const clockText=(d,h24)=>{const h=d.getHours(),m=d.getMinutes();return h24?pad2(h)+':'+pad2(m):`${h%12||12}${m?':'+pad2(m):''} ${h<12?'AM':'PM'}`};
+// Hour names under up to 8 columns: AM or PM on the first and where it changes, every second column when they would touch.
+function hourTicks(dates,slot,h24){
+  for(let step=1;;step++){
+    const out=[];
+    for(let i=0;i<dates.length;i+=step){
+      const text=clockText(dates[i],h24),was=i?dates[i-step]:null;
+      out.push([i,was&&!h24&&(was.getHours()<12)===(dates[i].getHours()<12)?text.slice(0,-3):text]);
+    }
+    const wide=s=>s.length*6.6;
+    if(step>=dates.length||out.every(([,b],k)=>!k||(wide(out[k-1][1])+wide(b))/2+4<=slot*step))return out;
+  }
+}
+// One provider's line under the total: {text, tone, from}. Words only; app.js decided the state.
+const plusDays=(d,n)=>ymdOf(new Date(d.getFullYear(),d.getMonth(),d.getDate()+n));
+function dayClock(ms,now,h24){
+  const d=new Date(ms),today=new Date(now),day=ymdOf(d),time=clockText(d,h24);
+  if(day===ymdOf(today))return time;
+  return day>plusDays(today,-6)&&day<plusDays(today,6)?d.toLocaleDateString('en-US',{weekday:'short'})+' '+time:MON(d)+', '+time;
+}
+const fromText=(e,now,h24)=>e.countedFrom==null?'':e.key==='weekly'?MON(new Date(e.countedFrom))+', '+clockText(new Date(e.countedFrom),h24):dayClock(e.countedFrom,now,h24);
+function limitLine(e,now,h24=false){
+  const five=e.key==='fiveHour',when=ms=>dayClock(ms,now,h24),today=ms=>ymdOf(new Date(ms))===ymdOf(new Date(now)),at=ms=>(today(ms)?'at ':'')+when(ms);
+  const used=(e.used>=100?100:Math.min(99,Math.round(e.used||0)))+'% used',resets=e.reset==null?'':', resets '+when(e.reset);
+  const min=Math.max(1,Math.floor((now-e.sampledAt)/60000)),ago=min<60?min+'m':min<2880?Math.floor(min/60)+'h':Math.floor(min/1440)+'d';
+  let text,tone='';
+  if(e.weekBackAt!=null){text='Weekly limit used up, back '+at(e.weekBackAt);tone='red'}
+  else if(e.state==='none')text=`No ${five?'5-hour':'weekly'} limit on this plan, so not counted`;
+  else if(e.state==='unknown')text=(e.otherLimit!=='read'?'No limit reading':five?'No 5-hour reading, only weekly':'No weekly reading, only 5-hour')+', so not counted';
+  else if(e.state==='notStarted')text='Not started, begins with your next message';
+  else if(e.state==='ended')text=`${five?'Those 5 hours':'That week'} ended${e.reset==null?'':' '+at(e.reset)}, waiting for a new reading`;
+  else if(e.state==='usedUp'){text=used+(e.reset==null?'':', back '+at(e.reset));tone='red'}
+  else if(e.state==='old')text=`${used}${e.sampledAt==null?'':` ${ago} ago`}${resets}`;
+  else if(e.verdict==='lasts')text=`${used}, lasts until it resets ${at(e.reset)}`;
+  else if(e.verdict==='close'||e.verdict==='fast'){
+    const fast=e.verdict==='fast';if(fast)tone='red';
+    text=used+(e.soon||e.runsOutAt==null?', about to run out':fast?', at this pace you run out '+at(e.runsOutAt):', may run out early, about '+when(e.runsOutAt));
+  }else text=used+resets;
+  return{text:text+(e.unverified?', account unverified':''),tone,from:fromText(e,now,h24)};
 }
 
 // ---- payload-free usage (history off): /api/insights only, day or hour per point
@@ -385,7 +461,7 @@ function planMultiple(M,prices){
   return plans>0&&total>0?{times:total/plans,atLeast,...(uncounted&&{only:[...used]})}:null;
 }
 
-return{perJob,unfinished,perRun,ended,change,weekPeak,limitInfo,thinking,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
+return{cut,counted,emptyWindow,windowDays,clockText,hourTicks,limitLine,fromText,perJob,unfinished,perRun,ended,change,weekPeak,limitInfo,thinking,decode,decodeUsage,limitBuckets,weight,value,jobMatches,selectionValid,totals,group,rank,sum,
   usd,tokens,pct,r100,nice,planMultiple,heatLevel,dim,combine,toggle,drawnShares,agentCount,agentText};
 })();
 /* insights-core:end */
@@ -432,7 +508,7 @@ const InsightsPage=(()=>{
   const providerOfModel=m=>M().models.get(m)?.provider||null;
   const chatName=key=>M().chats.get(key)?.name||"Other chats",chatProvider=key=>M().chats.get(key)?.provider||null;
   const bucketDate=i=>M().buckets[i]?.date;
-  const bucketName=i=>{const d=bucketDate(i);return !d?"":M().hourly?clockLabel(d.getHours()):shortDate(d);};
+  const bucketName=i=>{const d=bucketDate(i);return !d?"":M().hourly?clockLabel(d):shortDate(d);};
 
   // A selection as a weight per fact (or job).
   // All days that hit a limit are one selection.
@@ -479,7 +555,7 @@ const InsightsPage=(()=>{
     if(t==="r"||t==="e"){const[m,k]=v.split("|");return `${m}, ${k}`;}
     if(t==="c")return chatName(v);
     if(t==="x")return PART[+v];
-    if(t==="t"){const d=new Date(+v*1000);return "Up to "+(M().hourly?clockLabel(d.getHours()):shortDate(d));}
+    if(t==="t"){const d=new Date(+v*1000);return "Up to "+(M().hourly?clockLabel(d):shortDate(d));}
     return v;
   }
   const valid=s=>facts.some(f=>weight(s)(f)>0);
@@ -497,9 +573,10 @@ const InsightsPage=(()=>{
     const limits=view.limits,hit=limits.size,cellKey=f=>f.i+"_"+f.q,cells=rows?C.group(facts,cellKey,value):new Map(),sorted=[...cells.values()].sort((a,b)=>a-b);
     const busiest=rows?C.rank(C.group(facts,f=>f.q,value))[0]?.[0]:null;
     let axis="";
-    const step=hourly?6:n>7?7:1;
-    for(let i=hourly||n<=7?0:Math.min(3,n-1);i<n;i+=step){
-      const d=bucketDate(i),text=hourly?clockLabel(d.getHours()):narrow&&n===7&&i&&d.getDate()>1?String(d.getDate()):shortDate(d);
+    // Up to 8 columns are all named. Days that would touch give the month once.
+    const few=n<=8,step=hourly?6:few?1:7,short=few&&((narrow&&n===7)||slot<44),ticks=hourly&&few?C.hourTicks(m.buckets.map(b=>b.date),slot,clockPref()==="24"):[];
+    if(!ticks.length)for(let i=hourly||few?0:Math.min(3,n-1);i<n;i+=step){const d=bucketDate(i);ticks.push([i,hourly?clockLabel(d):short&&i&&d.getDate()>1?String(d.getDate()):shortDate(d)]);}
+    for(const [i,text] of ticks){
       axis+=`<text class="x mid" x="${gx+i*slot+slot/2}" y="${H-2}">${esc(text)}</text>`;
     }
     const bars=index.map(i=>{
@@ -555,6 +632,8 @@ const InsightsPage=(()=>{
         const top=C.rank(C.group(facts,f=>f.i,g))[0];
         const against=kept&&limitDaysSaid();if(against)return against;
         if(kept)return top?`Most ${hourly?"at":"on"} <b>${esc(bucketName(top[0]))}</b>`:"Nothing";
+        // Part of a window has no fair average.
+        if(m.window)return limitNote.replace(">hit",">Hit");
         const lead=`<b>${fmt(total/(n-began))}${floor(facts)?"+":""}</b> ${hourly?"an hour":"a day"}`;
         return lead+(limitNote?", "+limitNote:"");
       }};
@@ -611,7 +690,7 @@ const InsightsPage=(()=>{
   // Views of the bottom card that this range can fill. Tagged work comes first; without tags the agents are the work.
   function views(){
     const m=M(),agents=m.types?.some(t=>t!=="Your chats");
-    return !m.types||(m.tagged&&!agents)?["work"]:[...(m.tagged?["work"]:[]),"agents",...(m.runs.length?["runs"]:[])];
+    return !m.types||(m.tagged&&!agents)?["work"]:[...(m.tagged?["work"]:[]),"agents",...(m.runs.length||(m.window&&agents)?["runs"]:[])];
   }
   const viewNow=()=>{const all=views();return all.includes(bottom)?bottom:all[0];};
   const tabsHTML=()=>{const all=views(),now=viewNow();return all.length<2?"":`<span class="i-tabs" role="group" aria-label="Show">${all.map(v=>`<button type="button" class="i-tab" data-i="view-${v}" aria-pressed="${v===now}">${v[0].toUpperCase()+v.slice(1)}</button>`).join("")}</span>`;};
@@ -627,7 +706,7 @@ const InsightsPage=(()=>{
   // The biggest runs, one line each. A run is whole, in the hour it began.
   function runsPanel(){
     const amount=x=>cost?x.usd:x.t,NAME={ok:["Done",""],mid:["Partial","yel"],bad:["Blocked","red"]},tagged=M().tagged;
-    const began=x=>{const d=new Date(x.at*1000);return M().hourly?clockLabel(d.getHours()):`${shortDate(d)}, ${clockLabel(d.getHours())}`;};
+    const began=x=>{const d=new Date(x.at*1000);return M().hourly?clockLabel(d):`${shortDate(d)}, ${clockLabel(d)}`;};
     return {title:"Runs",cols:1,html:`<div class="ru${tagged?"":" nr"}"></div>`,say:()=>"",paint(){
       flows=[];
       const all=M().runs.filter(kept1()).sort((a,b)=>(amount(b)??-1)-(amount(a)??-1)),box=$(".ru",this.el);
@@ -635,6 +714,11 @@ const InsightsPage=(()=>{
         const v=amount(x),money=v==null?"unpriced":fmt(v)+(cost&&x.flags&3?"+":""),[name,tint]=NAME[C.ended(x)]||["No result","q"],other=cost?`${C.tokens(x.t)} tokens`:x.usd==null?"unpriced":C.usd(x.usd)+(x.flags&3?"+":"");
         const second=narrow?[began(x),other,...(tagged?[name.toLowerCase()]:[])].join(", "):other;
         return `<div tabindex="0" data-i="run-${i}" data-tip="${esc(chatName(x.c)+"\n"+second)}" aria-label="${esc([x.y,x.m,chatName(x.c),began(x),tagged?name:"",other,money].filter(Boolean).join(", "))}"><span>${esc(x.y)}</span><span style="color:${textOf(x.p)}">${esc(x.m||"")}</span>${narrow?"":`<span>${esc(chatName(x.c))}</span><span>${esc(began(x))}</span>${tagged?`<span class="${tint}">${name}</span>`:""}`}<b class="amt">${money}</b></div>`;}).join(""):"");
+      if(M().window){
+        if(!M().runs.length)return "No runs began in this window";
+        const n=all.length.toLocaleString("en-US"),whole=`whole ${all.length===1?"run":"runs"}${narrow?"":all.length===1?", by when it began":", by when they began"}`;
+        if(all.length)return all.length>CAP?`${CAP} biggest of ${n} ${whole}`:`${n} ${whole}`;
+      }
       return !all.length?"No agent runs here":all.length>CAP?`${CAP} biggest of ${all.length.toLocaleString("en-US")} runs`:`${all.length} ${all.length===1?"run":"runs"}`;
     }};
   }
@@ -900,6 +984,24 @@ const InsightsPage=(()=>{
     if(t.atLeast)return "at API prices, or more";
     return t.incomplete?"at API prices, incomplete":"at API prices";
   }
+  // Whose window the total covers, beside it. One provider is named.
+  function windowSaid(){
+    if(!M().window)return "";
+    const names=[...C.counted(view.wins).keys()];
+    return `, ${names.length===1?esc(names[0])+"'s":"each one's"} current ${view.range==="5h"?"5 hours":"week"}`;
+  }
+  // One line per provider: how full its limit is, how long it lasts and since when it is counted.
+  const winLine=e=>C.limitLine(e,Date.now(),clockPref()==="24"),winKey=wins=>JSON.stringify((wins||[]).map(e=>[e.name,e.state,e.countedFrom]));
+  const winHTML=()=>view.wins?.length?`<div class="i-win">${view.wins.map(e=>{const l=winLine(e);return `<p><b style="color:${textOf(e.name)}">${esc(e.name)}</b><em class="${l.tone}">${esc(l.text)}</em>${l.from?`<span>counted from ${esc(l.from)}</span>`:""}</p>`;}).join("")}</div>`:"";
+  // New readings change the words where they stand. Another state or counted hour is a new drawing (render).
+  function lines(wins){
+    if(!view?.wins||!drawn||winKey(wins)!==winKey(view.wins))return;
+    view.wins=wins;
+    const rows=root?$$(".i-win em",root):[];
+    wins.forEach((e,i)=>{const row=rows[i],l=row&&winLine(e);if(l&&row.textContent!==l.text){row.textContent=l.text;row.className=l.tone;}});
+  }
+  // Over a column that begins before a provider is counted: since when it is.
+  const countedSaid=i=>{const d=M().window&&bucketDate(i);return d?view.wins.filter(e=>e.countedFrom>+d).map(e=>`${e.name} counted from ${C.fromText(e,Date.now(),clockPref()==="24")}`).join(", "):"";};
   // How this month compares with the 30 days before, and why when one reason is most of it.
   function changeHTML(){
     const c=shows("change")?C.change(M(),cost):null;if(!c)return "";
@@ -968,7 +1070,7 @@ const InsightsPage=(()=>{
     const rows=b.rows.filter(f=>g(f)>0),known=rows.filter(f=>!cost||f.usd!=null),v=known.reduce((a,f)=>a+value(f)*g(f),0),share=b.requests?b.tracked/b.requests:0,times=rows.reduce((a,f)=>a+f.n,0);
     // A model with only a base price makes its breaks a floor as well. Until most requests carry the count, so is the figure.
     const base=cost&&rows.some(r=>facts.some(f=>f.m===r.m&&f.flags&2)),plus=share<.8||known.length<rows.length||base;
-    return v>0?`${fmt(v)}${plus?"+":""} after breaks over ${full?`1 hour, old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}, Claude only, ${C.pct(share)} checked`:"1h"}`:"";
+    return v>0?`${fmt(v)}${plus?"+":""} after breaks over ${full?`1 hour, old text re-sent ${times.toLocaleString("en-US")} ${times===1?"time":"times"}, Claude only${M().window?"":`, ${C.pct(share)} checked`}`:"1h"}`:"";
   }
   // New words for a note keep the focus that was on it.
   function rewrite(el,html){
@@ -1010,7 +1112,7 @@ const InsightsPage=(()=>{
     const tail=kept
       // A narrow line has no room for the names beside the total, so they and the note go under it.
       ?`${share}${narrow?`<span class="i-sel">${name}${part}</span>`:part+name}${clear}`
-      :`<span class="i-unit">${esc(unit(facts))}${changeHTML()}</span>${note()}${planHTML()}`;
+      :`<span class="i-unit">${esc(unit(facts))}${windowSaid()}${changeHTML()}</span>${note()}${planHTML()}`;
     hl.innerHTML=`<b>${empty?"No match":unknown?"unpriced":fmt(v)+(more?"+":"")}</b>`+(empty?'<span>No usage has all of these</span>':"")+tail;
     if(!kept)fitChange(hl);
     if(empty){cancelAnimationFrame(countFrame);countFrame=0;shown=0;}else if(!unknown)count(v,more?"+":"");
@@ -1037,7 +1139,7 @@ const InsightsPage=(()=>{
     const extra=(panels[item.closest(".i-p")?.dataset.id]?.say?.(s,true)||"").replace(/^, /,"");
     // A count already beside the row is not said again, and a part of an answer shows its own share.
     const agents=item.classList.contains("rs")||$(".ct",item)?.textContent?"":agentsOf(s,o);
-    const said=part?partSaid(+arg(s)):"",name=label(s),figureText=money+(more?"+":""),facts=said?[esc(said)]:[more?"partly priced":"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",narrow&&kindOfSel(s)==="k"?extra:"",part?PART_FACT[+arg(s)]+($(".sh,.brk",item)?", drawn short":""):"",agents,extra].filter((x,i,all)=>x&&all.indexOf(x)===i).slice(0,2);
+    const said=part?partSaid(+arg(s)):"",name=label(s),figureText=money+(more?"+":""),facts=said?[esc(said)]:[more?"partly priced":"",kindOfSel(s)==="b"?esc(countedSaid(+arg(s))):"",known&&!part?`${C.pct(total?o.v/total:0)} of total`:"",narrow&&kindOfSel(s)==="k"?extra:"",part?PART_FACT[+arg(s)]+($(".sh,.brk",item)?", drawn short":""):"",agents,extra].filter((x,i,all)=>x&&all.indexOf(x)===i).slice(0,2);
     // A tooltip that only says what the item already shows is left out.
     if(!facts.length&&item.textContent.includes(name)&&item.textContent.includes(figureText))return "";
     return tipMarkup(name,figureText,facts);
@@ -1142,7 +1244,7 @@ const InsightsPage=(()=>{
   function replay(){
     if(!replayable())return;
     const ends=rows=>rows.reduce(([a,b],f)=>[Math.min(a,f.at),Math.max(b,f.at)],[Infinity,-Infinity]);
-    const mine=chosenFacts(),[start,end]=ends(facts),[first,last]=ends(mine),all={"30d":7000,"7d":5000,"24h":3500}[M().range];
+    const mine=chosenFacts(),[start,end]=ends(facts),[first,last]=ends(mine),all={"30d":7000,"7d":5000,"24h":3500,"5h":2500,week:5000}[M().range];
     // Picked days or parts of days play one after another, without the time between them.
     const picked=pins.some(p=>C.dim(p)==="b"||C.dim(p)==="q")?[...new Set(mine.map(f=>f.at))].sort((a,b)=>a-b):null;
     const hours=picked?picked.length:(last-first)/3600+1,ms=Math.max(Math.min(2500,all),all*hours/((end-start)/3600+1));
@@ -1278,6 +1380,8 @@ const InsightsPage=(()=>{
   }
 
   // ---- draw
+  // Without usage by the hour a limit window can't be cut out; the lines still stand.
+  const NEEDS={off:"This range needs usage history, which is off.",starting:"This range needs usage history, which is still starting.",unavailable:"This range needs usage history, which can't be read right now."};
   const TIPBOX='<div class="i-tip" role="tooltip" aria-hidden="true" hidden></div>';
   const panel=(id,p,full)=>`<section class="i-p${full?" full":""}" data-id="${id}"><div class="i-h">${p.tabs||`<span class="t">${esc(p.title)}</span>`}<span class="i-a"></span></div><div class="i-b">${p.html}</div><span class="glo" aria-hidden="true"><u></u></span><span class="o" aria-hidden="true"></span><span class="e" aria-hidden="true"><u></u></span></section>`;
   function skeleton(){
@@ -1305,7 +1409,7 @@ const InsightsPage=(()=>{
     if(!facts.some(f=>f.t>0)){
       pins=[];
       const more=M().range==="30d"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';
-      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero"><p class="i-empty">No usage in this range.${more}</p>${note()}</div>${TIPBOX}</div>`;
+      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero">${winHTML()}<p class="i-empty">${view.needs?NEEDS[view.needs]:M().window&&!C.counted(view.wins).size?"Nothing to count until a limit is read.":"No usage in this range."}${more}</p>${note()}</div>${TIPBOX}</div>`;
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;
@@ -1317,9 +1421,9 @@ const InsightsPage=(()=>{
     const drawnPart=C.drawnShares(partBase),widths=drawnPart.widths.map(x=>+(x*100).toFixed(3));
     const hero=`<div class="i-hero dash-hero"><h2 class="sr-only">${cost?"API-equivalent cost":"Tokens"} over ${M().range==="24h"&&!M().hourly?"today":RANGE_NAME[M().range]}</h2><div class="i-hl"></div>`
       +`<div class="i-pv">${providers.map(p=>`<div data-s="p:${esc(p)}"><span style="color:${textOf(p)}">${esc(p)}</span><b></b></div>`).join("")}</div>`
-      +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,values.get(p)||0,colorOf(p))).join("")}</div>`
+      +`<div class="i-sp">${providers.map(p=>bar("sp","p:"+p,(values.get(p)||0)/(total||1)*100,colorOf(p))).join("")}</div>`
       +(full?`<div class="i-px">${PART.map((_,i)=>`<div data-s="x:${i}" style="color:${PART_TEXT[i]};flex:${widths[i]} 1 0"><span><em>${(narrow&&i===2?"Cached":PART[i]).replace(" input",'<span class="in"> input</span>')} </em><b></b>${narrow||i!==(cost?0:2)?"":`<small> of ${cost?"cost":"tokens"}</small>`}${i===2&&drawnPart.cut?'<u class="sh">, drawn shorter</u>':""}</span></div>`).join("")}</div><div class="i-sp2">${PART.map((_,i)=>bar("sp2","x:"+i,widths[i],PART_COLOR[i],i===2&&drawnPart.cut?'<s class="brk"></s>':"")).join("")}</div>`:"")
-      +`</div>`;
+      +winHTML()+`</div>`;
     host.innerHTML=`<div class="${state}">${hero}<div class="i-g">${panel("days",panels.days)}${panel("chats",panels.chats)}${panel("work",panels.work,true)}</div>${TIPBOX}</div>`;
     root=host.firstElementChild;
     if(!root)return;
@@ -1352,7 +1456,7 @@ const InsightsPage=(()=>{
   // The same note after a redraw; the history line's own words move on with every read.
   const refocusHint=text=>{const all=$$("[data-tip]",root);(all.find(e=>e.dataset.tip===text)||$(".i-hist",root))?.focus();};
   // Everything a drawing depends on besides the decoded model itself.
-  const keyOf=(v,notes=v.notes)=>JSON.stringify([v.mode,v.range,v.cost,v.loading,notes,v.prices,v.limits,v.limitInfo,v.show,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
+  const keyOf=(v,notes=v.notes)=>JSON.stringify([v.mode,v.range,v.needs,winKey(v.wins),v.cost,v.loading,notes,v.prices,v.limits,v.limitInfo,v.show,v.clock,host?.clientWidth||0],(k,x)=>x instanceof Map||x instanceof Set?[...x]:x);
   function render(el,next,how=0){
     if(host!==el){host=el;drawn=null;observer?.disconnect?.();bind(el);}
     const metricChanged=cost!==next.cost;
@@ -1580,6 +1684,15 @@ const InsightsPage=(()=>{
     if(to||lasting)notes.push({text:to?`History to ${to}${lasting?", some missing":""}`:"Some history missing",tip:causes.length?["Not counted exactly:",...causes]:["Usage history is read up to this time."]});
     return notes;
   }
+  // The limit windows a range follows, as app.js last sent them; null for the plain ranges.
+  const shownWindows=range=>WINDOW_KEY[range]?state.limits?.[WINDOW_KEY[range]]||[]:null;
+  // What a drawing depends on: a new reading alone only changes the words.
+  const windowsKey=range=>JSON.stringify((shownWindows(range)||[]).map(e=>[e.name,e.state,e.countedFrom,e.dropped===true]));
+  // A provider without either limit gets a line only when it has usage that is being left out.
+  const withUse=(limits,M)=>limits.filter(e=>!e.dropped||M.users?.has(e.name));
+  // This 5h goes when every shown provider is known to have no 5-hour limit.
+  const noFiveHour=()=>{const list=(state.limits?.fiveHour||[]).filter(e=>!e.dropped);return list.length>0&&list.every(e=>e.state==="none");};
+  const offeredRange=range=>range==="5h"&&noFiveHour()?"30d":range;
   let modelCache={key:"",M:null};
   function decoded(key,build){
     if(modelCache.key!==key){let M=null;try{M=build();}catch{}modelCache={key,M};}
@@ -1587,14 +1700,16 @@ const InsightsPage=(()=>{
   }
   // The view for the chosen range, or the last one drawn while the next range is still loading.
   function pageView(){
-    const range=state.range,history=state.history,usageReady=Boolean(state.insights)&&(state.resultRange||state.insights.range)===range;
+    const range=state.range,fetched=fetchedRange(range),limited=shownWindows(range),history=state.history,usageReady=Boolean(state.insights)&&(state.resultRange||state.insights.range)===fetched;
     const hidden=hiddenChats(),options={hiddenChats:new Set(hidden),modelName:plainModelName};
     let M=null,mode="full";
-    if((history==="ok"||history==="paused")&&state.breakdown?.range===range){
-      M=decoded(["full",range,state.ledgerVersion,hidden.join()].join("|"),()=>InsightsCore.decode(state.breakdown.value,options));
+    if((history==="ok"||history==="paused")&&state.breakdown?.range===fetched){
+      M=decoded(["full",range,state.ledgerVersion,hidden.join(),windowsKey(range)].join("|"),()=>{const all=InsightsCore.decode(state.breakdown.value,options);return limited?InsightsCore.cut(all,range,limited):all;});
       if(!M)mode="unavailable";
     }else if(history==="off"||history==="starting"||history==="unavailable")mode=history;
     else return state.lastView;
+    const needs=!M&&limited&&mode!=="full"?mode:null;
+    if(needs)M=decoded(["needs",range,windowsKey(range)].join("|"),()=>InsightsCore.emptyWindow(range));
     if(!M){
       if(mode==="full"||!usageReady)return state.lastView;
       M=decoded(["usage",range,state.version].join("|"),()=>InsightsCore.decodeUsage(state.insights,range,{modelName:plainModelName}));
@@ -1604,14 +1719,14 @@ const InsightsPage=(()=>{
     if(state.loadError&&!state.loading&&state.insights){const at=clockTime(state.insights.generatedAt);notes.push({fail:true,text:"Update failed",detail:at?`, data from ${at}`:"",short:["Use Refresh to retry"],title:"Use Refresh to retry."});}
     if(mode==="full"){
       notes.push(...workNotes(history==="paused"?{...state.breakdown.value,service:{state:"error"}}:state.breakdown.value));
-      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
-    }else{
+      if(M.since)notes.push({text:`${notes.length?"history":"History"} since ${limited?readAt(M.since):dayLabel(localDate(M.since))}`,title:"Usage history starts later than this range."});
+    }else if(!needs){
       notes.push({text:mode==="starting"?"Reading history":"From recent transcripts",short:mode==="starting"?["Not from usage history"]:null,title:"These totals come from recent transcripts, not from usage history."});
       if(state.insights.fallback&&range==="24h")notes.push({text:"Today only",short:["Only one figure per day"],title:"The daily fallback has one figure per day, so the last 24 hours can't be shown."});
       if(state.insights.fallback&&M.modelTotals.length)notes.push({text:"Models show 31-day totals",title:"The daily fallback has no model totals for a shorter window."});
     }
-    const limits=usageReady?InsightsCore.limitBuckets(state.insights.limitDays,M):new Map(),limitInfo=InsightsCore.limitInfo(usageReady?state.insights.limitDays:null,M);
-    return state.lastView={M,mode,range,limits,limitInfo,show:insightShows(),notes,cost:state.metric==="cost",prices:planPrices()};
+    const days=!usageReady?null:limited?InsightsCore.windowDays(state.insights.limitDays,range,limited):state.insights.limitDays,limits=InsightsCore.limitBuckets(days,M),limitInfo=InsightsCore.limitInfo(days,M);
+    return state.lastView={M,mode,range,needs,wins:limited&&withUse(limited,M),limits,limitInfo,show:insightShows(),notes,cost:state.metric==="cost",prices:planPrices()};
   }
   // Unknown cost is never shown as zero, so Cost is offered only when something shown carries a price.
   const usedFacts=()=>(pageView()?.M.facts||[]).filter(fact=>fact.t>0);
@@ -1685,6 +1800,7 @@ const InsightsPage=(()=>{
     for(const key of ["insights","settings"]){const button=$("#dashboard-tab-"+key),panel=$("#dashboard-"+key);if(button){button.classList.toggle("is-active",key===state.tab);button.setAttribute("aria-selected",String(key===state.tab));button.tabIndex=key===state.tab?0:-1;}if(panel)panel.hidden=key!==state.tab;}
   }
   function syncSegments(){
+    const none=noFiveHour();document.querySelectorAll('[data-dashboard-range="5h"]').forEach(button=>{button.hidden=none;});
     document.querySelectorAll("[data-dashboard-range]").forEach(button=>{const active=button.dataset.dashboardRange===state.range;button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));});
     const unpriced=state.insights!=null&&!costAvailable();
     document.querySelectorAll("[data-dashboard-metric]").forEach(button=>{const metric=button.dataset.dashboardMetric,active=metric===state.metric,blocked=metric==="cost"&&unpriced;button.classList.toggle("is-active",active);button.classList.toggle("is-unavailable",blocked);button.setAttribute("aria-pressed",String(active));button.setAttribute("aria-disabled",String(blocked));
@@ -1707,6 +1823,8 @@ const InsightsPage=(()=>{
   }
   function setRange(range){
     if(!isRange(range))return;
+    // A chosen range is kept even when it is already showing: it may stand in for a stored one that can't be shown.
+    writePref("branchglanceInsightsRange",range);
     queueViewChange("range",range);
   }
   function setMetric(metric){
@@ -1733,7 +1851,7 @@ const InsightsPage=(()=>{
     const rangeChanged=pending.range!==state.range;
     // Data may refresh during the fade. Do not persist Cost if the current data no longer prices it.
     const metric=pending.metric==="cost"&&state.insights&&!costAvailable()?state.metric:pending.metric,metricChanged=metric!==state.metric;
-    if(rangeChanged){state.range=pending.range;writePref("branchglanceInsightsRange",state.range);}
+    if(rangeChanged)state.range=pending.range;
     if(metricChanged){state.metricExplicit=true;state.metric=metric;writePref("branchglanceInsightsMetric",state.metric);}
     const pills=activePills();syncSegments();slidePills(pills);syncSize();state.renderKey="";
     releaseHold();
@@ -1795,7 +1913,7 @@ const InsightsPage=(()=>{
     // While the window is still growing, new data waits: drawing it then would stall the movement.
     const held=state.holdUntil-Date.now();
     if(held>0&&state.tab==="insights"){if(state.holdTimer==null)state.holdTimer=setTimeout(()=>{releaseHold();render();},held);syncSize();return;}
-    const insightsKey=[state.version,state.ledgerVersion,state.history,state.source,state.range,state.metric,state.tab,clockPref(),JSON.stringify([planPrices(),insightShows()]),hiddenChats().join(),state.loadError,state.insights?"":state.loading].join("|");
+    const insightsKey=[state.version,state.ledgerVersion,state.history,state.source,state.range,windowsKey(state.range),state.metric,state.tab,clockPref(),JSON.stringify([planPrices(),insightShows()]),hiddenChats().join(),state.loadError,state.insights?"":state.loading].join("|");
     if(insightsKey!==state.renderKey){state.renderKey=insightsKey;drawInsights();}
     const settings=$("#dashboard-settings");
     if(settings&&state.tab==="settings"){
@@ -1811,7 +1929,7 @@ const InsightsPage=(()=>{
   }
   function open({source,tab}={}){
     state.opener=document.activeElement;state.open=true;state.tab=tab==="settings"?"settings":"insights";if(typeof source==="string")state.source=source;
-    state.range=storedRange();
+    state.range=offeredRange(storedRange());
     state.metricExplicit=readPref("branchglanceInsightsMetric",null)!==null;state.metric=readPref("branchglanceInsightsMetric","tokens");if(!["tokens","cost"].includes(state.metric))state.metric="tokens";
     const root=$("#dashboard-view");if(root){root.hidden=false;root.inert=false;root.setAttribute("aria-hidden","false");}
     // Only an opening (no refresh timer yet) earns an entrance.
@@ -1833,7 +1951,7 @@ const InsightsPage=(()=>{
     return {fallback:true,generatedAt:snapshot?.generatedAt||null,providers:providers.map(row=>{const cache=row?.cache||{};return {name:row?.name,totals:{tokens:finite(row?.tracked31Days),apiEquivalentCost:finite(row?.apiEquivalentCost??cache.apiEquivalentCost),sessions:finite(row?.sessions),subagentsActive:finite(row?.subagentsActive),activeHours:finite(row?.activeHours),cacheHitRate:finite(row?.cacheHitRate??cache.percent)},previous:null,series:(Array.isArray(row?.activity)?row.activity:[]).map(item=>({date:item.date,tokens:finite(item.value??item.tokens),apiEquivalentCost:finite(item.apiEquivalentCost)})).filter(item=>/^\d{4}-\d\d-\d\d$/.test(item.date||"")),models:(Array.isArray(row?.modelUsage)?row.modelUsage:[]).map(item=>({name:item?.model,tokens:finite(item?.tokens),apiEquivalentCost:finite(item?.apiEquivalentCost)})),limitPeaks:row?.limitPeaks||null};})};
   }
   async function loadInsights(){
-    const token=++state.loadToken,requestRange=state.range;
+    const token=++state.loadToken,requestRange=fetchedRange(state.range);
     const breakdown=Promise.resolve(loadBreakdown(requestRange)).catch(()=>{});
     const result=await loadInsightsOnce(token,requestRange);await breakdown;return result;
   }
@@ -1875,7 +1993,17 @@ const InsightsPage=(()=>{
   }
   function setSnapshot(snapshot,limits=null){
     state.snapshot=snapshot;state.limits=limits;
-    if(state.open&&!state.loading&&(!state.insights||state.insights.fallback)){state.statsSnapshot=snapshot;const value=normalizeStats(snapshot);state.resultRange=state.range;state.resultValue=value;setInsights(value);render();}
+    if(state.open)syncWindows();
+    if(state.open&&!state.loading&&(!state.insights||state.insights.fallback)){state.statsSnapshot=snapshot;const value=normalizeStats(snapshot);state.resultRange=fetchedRange(state.range);state.resultValue=value;setInsights(value);render();}
+  }
+  // Called every second: draws only when a provider's state or counted hour changed, else renews the words of its line.
+  function syncWindows(){
+    const none=noFiveHour();
+    if(none!==state.noFiveHour){state.noFiveHour=none;syncSegments();}
+    if(none&&state.range==="5h"){state.range="30d";syncSegments();state.renderKey="";void loadInsights();render();return;}
+    if(!WINDOW_KEY[state.range])return;
+    const key=windowsKey(state.range);if(key!==state.windowsKey){state.windowsKey=key;render();}
+    const M=state.lastView?.range===state.range?state.lastView.M:null;if(M&&state.tab==="insights")InsightsPage.lines(withUse(shownWindows(state.range),M));
   }
   function setSource(source){if(typeof source==="string"&&source!==state.source){state.source=source;state.renderKey="";render();}}
   document.addEventListener("keydown",()=>{state.keyAt=Date.now();},true);
