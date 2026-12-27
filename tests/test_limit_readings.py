@@ -355,7 +355,7 @@ def test_size_cap_drops_lines_and_does_not_queue(env, monkeypatch):
     rec(env, NOW + 240, rd(13, NOW + 240))
     ls = lines(env)
     assert [line["used"] for line in ls] == [10.0, 13.0]
-    assert ls[1]["prev"] == NOW + 180  # 12 was last truly seen at NOW+180, even though no line was written
+    assert ls[1]["prev"] == NOW  # the last saved line says 10; 11 and 12 were never saved
 
 
 # ---------- 5. Files ----------
@@ -384,6 +384,10 @@ BAD_LINES = [
     pytest.param(raw_line(acct="NOT-HEX"), id="bad-account-code"),
     pytest.param(raw_line(absent=True), id="absent-with-used"),
     pytest.param(b"not json\n", id="not-json"),
+    pytest.param(raw_line(w=["5h"]), id="window-is-a-list"),
+    pytest.param(raw_line(src={}), id="source-is-an-object"),
+    pytest.param(raw_line(at=10 ** 400), id="huge-number"),
+    pytest.param(b"[" * 500 + b"\n", id="deeply-nested"),
 ]
 
 
@@ -617,3 +621,78 @@ def test_record_never_raises(env, monkeypatch):
     monkeypatch.setattr(LimitReadings, "_load_locked", boom)
     env.store.record("Claude", [rd(10, NOW)])
     assert lines(env) == []
+
+
+# ---------- Errors that must not pass as "nothing there" ----------
+
+
+def test_delete_reports_a_folder_it_cannot_list_and_keeps_the_secret(env, monkeypatch):
+    rec(env, NOW, rd(10, NOW), account="acct-a")
+    secret = ldir(env) / lr.SECRET_NAME
+    assert secret.exists()
+
+    def refuse(_path):
+        raise PermissionError("no listing")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(secret), "iterdir", refuse)
+        with pytest.raises(OSError):
+            env.store.delete("Claude")
+    assert secret.exists() and len(lines(env)) == 1
+    env.store.delete("Claude")
+    assert not secret.exists() and lines(env) == []
+
+
+def test_delete_removes_a_leftover_temporary_secret_with_the_last_file(env):
+    rec(env, NOW, rd(10, NOW), account="acct-a")
+    env.store.record("Codex", [rd(10, NOW, src="codex-app")], account=None)
+    left = ldir(env) / f".{lr.SECRET_NAME}.123.abcd.tmp"
+    left.write_bytes(b"x")
+    env.store.delete("Codex")
+    assert left.exists()
+    env.store.delete("Claude")
+    assert list(ldir(env).iterdir()) == []
+
+
+def test_a_failed_first_load_saves_nothing_until_the_file_reads(env, monkeypatch):
+    write_file(env, "Claude-2027-01.jsonl", raw_line(at=NOW - 100, used=10.0))
+
+    def busy(_path):
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lr, "_tail_lines", busy)
+        rec(env, NOW, rd(20, NOW))
+    assert len(lines(env)) == 1
+    rec(env, NOW + 60, rd(20, NOW + 60))
+    assert lines(env)[-1]["prev"] == NOW - 100
+
+
+def test_a_line_dropped_at_the_size_cap_widens_the_next_prev(env, monkeypatch):
+    rec(env, NOW, rd(10, NOW))
+    with monkeypatch.context() as patch:
+        patch.setattr(lr, "MAX_FILE_BYTES", 1)
+        rec(env, NOW + 60, rd(20, NOW + 60))
+        rec(env, NOW + 120, rd(30, NOW + 120))
+    rec(env, NOW + 180, rd(30, NOW + 180))  # same value: nothing due, the wide bound has to survive it
+    rec(env, NOW + 240, rd(40, NOW + 240))
+    assert [(line["used"], line["prev"]) for line in lines(env)] == [(10.0, None), (40.0, NOW)]
+
+
+def test_retention_retries_after_a_failure_and_after_the_clock_moves_back(env, monkeypatch):
+    t = epoch(2027, 6, 15, 12)
+    old = "Claude-2026-05.jsonl"
+    write_file(env, old, b"")
+
+    def locked(_path):
+        raise PermissionError("in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lr, "_remove_file", locked)
+        rec(env, t, rd(10, t, reset=t + 3600))
+    assert (ldir(env) / old).exists()
+    rec(env, t + 60, rd(11, t + 60, reset=t + 3600))
+    assert not (ldir(env) / old).exists()
+    write_file(env, old, b"")
+    rec(env, t - 3600, rd(12, t - 3600, window="week", reset=t + 3600))
+    assert not (ldir(env) / old).exists()

@@ -998,7 +998,13 @@ const InsightsPage=(()=>{
     if(!view?.wins||!drawn||winKey(wins)!==winKey(view.wins))return;
     view.wins=wins;
     const rows=root?$$(".i-win em",root):[];
-    wins.forEach((e,i)=>{const row=rows[i],l=row&&winLine(e);if(l&&row.textContent!==l.text){row.textContent=l.text;row.className=l.tone;}});
+    wins.forEach((e,i)=>{
+      const row=rows[i],l=row&&winLine(e);if(!l)return;
+      if(row.textContent!==l.text){row.textContent=l.text;row.className=l.tone;}
+      // After midnight "10 PM" needs its weekday.
+      const from=l.from&&row.nextElementSibling,said=`counted from ${l.from}`;
+      if(from&&from.textContent!==said)from.textContent=said;
+    });
   }
   // Over a column that begins before a provider is counted: since when it is.
   const countedSaid=i=>{const d=M().window&&bucketDate(i);return d?view.wins.filter(e=>e.countedFrom>+d).map(e=>`${e.name} counted from ${C.fromText(e,Date.now(),clockPref()==="24")}`).join(", "):"";};
@@ -1409,7 +1415,7 @@ const InsightsPage=(()=>{
     if(!facts.some(f=>f.t>0)){
       pins=[];
       const more=M().range==="30d"?"":' <button type="button" class="dash-link" data-dashboard-range="30d">Show 30 days</button>';
-      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero">${winHTML()}<p class="i-empty">${view.needs?NEEDS[view.needs]:M().window&&!C.counted(view.wins).size&&!(view.wins.length&&view.wins.every(e=>e.state==="notStarted"))?"Nothing to count until a limit is read.":"No usage in this range."}${more}</p>${note()}</div>${TIPBOX}</div>`;
+      host.innerHTML=`<div class="${state} empty"><div class="i-hero dash-hero">${winHTML()}<p class="i-empty">${view.needs?NEEDS[view.needs]:M().window&&!C.counted(view.wins).size&&(!view.wins.length||view.wins.some(e=>e.state==="unknown"))?"Nothing to count until a limit is read.":"No usage in this range."}${more}</p>${note()}</div>${TIPBOX}</div>`;
       root=host.firstElementChild;replayButton();return;
     }
     const full=view.mode==="full",w=width-28,half=narrow?w:width-264-28;

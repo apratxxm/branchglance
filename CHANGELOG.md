@@ -14,6 +14,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - With Claude tracking off and no chats, the widget offers **Track Claude**, which opens Settings at that switch.
 - Insights has **Agents** and **Runs** next to **Work**: what each agent used, and each single run.
 - Insights compares 30 days with the 30 days before (after about 59 days of history), marks days a limit was reached, and shows what long-prompt prices added. Switches in Settings turn these on or off.
+- With usage history on, Branchglance now saves your limit readings on this computer, so a later version can show what used up a limit. Nothing shows them yet. Deleting a provider's history deletes them too; if you go back to 0.6.0, its delete leaves them. See [Privacy](docs/PRIVACY.md#what-it-stores).
 
 ### Changed
 
@@ -35,8 +36,6 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - The provider bar in Insights fills its whole width when the total is under $1.
 - Hours in Insights show their real start time in time zones that are off by half an hour, such as 10:30 instead of 10.
 - On narrow widths, the Insights ranges have their own row instead of running into the tabs.
-- With usage history on, Branchglance now saves your limit readings on this computer, so a later version can show what used up a limit. Nothing shows them yet. Deleting a provider's history deletes them too; if you go back to 0.6.0, its delete leaves them. See [Privacy](docs/PRIVACY.md#what-it-stores).
-
 ## [0.6.0] - 2026-12-25
 
 ### Added

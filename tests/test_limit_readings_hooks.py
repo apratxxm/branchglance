@@ -169,6 +169,8 @@ class FakeAppServer(codex_client.CodexAppServer):
         self.executable = "codex"
         self.fail = fail
         self.seen_timeouts = []
+        self.reply = {"result": {}}
+        self.discards = 0
 
     def _ensure_persistent(self):
         return None
@@ -177,13 +179,20 @@ class FakeAppServer(codex_client.CodexAppServer):
         return None
 
     def _discard_persistent(self):
-        return None
+        self.discards += 1
 
     def _persistent_request(self, method, params):
         self.seen_timeouts.append(self.timeout)
         if self.fail:
             raise RuntimeError("no reply")
-        return {"result": {}}
+        return self.reply
+
+
+def test_request_once_keeps_the_connection_after_an_error_reply():
+    client = FakeAppServer(fail=False)
+    client.reply = {"error": {"code": -32601, "message": "unknown method"}}
+    assert client.request_once("account/read", {}, 2) == client.reply
+    assert client.discards == 0
 
 
 def test_request_once_restores_timeout_after_exception():

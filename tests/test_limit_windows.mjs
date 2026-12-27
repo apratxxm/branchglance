@@ -159,6 +159,10 @@ const state=(...args)=>five(...args).state;
   assert.equal(read(75).held,true,"it stays off when use grows again");
   assert.equal(read(75,reset+3*MIN).verdict,"fast","a new reset clears it");
   assert.equal(read(20,reset+2*HOUR).held,false,"a new window starts low");
+  // A late, older sample with another reset doesn't start over.
+  read(60,reset+2*HOUR);assert.equal(read(50,reset+2*HOUR).held,true);
+  const at=now;now-=MIN;read(40,reset);now=at;
+  assert.equal(read(55,reset+2*HOUR).held,true,"an older sample is ignored");
   now=START;
 }
 

@@ -99,9 +99,12 @@ def _parse_line(raw: bytes) -> dict[str, Any] | None:
     if len(raw) > MAX_LINE_BYTES:
         return None
     try:
-        item = json.loads(raw)
-    except ValueError:
+        return _checked_line(json.loads(raw))
+    except (TypeError, ValueError, OverflowError, RecursionError):  # valid JSON can hold a list or a huge number
         return None
+
+
+def _checked_line(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
     version = item.get("v")
@@ -145,9 +148,10 @@ def _encode(line: dict[str, Any]) -> bytes:
 
 
 def _provider_files(base: Path, provider: str) -> list[Path]:
+    """This provider's month files, oldest first. Only a missing folder is empty; one that can't be listed raises."""
     try:
         names = sorted(path.name for path in base.iterdir())
-    except OSError:
+    except FileNotFoundError:
         return []
     result = []
     for name in names:
@@ -158,9 +162,10 @@ def _provider_files(base: Path, provider: str) -> list[Path]:
 
 
 def _all_files(base: Path) -> list[Path]:
+    """Every provider's month files. Raises like `_provider_files`."""
     try:
         return [base / path.name for path in base.iterdir() if FILE_RE.fullmatch(path.name)]
-    except OSError:
+    except FileNotFoundError:
         return []
 
 
@@ -171,7 +176,7 @@ def _tail_lines(path: Path) -> list[bytes]:
             offset = max(0, size - TAIL_BYTES)
             handle.seek(offset)
             data = handle.read()
-    except OSError:
+    except FileNotFoundError:
         return []
     parts = data.split(b"\n")
     if offset:
@@ -283,19 +288,25 @@ class LimitReadings:
         errors: list[OSError] = []
         with _LOCK:
             self._drop_state_locked(provider)
-            for path in _provider_files(self.dir, provider):
-                try:
-                    _remove_file(path)
-                except OSError as exc:
-                    errors.append(exc)
-            if not _all_files(self.dir):
-                self._secret = None
-                try:
-                    _remove_file(self.dir / SECRET_NAME)
-                except OSError as exc:
-                    errors.append(exc)
+            try:
+                for path in _provider_files(self.dir, provider):
+                    self._remove_into(path, errors)
+                if not _all_files(self.dir):
+                    self._secret = None
+                    self._remove_into(self.dir / SECRET_NAME, errors)
+                    for path in self.dir.glob(f".{SECRET_NAME}.*.tmp"):  # left by a stop while it was being made
+                        self._remove_into(path, errors)
+            except OSError as exc:  # the folder can't be listed, so nothing says the files are gone
+                errors.append(exc)
         if errors:
             raise OSError(f"could not delete {len(errors)} limit readings file(s) for {provider}") from errors[0]
+
+    @staticmethod
+    def _remove_into(path: Path, errors: list[OSError]) -> None:
+        try:
+            _remove_file(path)
+        except OSError as exc:
+            errors.append(exc)
 
     # ----- recording -----
 
@@ -402,9 +413,9 @@ class LimitReadings:
                 continue
             key = (provider, cand["w"])
             line = self._line(cand, prev_default, acct)
-            if key in self._carry:
-                line["prev"] = self._carry.pop(key)
             if self._due_locked(provider, key, line, acct_known=acct_known):
+                if key in self._carry:
+                    line["prev"] = self._carry.pop(key)
                 self._write_locked(provider, key, line)
             self._seen[key] = dict(line)
 
@@ -437,8 +448,11 @@ class LimitReadings:
         if queue:
             self._enqueue_locked(key, line)
             return
-        if self._append(provider, line) == "failed":
+        result = self._append(provider, line)
+        if result == "failed":
             self._enqueue_locked(key, line)
+        elif result == "dropped":
+            self._carry[key] = line["prev"]  # the next saved line reaches back to the last one that was saved
 
     def _append(self, provider: str, line: dict[str, Any]) -> str:
         path = self.dir / f"{provider}-{_month_of(line['at'])}.jsonl"
@@ -470,9 +484,14 @@ class LimitReadings:
             if key[0] != provider:
                 continue
             while queue:
-                if self._append(provider, queue[0]) == "failed":
+                result = self._append(provider, queue[0])
+                if result == "failed":
                     break
-                queue.pop(0)
+                done = queue.pop(0)
+                if result == "dropped" and queue:
+                    queue[0]["prev"] = done["prev"]
+                elif result == "dropped":
+                    self._carry[key] = done["prev"]
 
     def _note_recent(self, key: tuple[str, str], at: float) -> None:
         times = self._recent.setdefault(key, [])
@@ -483,7 +502,7 @@ class LimitReadings:
     def _load_locked(self) -> None:
         if self._loaded:
             return
-        self._loaded = True
+        # A read error leaves this unset: the reading is skipped and the next one loads again.
         for provider in PROVIDERS:
             for path in _provider_files(self.dir, provider)[-2:]:
                 for raw in _tail_lines(path):
@@ -494,6 +513,7 @@ class LimitReadings:
                     self._last[key] = line
                     self._seen[key] = dict(line)
                     self._note_recent(key, line["at"])
+        self._loaded = True
 
     def _drop_state_locked(self, provider: str) -> None:
         for table in (self._seen, self._last, self._recent, self._queue, self._carry):
@@ -503,12 +523,16 @@ class LimitReadings:
         self._pause_until.pop(provider, None)
 
     def _retain_locked(self, now: float) -> None:
-        if self._retained_at is not None and now - self._retained_at < RETENTION_SECONDS:
+        if self._retained_at is not None and 0 <= now - self._retained_at < RETENTION_SECONDS:
             return
-        self._retained_at = now
         current = datetime.fromtimestamp(now, tz=timezone.utc)
         oldest_kept = current.year * 12 + (current.month - 1) - KEEP_MONTHS_BEFORE
-        for path in _all_files(self.dir):
+        try:
+            paths = _all_files(self.dir)
+        except OSError:
+            return  # tried again at the next reading
+        clean = True
+        for path in paths:
             match = FILE_RE.fullmatch(path.name)
             if match is None or not 1 <= int(match.group(3)) <= 12:
                 continue
@@ -516,7 +540,10 @@ class LimitReadings:
                 try:
                     _remove_file(path)
                 except OSError:
+                    clean = False
                     self._warn_once("retention", "limit readings: an old file could not be removed")
+        if clean:
+            self._retained_at = now
 
     def _account_code(self, provider: str, key: str | None) -> str | None:
         if key is None:
