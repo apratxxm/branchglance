@@ -719,7 +719,7 @@ const InsightsPage=(()=>{
       // How far a side moves for each pixel scrolled: the shorter one less, so both reach their ends together.
       speed:(t,box)=>{const view=box.clientHeight,room=box.scrollHeight-view;return room>0?Math.max(0,tall(t===by?ko:mo)-view)/room:0;},
       follow(box){
-        const shift=t=>+(box.scrollTop*(1-this.speed(t,box))).toFixed(1),dm=shift("m"),dk=shift("k");
+        const shift=t=>+(box.scrollTop*(1-this.speed(t,box))).toFixed(1),dm=shift("m"),dk=shift(by);
         if(box.scrollHeight<=box.clientHeight||this.at===dm+"|"+dk)return;
         this.at=dm+"|"+dk;
         for(const e of $$(".lb",box))e.setAttribute("transform",`translate(0 ${e.dataset.s[0]==="m"?dm:dk})`);
