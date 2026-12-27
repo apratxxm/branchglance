@@ -725,8 +725,11 @@ def test_a_refresh_with_the_same_figures_keeps_the_page_and_its_light(page):
     expect(page.locator(LIGHT).first).to_be_attached()
     page.evaluate("() => { window.__drawn = document.querySelector('#dashboard-insights .iw'); }")
     before, reads = len(seen), len(ends)
-    page.locator("#dashboard-refresh").dispatch_event("click")
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        page.locator("#dashboard-refresh").dispatch_event("click")
+    response.value.finished()
     page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
+    page.wait_for_timeout(300)  # the page takes the ledger reply in after its own request is done
     assert len(seen) > before and len(ends) > reads
     assert page.evaluate("() => window.__drawn === document.querySelector('#dashboard-insights .iw')")
     assert page.locator(LIGHT).count()
