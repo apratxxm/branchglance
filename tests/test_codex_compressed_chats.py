@@ -1,6 +1,8 @@
 """Token totals from the chats Codex has compressed (.jsonl.zst)."""
 import json
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -59,6 +61,14 @@ CHATS = {
     "broken lines and a day outside the window": _text([_meta(), _context(), _count("2026-06-03T12:00:00Z", 40)])
         + b'{"total_token_usage" oops\n\xff\xfe\n[1]\n\n' + _text([_count("2026-09-03T13:00:00Z", 60)]),
     "no first record": _text([_context(), _count("2026-09-03T12:00:00Z", 40)]),
+    "keys written with escapes": _simple(40)
+        + _text([_context("gpt-5.6-terra")]).replace(b"turn_context", b"turn\\u005Fcontext")
+        + _text([_count("2026-09-03T13:00:00Z", 60)]).replace(b"total_token_usage", b"total\\u005ftoken_\\u0075sage"),
+    "keys with invalid bytes": _simple(40)
+        + _text([_context("gpt-5.6-terra")]).replace(b"turn_context", b"turn_\xffcontext")
+        + _text([_count("2026-09-03T13:00:00Z", 60)]).replace(b"total_token_usage", b"total_\xfftoken_usage")
+        + "caf\u00e9\n".encode() + b"\xff\n"
+        + _text([_count("2026-09-03T14:00:00Z", 90)], end="").replace(b"total_token", b"total\xc3_token"),
 }
 
 
@@ -171,6 +181,9 @@ DAMAGED = {
     "empty": lambda: b"",
     "garbage after a good start": lambda: _packed(_simple()) + b"garbage",
     "two frames": lambda: _packed(_simple()) + _packed(_simple()),
+    "a checksum cut off": lambda: _packed(_simple(), write_checksum=True)[:-4],
+    "half a checksum": lambda: _packed(_simple(), write_checksum=True)[:-2],
+    "the start of another frame": lambda: _packed(_simple()) + _packed(_simple())[:5],
     "no stated size": lambda: _packed(_simple(), write_content_size=False),
     "nested too deeply": lambda: _packed(_simple() + b'{"session_meta":' + b"[" * 200_000 + b"\n"),
     "a number with 5000 digits": lambda: _packed(_simple() + b'{"turn_context":' + b"9" * 5000 + b"}\n"),
@@ -258,6 +271,63 @@ def test_a_failed_disk_read_is_tried_again(home, monkeypatch):
     assert _total() == 0
     monkeypatch.setattr(providers, "_summarize_compressed_rollout", summarize)
     assert _total() == 100
+
+
+@pytest.mark.parametrize("tail", (b"", b"\x50\x2a\x4d\x18\x03\x00\x00\x00abc"))
+def test_a_whole_chat_with_a_checksum_counts(home, tail):
+    block = _simple() + json.dumps({"type": "response_item", "payload": os.urandom(300_000).hex()}).encode()
+    path = home / "rollout-a.jsonl.zst"
+    path.write_bytes(_packed(block, write_checksum=True) + tail)
+    _date(path)
+    assert _total() == 100
+
+
+def test_a_failed_seek_is_tried_again(home, monkeypatch):
+    _save(home, _simple(100), "rollout-a.jsonl.zst")
+    summarize = providers._summarize_compressed_rollout
+
+    class Broken:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def read(self, size=-1):
+            return self.handle.read(size)
+
+        def seek(self, *args):
+            raise OSError("device not ready")
+
+    monkeypatch.setattr(providers, "_summarize_compressed_rollout",
+                        lambda handle, *rest: summarize(Broken(handle), *rest))
+    assert _total() == 0
+    monkeypatch.setattr(providers, "_summarize_compressed_rollout", summarize)
+    assert _total() == 100
+
+
+def test_callers_at_once_decode_a_chat_once_and_other_chats_do_not_wait(home, monkeypatch):
+    held = _save(home, _simple(100), "rollout-a.jsonl.zst")
+    free = _save(home, _simple(5), "rollout-b.jsonl.zst")
+    summarize = providers._summarize_compressed_rollout
+    started, release, seen = threading.Event(), threading.Event(), []
+
+    def slow(handle, *rest):
+        seen.append(os.path.basename(handle.name))
+        if seen[-1] == held.name:
+            started.set()
+            assert release.wait(10)
+        return summarize(handle, *rest)
+    monkeypatch.setattr(providers, "_summarize_compressed_rollout", slow)
+    with ThreadPoolExecutor(3) as pool:
+        try:
+            first = pool.submit(CodexProvider._compressed_summary, held)
+            assert started.wait(10)
+            second = pool.submit(CodexProvider._compressed_summary, held)
+            other = pool.submit(CodexProvider._compressed_summary, free)
+            assert other.result(5) is not None
+            assert not wait([second], 0.2).done
+        finally:
+            release.set()
+        assert first.result(5) is second.result(5)
+    assert sorted(seen) == [held.name, free.name]
 
 
 def test_a_chat_changed_while_it_is_read_is_not_kept(home, monkeypatch):
