@@ -763,6 +763,10 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         # (provider, model, tier) -> [requests, *VALUE_COLUMNS]
         window: dict[tuple[str, str, str], list[int]] = {}
         days: dict[int, int] = {}  # hour -> requests
+        unsized = 0  # Claude requests with no prompt size, which the hourly rollups don't keep
+        if ledger_model.CLAUDE in shown:
+            unsized = conn.execute("SELECT COUNT(*) FROM facts WHERE hour >= ? AND hour < ? AND provider = ? "
+                                   "AND prompt_peak IS NULL", (prev_start, after, ledger_model.CLAUDE)).fetchone()[0]
 
         def add_window(hour: int, key: tuple[str, str, str], values: list[int]) -> None:
             if key[0] in shown:
@@ -777,12 +781,14 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                 values = store.vector(fact["fields"])
                 add_window(fact["hour"], (fact["provider"], fact["model"], fact["price_tier"]),
                            [sign, *(sign * values[name] for name in value_columns)])
+                if fact["provider"] == ledger_model.CLAUDE in shown:
+                    unsized += sign * (fact.get("prompt_peak") is None)
         by_provider: dict[str, list[Any]] = {}  # provider -> [tokens, cost or None, flags]
         for (provider, model, tier), values in sorted(window.items()):
             if not values[0]:
                 continue
             record = dict(zip(value_columns, values[1:]))
-            parts, flags = price(provider, model, tier, record, False)
+            parts, flags = price(provider, model, tier, record, provider == ledger_model.CLAUDE and unsized > 0)
             total = by_provider.setdefault(provider, [0, None, 0])
             total[0] += record["total"]
             total[2] |= flags

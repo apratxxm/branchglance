@@ -186,3 +186,16 @@ def test_the_previous_window_follows_its_exact_end_within_an_hour(tmp_path, monk
     assert (first["end"], later["end"]) == (NOW - 30 * DAY, NOW - 30 * DAY + 60)
     assert (first["byProvider"][0][1], later["byProvider"][0][1]) == (2200, 2200)  # the end's own hour, both times
     assert call(db, now=NOW + 90, monkeypatch=monkeypatch)["previous"]["end"] == NOW - 30 * DAY + 90
+
+
+def test_a_missing_prompt_size_before_hides_the_comparison(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY, prompt=None)
+    found = previous(db, monkeypatch)
+    assert found["byProvider"][0][3] & 16 and found["complete"] is False
+    db.stage("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY, prompt=1000, merge=True)  # the size arrives
+    found = previous(db, monkeypatch)
+    assert not found["byProvider"][0][3] & 16 and found["complete"] is True
+    db.stage("Claude", "staged", thread="m", hour=HOUR_START - 35 * DAY, prompt=None)
+    assert previous(db, monkeypatch)["complete"] is False
