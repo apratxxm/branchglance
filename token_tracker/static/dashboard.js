@@ -1873,8 +1873,8 @@ const InsightsPage=(()=>{
       state.loading=false;state.loadError=true;syncRefresh();state.renderKey="";render();return state.insights;
     }
   }
-  function setSnapshot(snapshot){
-    state.snapshot=snapshot;
+  function setSnapshot(snapshot,limits=null){
+    state.snapshot=snapshot;state.limits=limits;
     if(state.open&&!state.loading&&(!state.insights||state.insights.fallback)){state.statsSnapshot=snapshot;const value=normalizeStats(snapshot);state.resultRange=state.range;state.resultValue=value;setInsights(value);render();}
   }
   function setSource(source){if(typeof source==="string"&&source!==state.source){state.source=source;state.renderKey="";render();}}
