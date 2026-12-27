@@ -130,7 +130,7 @@ Open **Insights** from the toolbar. The top line is the total for the range and 
 
 Below it are three panels:
 
-- **Each day** (or **Each hour** for 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit. Click the red note to pick all of those days and compare them with your other days. When you hit none, it says about how full your plan weeks get.
+- **Each day** (or **Each hour** for This 5h and 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit. Click the red note to pick all of those days and compare them with your other days. When you hit none, it says about how full your plan weeks get.
 - **Chats** lists your chats, biggest first. The pale end of a bar is what long prompts added, for models that charge more for them.
 - **Work** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended, **Done**, **Partial** or **Blocked**, and one shows the cost (or tokens) per finished job. A review that asked for changes counts as done. The line above them says how many reviews asked for changes and how many problems were serious, and the jobs with no result when there are many. Work with no `kind:` line shows as **Your chats** when it came from your own chats, and as **No label** when nothing says what it was. In the same panel, **Agents** shows which agents did the work, how many runs each had and what a run cost on average, and **Runs** lists the biggest runs. Without tagged jobs only those two are there.
 
@@ -140,7 +140,13 @@ Chats, work and results need [usage history](CONFIGURATION.md#usage-ledger-and-b
 
 How to use it:
 
-- Choose **24h**, **7d** or **30d**, and **Tokens** or **Cost**.
+- Choose **This 5h**, **This week**, **24h**, **7d** or **30d**, and **Tokens** or **Cost**.
+- **This 5h** and **This week** follow your limits. Each provider is counted from the start of its own current 5 hours or week, so two providers can begin at different times. The line under the total says when each one is counted from.
+- That line also says how much is used and whether it lasts at the pace you are going: **lasts until it resets**, **may run out early**, or in red **at this pace you run out at** a time. Early in a window, or when the last reading is old, it gives only the reset time.
+- Usage history is kept in whole hours, so these two ranges can include up to 59 minutes from before the window began.
+- The dollars are all the usage recorded on this computer, whichever account it was on. The percentage is for the account you are signed in to. A provider you have hidden isn't counted.
+- A provider with no current reading, or without that limit on its plan, isn't counted, and its line says so. **This 5h** is hidden when none of your providers has a 5-hour limit.
+- In these two ranges, **Runs** lists whole runs by when they began. A run that began before the window isn't listed.
 - Click a provider, day, chat, model or kind of work to filter the rest. Picks of the same type add up ("or"); different types narrow ("only"). **Clear**, or Escape, removes them.
 - Point at anything for its numbers. **Replay** builds the period up again.
 - **Settings > Insights** turns these extra figures off one by one: the change from the 30 days before, how full plan weeks get, limit days against other days, the extra cost of long prompts and the cost of unfinished jobs. The totals stay the same.
@@ -195,7 +201,7 @@ Installing, updating, rolling back and uninstalling are covered in the [install 
 - **Keep the widget collapsed.** The limit bands and counts are enough most of the time, and the widget expands when something needs you.
 - **Bind the shortcut.** Ctrl+Shift+T opens the full tree without touching the mouse. If it clashes with another app, switch to Ctrl+Alt+T from the tray menu.
 - **Search with filters.** `is:needs` gives you a queue of chats to answer. `is:failed` after a long run shows what to retry.
-- **Plan around the weekly band,** not just the 5-hour one. Check Insights → 7d before a big parallel run.
+- **Plan around the weekly band,** not just the 5-hour one. Check Insights → This week before a big parallel run.
 - **Arm `continue` before a limit hits.** After the next verified reset, Branchglance queues `continue` for the chats you picked, so they can pick up again without you.
 - **Turn on Hold position** on a multi-monitor setup, and turn it off to use Recenter after docking or undocking a laptop.
 

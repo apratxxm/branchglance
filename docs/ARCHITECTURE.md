@@ -41,6 +41,8 @@ Cost is priced from `CLAUDE_PRICING` in `providers.py`, keyed by model family. `
 
 `LimitPeakStore` keeps a daily high-water mark of five-hour and weekly limit observations per provider in `insights-limit-peaks.jsonl` under the product state root. `record_limit_peaks()` feeds it from each snapshot refresh, using fresh observations only. `observe()` writes only while the running widget instance holds its instance mutex (`owner_check`); other processes read the journal without compacting it. The reader rejects day keys that fail strict validation, and the journal is bounded in size and days. The 24h range shows no day-total fallback.
 
+**This 5h** and **This week** have no server range of their own. The page asks for `24h` or `30d` and `InsightsCore.cut()` keeps, for each provider, the rows from the hour its own window began. The windows come from `app.js`, which passes them with each snapshot to `TokenTrackerDashboard.setSnapshot()`. The page redraws when a window's state or counted hour changes; a new percentage only updates the words in place. Without usage history these ranges show the limit lines and no totals.
+
 `/api/live` is cached as plain JSON and as gzip (level 1, fixed mtime) in `LiveCache`. `_live_encodings()` parses `Accept-Encoding` with q-values. The response is gzip when the client accepts it and identity otherwise, always with `Vary: Accept-Encoding`; it returns 406 when neither encoding is acceptable.
 
 ## Limits and reset actions
