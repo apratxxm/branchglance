@@ -472,9 +472,13 @@ def read_summary(data_dir: Path | str, start: float, end: float, *, show: Mappin
 
 BREAKDOWN_SCHEMA_VERSION = 1
 BREAKDOWN_COLUMNS = ("h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf")
+                     "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf", "type", "extra")
 JOB_COLUMNS = ("h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
                "cost", "tokens", "flags", "end")
+RUN_COLUMNS = ("h", "provider", "model", "kind", "chat", "type", "cost", "tokens", "flags", "result", "end",
+               "tagged")
+# Use this far before a range is read, so that a run which began earlier is not counted as new.
+RUN_LOOKBACK_SECONDS = 7 * 86_400
 BREAK_COLUMNS = ("h", "model", "kind", "chat", "past", "tokens", "cost", "count")
 CHAT_CAP = 1000
 BREAKDOWN_CACHE_PAGES_KB = 32_000
@@ -507,7 +511,8 @@ BREAKDOWN_CACHE = BreakdownCache()
 
 
 def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_start: int, end: float, *,
-                   show: Mapping[str, bool] | None, clock: Callable[[], float] = time.time,
+                   show: Mapping[str, bool] | None, agents: frozenset[str] = frozenset(),
+                   previous: tuple[int, int] | None = None, clock: Callable[[], float] = time.time,
                    cache: BreakdownCache | None = None) -> tuple[int, dict[str, Any], dict[str, Any]]:
     """(revision, coverage, aggregation) from one read-only snapshot. The aggregation is shared: don't mutate it."""
     cache = BREAKDOWN_CACHE if cache is None else cache
@@ -530,8 +535,15 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
             # The hours a clock set back leaves out must not come from the cache.
             last_hour = int(end) // 3600
             key = (str(path), path.stat().st_ino, start, local_start, last_hour, revision, shown,
-                   ledger_model.pricing_version())
-            aggregate = cache.get(range_name, key, lambda: _breakdown_aggregate(conn, start, int(end), shown))
+                   ledger_model.pricing_version(), agents, previous and (previous[0], previous[1] // 3600))
+            aggregate = cache.get(range_name, key,
+                                  lambda: _breakdown_aggregate(conn, start, int(end), shown, agents, previous))
+            before = aggregate["previous"]
+            if before is not None:
+                # Read after the cache: where reading began can change without a new revision.
+                since = [store.meta_value(conn, "observedFrom:" + name) for name in before["used"]]
+                aggregate = {**aggregate, "previous": {**before, "observed": all(
+                    value is not None and int(value) <= before["start"] for value in since)}}
         return revision, coverage, aggregate
     except (sqlite3.Error, OSError) as error:
         raise LedgerUnavailable("ledger database could not be read") from error
@@ -540,7 +552,8 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
 
 
 def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: int,
-                         shown: tuple[str, ...]) -> dict[str, Any]:
+                         shown: tuple[str, ...], agents: frozenset[str],
+                         previous: tuple[int, int] | None) -> dict[str, Any]:
     """Thread-level rows, jobs and breaks. Rows: (hour, provider, model, kind, thread, past) ->
     [requests, tokOut, tokNew, tokRead, costOut, costNew, costRead, flags, peak, thinkTok, thinkOf],
     costs in USD or None."""
@@ -558,7 +571,11 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         if key[1] == ledger_model.CLAUDE and peak is not None:
             peaks[key] = max(peak, peaks.get(key, peak))
 
-    def add_break(sign: int, fact: Mapping[str, Any], kind: str, past: int) -> None:
+    def evidenced(provider: str, thread: str, kind: str, rule: str) -> tuple[str, str]:
+        override = overrides.get((provider, thread))
+        return (override, "override") if override else (kind, rule)
+
+    def add_break(sign: int, fact: Mapping[str, Any], kind: tuple[str, str], past: int) -> None:
         """One request that re-sent old text, priced on its own: that share of its new-input cost."""
         record = {name: value or 0 for name, value in fact["fields"].items()}
         fresh = record["input_total"] - record["cached_read"]
@@ -572,14 +589,12 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         target[2] += sign
 
     for row in store.breakdown_groups(conn, start_hour, end_hour):
-        hour, provider, model, tier, kind, thread, past, has_tag = row[:8]
+        hour, provider, model, tier, kind, thread, past, rule, has_tag = row[:9]
         if provider not in shown:
             continue
         tagged = tagged or bool(has_tag)
-        if overrides:
-            kind = overrides.get((provider, thread)) or kind
-        key = (hour, provider, model, kind, thread, past, tier)
-        values = row[8:-1]
+        key = (hour, provider, model, evidenced(provider, thread, kind, rule), thread, past, tier)
+        values = row[9:-1]
         add_peak(key, row[-1])
         target = sums.get(key)
         if target is None:
@@ -589,10 +604,25 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
 
     if ledger_model.CLAUDE in shown:
         for fact in store.break_facts(conn, start_hour, end_hour):
-            kind = overrides.get((ledger_model.CLAUDE, fact["thread_id"])) or fact["kind"]
+            kind = evidenced(ledger_model.CLAUDE, fact["thread_id"], fact["kind"], fact["rule"])
             add_break(1, fact, kind, store.past_flag(ledger_model.CLAUDE, fact["prompt_peak"]))
 
+    # (provider, thread, segment_turn) -> hour -> (model, tier, kind pair) -> [requests, *VALUE_COLUMNS, no size]
+    untagged: dict[tuple[str, str, str | None], dict[int, dict[tuple[Any, ...], list[int]]]] = {}
+    lookback = start_hour - RUN_LOOKBACK_SECONDS
+
+    def add_run(provider: str, thread: str, turn: str | None, hour: int, part: tuple[Any, ...],
+                values: list[int]) -> None:
+        parts_of = untagged.setdefault((provider, thread, turn), {}).setdefault(hour, {})
+        total = parts_of.get(part)
+        parts_of[part] = values if total is None else [old + new for old, new in zip(total, values)]
+
+    for row in store.run_totals(conn, lookback, end_hour, shown, agents):
+        provider, thread, turn, hour, model, tier, kind, rule = row[:8]
+        add_run(provider, thread, turn, hour, (model, tier, evidenced(provider, thread, kind, rule)), list(row[8:]))
+
     segments = store.segment_totals(conn, start_hour)
+    tagged_segments = store.segment_ids(conn)
     for sign, fact in store.staged_changes(conn):
         provider = fact["provider"]
         if provider not in shown:
@@ -605,10 +635,16 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
             for index, name in enumerate(value_columns, 1):
                 total[index] += sign * values[name]
             total[-1] += sign * (fact.get("prompt_peak") is None)
+        if lookback <= fact["hour"] < end_hour and (provider, fact.get("segment_id")) not in tagged_segments:
+            pair = evidenced(provider, fact["thread_id"], fact["kind"], fact["rule"])
+            add_run(provider, fact["thread_id"], fact.get("segment_turn"), fact["hour"],
+                    (fact["model"], fact["price_tier"], pair),
+                    [sign, *(sign * values[name] for name in value_columns),
+                     sign * (fact.get("prompt_peak") is None)])
         if not start_hour <= fact["hour"] < end_hour:
             continue
         tagged = tagged or (sign > 0 and fact["rule"] == "tag")
-        kind = overrides.get((provider, fact["thread_id"])) or fact["kind"]
+        kind = evidenced(provider, fact["thread_id"], fact["kind"], fact["rule"])
         past = store.past_flag(provider, fact.get("prompt_peak"))
         key = (fact["hour"], provider, fact["model"], kind, fact["thread_id"], past, fact["price_tier"])
         target = sums.setdefault(key, [0] * (width + 3))
@@ -646,6 +682,16 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                 flags |= FLAG_SIZE_UNKNOWN
         return parts, flags
 
+    def long_extra(provider: str, model: str, tier: str, record: Mapping[str, int],
+                   parts: tuple[float, float, float] | None) -> float | None:
+        """What the long-prompt price added to these tokens; a lower bound where sizes or rates are missing."""
+        if parts is None:
+            return None
+        if tier != ledger_model.LONG_CONTEXT_TIER:
+            return 0.0
+        standard = ledger_model.price_parts(provider, model, ledger_model.STANDARD_TIER, record)
+        return max(0.0, sum(parts) - sum(standard)) if standard is not None else None
+
     claude_requests = tracked = 0
     for key, values in sums.items():
         requests = values[0]
@@ -660,35 +706,91 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
         cached = record["cached_read"]
         _add_breakdown_row(rows, key[:6], (requests, record["output_total"], record["input_total"] - cached, cached,
                                            *(parts or (None, None, None)), flags, peaks.get(key),
-                                           record["reasoning_output"], values[width + 1]))
+                                           record["reasoning_output"], values[width + 1],
+                                           long_extra(provider, model, tier, record, parts)))
 
-    jobs = []
-    for (provider, segment_id), segment in store.segment_results(conn, start_hour, end_hour, overrides).items():
-        if provider not in shown:
-            continue
+    def price_run(parts_of: Mapping[tuple[str, str], list[int]]) -> tuple[str | None, float | None, int | None, int]:
+        """(model with most tokens, cost, tokens, flags) of {(model, tier): [requests, *values, no size]}."""
         cost, tokens, flags, totals = None, 0, 0, {}
-        for (model, tier), values in segments.get((provider, segment_id), {}).items():
+        for (model, tier), values in parts_of.items():
             if not values[0]:
                 continue
             record = dict(zip(value_columns, values[1:]))
-            parts, part_flags = price(provider, model, tier, record, values[-1] > 0)
+            parts, part_flags = price(provider_of_run, model, tier, record, values[-1] > 0)
             flags |= part_flags
             tokens += record["total"]
             totals[model] = totals.get(model, 0) + record["total"]
             if parts is not None:
                 cost = (cost or 0.0) + sum(parts)
         model = min(totals, key=lambda name: (-totals[name], name)) if totals else None
+        return model, cost, tokens if totals else None, flags
+
+    jobs = []
+    for (provider, segment_id), segment in store.segment_results(conn, start_hour, end_hour, overrides).items():
+        if provider not in shown:
+            continue
+        provider_of_run = provider
+        model, cost, tokens, flags = price_run(segments.get((provider, segment_id), {}))
         result = segment["result"]
         outcome, findings, end = None, (None, None, None), None
         if result is not None:
             outcome, findings = _JOB_RESULTS.get(result[1]), tuple(result[2:])
             end = "finished" if result[1] in _FINISHED else "unfinished"
         jobs.append(((segment["tagEpoch"] // 3600) * 3600, provider, model, segment["kind"], segment["threadId"],
-                     outcome, *findings, cost, tokens if totals else None, flags, end))
+                     outcome, *findings, cost, tokens, flags, end))
     jobs.sort(key=lambda job: tuple("" if value is None else str(value) for value in job))
-    return {"rows": rows, "jobs": jobs, "tagged": tagged or bool(jobs),
+    runs = []
+    for (provider, thread, turn), hours in untagged.items():
+        live = {hour: parts_of for hour, parts_of in hours.items() if sum(v[0] for v in parts_of.values()) > 0}
+        if not live or min(live) < start_hour:
+            continue
+        by_model: dict[tuple[str, str], list[int]] = {}
+        pairs: dict[tuple[str, str], int] = {}
+        for parts_of in live.values():
+            for (model, tier, pair), values in parts_of.items():
+                total = by_model.get((model, tier))
+                by_model[(model, tier)] = values if total is None else [a + b for a, b in zip(total, values)]
+                pairs[pair] = pairs.get(pair, 0) + values[1 + value_columns.index("total")]
+        provider_of_run = provider
+        model, cost, tokens, flags = price_run(by_model)
+        runs.append((min(live), provider, thread, turn is not None, model, cost, tokens, flags, pairs))
+    before = None
+    if previous is not None:
+        prev_start, prev_end = previous
+        # (provider, model, tier) -> [requests, *VALUE_COLUMNS]
+        window: dict[tuple[str, str, str], list[int]] = {}
+        days: dict[int, int] = {}  # hour -> requests
+
+        def add_window(hour: int, key: tuple[str, str, str], values: list[int]) -> None:
+            if key[0] in shown:
+                total = window.get(key)
+                window[key] = values if total is None else [a + b for a, b in zip(total, values)]
+                days[hour] = days.get(hour, 0) + values[0]
+
+        for row in store.window_totals(conn, prev_start, prev_end):
+            add_window(row[0], (row[1], row[2], row[3]), list(row[4:]))
+        for sign, fact in store.staged_changes(conn):
+            if prev_start <= fact["hour"] < prev_end:
+                values = store.vector(fact["fields"])
+                add_window(fact["hour"], (fact["provider"], fact["model"], fact["price_tier"]),
+                           [sign, *(sign * values[name] for name in value_columns)])
+        by_provider: dict[str, list[Any]] = {}  # provider -> [tokens, cost or None, flags]
+        for (provider, model, tier), values in sorted(window.items()):
+            if not values[0]:
+                continue
+            record = dict(zip(value_columns, values[1:]))
+            parts, flags = price(provider, model, tier, record, False)
+            total = by_provider.setdefault(provider, [0, None, 0])
+            total[0] += record["total"]
+            total[2] |= flags
+            if parts is not None:
+                total[1] = (total[1] or 0.0) + sum(parts)
+        used = set(by_provider) | {key[1] for key, values in sums.items() if values[0]}
+        before = {"start": prev_start, "end": prev_end, "byProvider": by_provider,
+                  "hours": [hour for hour, count in days.items() if count > 0], "used": sorted(used)}
+    return {"previous": before, "rows": rows, "jobs": jobs, "runs": runs, "tagged": tagged or bool(jobs),
             "breaks": {key: value for key, value in breaks.items() if value[2]},
-            "tracked": tracked, "requests": claude_requests}
+            "tracked": tracked, "requests": claude_requests, "threads": store.thread_evidence(conn)}
 
 
 def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
@@ -698,7 +800,7 @@ def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, .
         return
     for index in (0, 1, 2, 3, 9, 10):
         target[index] += values[index]
-    for index in range(4, 7):
+    for index in (4, 5, 6, 11):
         # A row key has one model, so its parts are all priced or all unpriced.
         if target[index] is not None:
             target[index] += values[index]
@@ -721,8 +823,9 @@ def _chat_of(names: Mapping[str, Any], provider: str, thread: str) -> tuple[str,
 def _agent_table(rows: Mapping[tuple[Any, ...], Any], start: int,
                  chat_key: Callable[[str, str], tuple[str, str | None]],
                  chat_index: Mapping[tuple[str, str | None], int], model_index: Mapping[tuple[str, str], int],
-                 kind_index: Mapping[str, int]) -> list[list[Any]]:
-    """[agent, chat, model, kind, hours] per thread, so a client can count distinct agents in a selection.
+                 kind_index: Mapping[str, int],
+                 type_of: Callable[[str, str], int]) -> list[list[Any]]:
+    """[agent, chat, model, kind, hours, type] per thread, so a client can count distinct agents in a selection.
 
     `agent` is a number for this response only. It is assigned by sorting what each thread did, never
     its id, and threads that did the same things are interchangeable.
@@ -731,14 +834,98 @@ def _agent_table(rows: Mapping[tuple[Any, ...], Any], start: int,
     for hour, provider, model, kind, thread, _past in rows:
         place = (chat_index.get(chat_key(provider, thread), 0), model_index[(provider, model)], kind_index[kind])
         threads.setdefault((provider, thread), {}).setdefault(place, set()).add((hour - start) // 3600)
-    agents = sorted(sorted((*place, sorted(hours)) for place, hours in places.items())
-                    for places in threads.values())
-    return [[ordinal, *entry] for ordinal, entries in enumerate(agents) for entry in entries]
+    agents = sorted((sorted((*place, sorted(hours)) for place, hours in places.items()), type_of(*thread))
+                    for thread, places in threads.items())
+    return [[ordinal, *entry, kind] for ordinal, (entries, kind) in enumerate(agents) for entry in entries]
+
+
+# Payload kinds no tag can write (a tag word is [a-z]+): the user's own chats, and agent work nobody labelled.
+KIND_OWN, KIND_NONE = "~own", "~none"
+
+
+_NO_EVIDENCE = (False, False, False, None)
+
+
+def _is_agent(evidence: Mapping[tuple[str, str], tuple[Any, ...]], names: Mapping[str, Any],
+              provider: str, thread: str) -> bool:
+    """The one subagent test, for labels, types and runs."""
+    if evidence.get((provider, thread), _NO_EVIDENCE)[0]:
+        return True
+    if provider == ledger_model.CLAUDE:
+        return thread.startswith("agent-")
+    return thread in ((names.get(provider) or {}).get("agents") or {})
+
+
+def _label(evidence: Mapping[tuple[str, str], tuple[Any, ...]], names: Mapping[str, Any],
+           provider: str, thread: str, pair: tuple[str, str]) -> str:
+    """The shown kind, from evidence only: a guessed kind is never shown."""
+    kind, rule = pair
+    _sub, interactive, review, _type = evidence.get((provider, thread), _NO_EVIDENCE)
+    if rule in ("override", "tag"):
+        return kind
+    if rule == "exec-review" or review:
+        return "review"
+    if _is_agent(evidence, names, provider, thread):
+        return KIND_NONE
+    if provider == ledger_model.CLAUDE:
+        return KIND_OWN
+    return KIND_OWN if interactive or rule == "top-level-interactive" else KIND_NONE
+
+
+def _labelled(entries: Mapping[tuple[Any, ...], list[Any]], evidence: Mapping[tuple[str, str], Any],
+              names: Mapping[str, Any], add: Callable[[dict, tuple[Any, ...], tuple[Any, ...]], None]) -> dict:
+    """Entries keyed (hour, provider, model, (kind, rule), thread, past), merged under their shown kinds."""
+    result: dict[tuple[Any, ...], list[Any]] = {}
+    for (hour, provider, model, pair, thread, past), values in entries.items():
+        kind = _label(evidence, names, provider, thread, pair)
+        add(result, (hour, provider, model, kind, thread, past), tuple(values))
+    return result
+
+
+def _add_break_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
+    target = rows.get(key)
+    if target is None:
+        rows[key] = list(values)
+        return
+    target[0] += values[0]
+    if values[1] is not None:
+        target[1] += values[1]
+    target[2] += values[2]
 
 
 def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], start: int) -> dict[str, Any]:
     """The response's tables: threads rolled up to their chats, with titles from the live name maps."""
     chat_of: dict[tuple[str, str], tuple[str, str | None]] = {}
+    evidence = aggregate["threads"]
+    labelled = _labelled(aggregate["rows"], evidence, names, _add_breakdown_row)
+    labelled_breaks = _labelled(aggregate["breaks"], evidence, names, _add_break_row)
+    interactive = {(key[1], key[4]) for key in aggregate["rows"] if key[3][1] == "top-level-interactive"}
+
+    def agent_type(provider: str, thread: str) -> tuple[str, str | None, bool]:
+        """(provider, type name or None, main). A Codex exec session is neither a chat nor a subagent."""
+        _sub, is_interactive, _review, name = evidence.get((provider, thread), _NO_EVIDENCE)
+        if _is_agent(evidence, names, provider, thread):
+            return provider, name, False
+        if provider == ledger_model.CODEX and not (is_interactive or (provider, thread) in interactive):
+            return provider, "Codex exec", False
+        return provider, None, True
+
+    def kind_of_run(provider: str, thread: str, pairs: Mapping[tuple[str, str], int]) -> str:
+        totals: dict[str, int] = {}
+        for pair, tokens in pairs.items():
+            kind = _label(evidence, names, provider, thread, pair)
+            totals[kind] = totals.get(kind, 0) + tokens
+        order = ledger_classify.KINDS
+        return min(totals, key=lambda kind: (-totals[kind], order.index(kind) if kind in order else len(order), kind))
+
+    # (hour, provider, model, kind, thread, result, cost, tokens, flags, end, tagged)
+    runs = [(hour, provider, model, kind, thread, result, cost, tokens, flags, end, True)
+            for hour, provider, model, kind, thread, result, _high, _medium, _low, cost, tokens, flags, end
+            in aggregate["jobs"] if tokens is not None and _is_agent(evidence, names, provider, thread)]
+    runs += [(hour, provider, model, kind_of_run(provider, thread, pairs), thread, None, cost, tokens, flags, None,
+              tagged)
+             for hour, provider, thread, tagged, model, cost, tokens, flags, pairs in aggregate["runs"]
+             if _is_agent(evidence, names, provider, thread)]
 
     def chat_key(provider: str, thread: str) -> tuple[str, str | None]:
         found = chat_of.get((provider, thread))
@@ -747,11 +934,11 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return found
 
     weight: dict[tuple[str, str | None], list[float]] = {}
-    for (_hour_start, provider, _model, _kind, thread, _past), values in aggregate["rows"].items():
+    for (_hour_start, provider, _model, _kind, thread, _past), values in labelled.items():
         totals = weight.setdefault(chat_key(provider, thread), [0.0, 0])
         totals[0] += sum(value or 0 for value in values[4:7])
         totals[1] += values[1] + values[2] + values[3]
-    for job in aggregate["jobs"]:
+    for job in (*aggregate["jobs"], *runs):
         weight.setdefault(chat_key(job[1], job[4]), [0.0, 0])
 
     def rank(index: int) -> list[tuple[str, str | None]]:
@@ -770,22 +957,28 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         chats.append({"id": root, "provider": provider, "title": title,
                       "group": "agents" if root is None else None})
 
-    models = sorted({(key[1], key[2]) for key in aggregate["rows"]}
-                    | {(job[1], job[2]) for job in aggregate["jobs"] if job[2] is not None})
-    kinds = sorted({key[3] for key in aggregate["rows"]} | {job[3] for job in aggregate["jobs"]})
+    models = sorted({(key[1], key[2]) for key in labelled}
+                    | {(job[1], job[2]) for job in (*aggregate["jobs"], *runs) if job[2] is not None})
+    kinds = sorted({key[3] for key in labelled} | {job[3] for job in (*aggregate["jobs"], *runs)})
     model_index = {value: index for index, value in enumerate(models)}
     kind_index = {value: index for index, value in enumerate(kinds)}
+    types = sorted({agent_type(key[1], key[4]) for key in labelled} | {agent_type(run[1], run[4]) for run in runs},
+                   key=lambda value: (not value[2], value[0], value[1] or ""))
+    type_index = {value: index for index, value in enumerate(types)}
+
+    def type_of(provider: str, thread: str) -> int:
+        return type_index[agent_type(provider, thread)]
 
     rows: dict[tuple[Any, ...], list[Any]] = {}
-    for (hour, provider, model, kind, thread, past), values in aggregate["rows"].items():
+    for (hour, provider, model, kind, thread, past), values in labelled.items():
         key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
-               chat_index.get(chat_key(provider, thread), 0), past)
+               chat_index.get(chat_key(provider, thread), 0), past, type_of(provider, thread))
         if chat_key(provider, thread)[1] != thread:
             values = [*values[:8], None, *values[9:]]  # a subagent's chat size is not its chat's
         _add_breakdown_row(rows, key, tuple(values))
 
     breaks: dict[tuple[Any, ...], list[Any]] = {}
-    for (hour, provider, model, kind, thread, past), (tokens, cost, count) in aggregate["breaks"].items():
+    for (hour, provider, model, kind, thread, past), (tokens, cost, count) in labelled_breaks.items():
         key = ((hour - start) // 3600, model_index[(provider, model)], kind_index[kind],
                chat_index.get(chat_key(provider, thread), 0), past)
         target = breaks.setdefault(key, [0, None if cost is None else 0.0, 0])
@@ -798,13 +991,24 @@ def assemble_breakdown(aggregate: Mapping[str, Any], names: Mapping[str, Any], s
         return None if value is None else round(value * 1_000_000)
 
     return {
-        "agents": _agent_table(aggregate["rows"], start, chat_key, chat_index, model_index, kind_index),
+        "previous": None,
+        "agents": _agent_table(labelled, start, chat_key, chat_index, model_index, kind_index, type_of),
+        "agentTypes": [list(value) for value in types],
+        "runs": {"columns": list(RUN_COLUMNS), "rows": sorted(
+            ([(hour - start) // 3600, provider, model_index[(provider, model)], kind_index[kind],
+              chat_index.get(chat_key(provider, thread), 0), type_of(provider, thread), micro(cost), tokens, flags,
+              result, end, tagged]
+             for hour, provider, model, kind, thread, result, cost, tokens, flags, end, tagged in runs),
+            # By content, so the order says nothing about thread ids.
+            key=lambda row: tuple("" if value is None else str(value) for value in row))},
         "tagged": aggregate["tagged"],
         "models": [list(value) for value in models],
         "kinds": kinds,
         "chats": chats,
         "columns": list(BREAKDOWN_COLUMNS),
-        "rows": [[*key, *values[:4], *map(micro, values[4:7]), *values[7:]] for key, values in sorted(rows.items())],
+        "rows": [[*key[:5], *values[:4], *map(micro, values[4:7]), *values[7:11], key[5],
+                  micro(values[11])]
+                 for key, values in sorted(rows.items())],
         "jobColumns": list(JOB_COLUMNS),
         "jobs": [[(hour - start) // 3600, provider,
                   None if model is None else model_index[(provider, model)], kind_index[kind],

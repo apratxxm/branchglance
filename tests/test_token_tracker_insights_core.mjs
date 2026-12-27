@@ -429,7 +429,7 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
   const old = IC.decode(p);
   assert.equal(old.breaks, null);
   assert.equal(IC.thinking(old.facts), null);
-  assert.equal(IC.peaks(old.facts).size, 0);
+  assert.ok(old.facts.every(f => f.peak === null));
   assert.equal(old.jobs[0].end, null);
   assert.equal(IC.perJob(old.jobs, true).value, null);
 
@@ -441,7 +441,7 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
     rows: [[h, 0, 0, 1, 1, 5000, 2e6, 3], [h, 2, 1, 0, 0, 70, null, 1]] };
   const M = IC.decode(p);
   assert.equal(IC.thinking(M.facts), 0.25, "of the output that says so");
-  assert.deepEqual([...IC.peaks(M.facts)], [[M.facts[0].c, 720000]], "the biggest one, and Codex has none");
+  assert.deepEqual(M.facts.map(f => f.peak), [150000, 720000, null], "Codex has none");
   assert.deepEqual([M.jobs[0].usd, M.jobs[0].t, M.jobs[0].end], [3, 900, "finished"]);
   assert.deepEqual([M.breaks.tracked, M.breaks.requests], [9, 10]);
   const [one, two] = M.breaks.rows;
@@ -459,10 +459,51 @@ assert.throws(() => IC.decode({ ...payloadFor("30d"), range: { name: "all", star
     { value: 6, done: 2, failed: 1, none: 1, atLeast: false }, "a failed try is paid for by the finished ones; no result is left out");
   assert.equal(IC.perJob([job("finished", 2), job("finished", 4), job("unfinished", 6)], false).value, 150);
   assert.deepEqual(IC.perJob([job("finished", 2), job("finished", null, null)], true),
-    { value: 2, done: 1, failed: 0, none: 0, atLeast: false }, "a job without recorded use is on neither side");
+    { value: 2, done: 2, failed: 0, none: 0, atLeast: false }, "a job without recorded use is counted but adds nothing to the average");
   assert.deepEqual(IC.perJob([job("finished", 2), job("finished", null)], true), { value: 1, done: 2, failed: 0, none: 0, atLeast: true });
   assert.equal(IC.perJob([job("finished", 2, 100, 1)], true).atLeast, true, "partly priced is a floor");
   assert.deepEqual(IC.perJob([job("finished", null)], true), { value: null, done: 1, failed: 0, none: 0, atLeast: false }, "unpriced is never $0");
 }
 
 console.log("insights core: ok");
+// ---- a review that asked for changes did its job
+assert.equal(IC.ended({ r: "mid", end: null, v: [0, 1, 0] }), "ok");
+assert.equal(IC.ended({ r: "mid", end: null, v: null }), "mid");
+assert.equal(IC.ended({ r: "mid", end: "unfinished", v: [0, 1, 0] }), "mid", "a review that did not finish is partial");
+// ---- the change from the 30 days before
+{
+  const now = (t, usd, flags = 0, p = "Claude") => ({ p, t, usd, flags });
+  const M = (facts, by, more = {}) => ({ range: "30d", facts, previous: { complete: true, activeDays: 5, by, ...more } });
+  const round = c => c && [Math.round(c.by * 100), c.tokens, c.cause];
+  assert.deepEqual(round(IC.change(M([now(120, 12)], [now(100, 10)]), true)), [20, false, "more tokens"]);
+  assert.deepEqual(round(IC.change(M([now(102, 12)], [now(100, 10)]), true)), [20, false, "a costlier mix"]);
+  assert.deepEqual(round(IC.change(M([now(98, 8)], [now(100, 10)]), true)), [-20, false, "a cheaper mix"]);
+  assert.deepEqual(round(IC.change(M([now(110, 12)], [now(100, 10)]), true)), [20, false, ""], "half and half has no single cause");
+  assert.deepEqual(round(IC.change(M([now(90, 12)], [now(100, 10)]), true)), [20, false, ""], "opposite signs have no single cause");
+  assert.deepEqual(round(IC.change(M([now(120, 12)], [now(100, 10)]), false)), [20, true, ""]);
+  assert.deepEqual(round(IC.change(M([now(120, null)], [now(100, 10)]), true)), [20, true, ""], "unpriced use now falls back to tokens");
+  assert.deepEqual(round(IC.change(M([now(120, 12)], [now(100, null)]), true)), [20, true, ""], "unpriced use before falls back to tokens");
+  assert.equal(IC.change(M([now(120, 12)], [now(100, 10)], { activeDays: 4 }), true), null);
+  assert.equal(IC.change(M([now(120, 12)], [now(100, 10)], { complete: false }), true), null);
+  assert.equal(IC.change({ ...M([now(120, 12)], [now(100, 10)]), range: "7d" }, true), null);
+  assert.equal(IC.change({ range: "30d", facts: [], previous: null }, true), null);
+}
+// ---- how full finished plan weeks got
+{
+  const day = (d, weekly) => ({ date: `2026-12-${pad(d)}`, provider: "Claude", fiveHour: 10, weekly });
+  const week = (from, top, n = 7) => Array.from({ length: n }, (_, i) => day(from + i, top * (i + 1) / n));
+  assert.equal(IC.weekPeak([...week(1, 80), ...week(8, 60), ...week(15, 20)], "Claude"), 70, "the running week does not count");
+  assert.equal(IC.weekPeak([...week(1, 80), ...week(8, 20)], "Claude"), null, "one finished week is not a habit");
+  assert.equal(IC.weekPeak([...week(1, 80), ...week(8, 90, 3), ...week(15, 20)], "Claude"), null, "a week with under four readings does not count");
+  assert.equal(IC.weekPeak([...week(1, 80), ...week(8, 60), ...week(15, 20)], "Codex"), null);
+  assert.equal(IC.weekPeak(null, "Claude"), null);
+}
+// ---- what unfinished jobs took, and the average run
+{
+  const job = (end, usd, t = 100, flags = 0) => ({ end, usd, t, flags });
+  assert.deepEqual(IC.unfinished([job("finished", 5), job("unfinished", 2), job("blocked", 3, 100, 1), job("unfinished", null), job(null, 9)], true),
+    { value: 5, n: 2, atLeast: true });
+  assert.deepEqual(IC.unfinished([job("unfinished", null, 50)], false), { value: 50, n: 1, atLeast: false });
+  assert.deepEqual(IC.perRun([job(null, 2), job(null, 4), job(null, null)], true), { value: 3, n: 2, of: 3, atLeast: false });
+  assert.equal(IC.perRun([], true).value, null);
+}

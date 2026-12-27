@@ -17,7 +17,7 @@ import os
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
@@ -47,6 +47,8 @@ CSV_COLUMNS = ("provider", "modelId", "displayName", "kind", "inputTotal", "cach
                "rangeEnd")
 # Stored hourly rollups; local window starts are floored to this grain before reading.
 HOUR_SECONDS = 3600
+# A verification this young is ordinary catching up, not a reason to hide the comparison.
+VERIFYING_GRACE_SECONDS = 15 * 60
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 _CURRENT: "LedgerService | None" = None
@@ -363,6 +365,45 @@ def _local_range_start(range_name: str, now: float) -> float:
     return insights._range_window(range_name, local_now)["start"]
 
 
+def _dated_zone(now: float) -> Any:
+    """The local zone, or None for the system's own rules.
+
+    The system zone comes as today's fixed offset; only the system's own rules know another date's.
+    """
+    from . import providers  # late, as in insights
+    zone = providers._local_timezone()
+    if isinstance(zone, timezone) and zone.utcoffset(None) == providers._local_hour_at(now).utcoffset():
+        return None
+    return zone
+
+
+def _wall_epoch(wall: datetime, now: float) -> float:
+    """A local wall time as an instant, with the offset in force on that date."""
+    return wall.replace(tzinfo=_dated_zone(now)).timestamp()
+
+
+def _previous_window(now: float) -> tuple[int, int]:
+    """The 30d range moved back 30 local days, ending at the same local time; its start on a whole hour."""
+    local_now = insights._local_now(datetime.fromtimestamp(now, timezone.utc)).replace(tzinfo=None)
+    start = datetime.combine(local_now.date() - timedelta(days=59), datetime.min.time())
+    return (int(_wall_epoch(start, now) // HOUR_SECONDS) * HOUR_SECONDS,
+            int(_wall_epoch(local_now - timedelta(days=30), now)))
+
+
+def _previous_payload(found: Mapping[str, Any], health: Mapping[str, Any], coverage: Mapping[str, Any],
+                      now: float) -> dict[str, Any]:
+    """Complete only when both windows were read from the start and nothing is being caught up."""
+    since = coverage.get("verifyingSince")
+    settled = health.get("state") == "live" and (
+        since is None or now - datetime.fromisoformat(since).timestamp() < VERIFYING_GRACE_SECONDS)
+    zone = _dated_zone(now)
+    days = {datetime.fromtimestamp(hour, zone).date() for hour in found["hours"]}
+    return {"start": found["start"], "end": found["end"], "complete": bool(found["observed"] and settled),
+            "activeDays": len(days),
+            "byProvider": [[provider, tokens, None if cost is None else round(cost * 1_000_000), flags]
+                           for provider, (tokens, cost, flags) in sorted(found["byProvider"].items())]}
+
+
 def _range_start(range_name: str, now: float) -> float:
     if range_name == "all":
         return 0.0
@@ -421,11 +462,15 @@ def breakdown_response(query: Mapping[str, list[str]], names: Mapping[str, Any],
     now = time.time() if now is None else now
     start = int(_range_start(range_name, now))
     local_start = int(_local_range_start(range_name, now))
+    previous = _previous_window(now) if range_name == "30d" else None
     try:
         revision, coverage, aggregate = read_breakdown(service.data_dir, range_name, start, local_start, now,
-                                                       show=service.show, clock=lambda: now)
+                                                       show=service.show, clock=lambda: now,
+                                                       agents=frozenset((names.get("Codex") or {}).get("agents") or ()),
+                                                       previous=previous)
     except LedgerUnavailable:
         return _error(503, "Ledger is starting.")
+    health = service.health()
     payload = {
         "schemaVersion": BREAKDOWN_SCHEMA_VERSION,
         "ledgerRevision": revision,
@@ -433,9 +478,11 @@ def breakdown_response(query: Mapping[str, list[str]], names: Mapping[str, Any],
         "range": {"name": range_name, "start": start, "localStart": local_start, "end": int(now)},
         "coverage": coverage,
         "pricingVersion": pricing_version(),
-        "service": service.health(),
+        "service": health,
         **assemble_breakdown(aggregate, names, start),
     }
+    if aggregate["previous"] is not None:
+        payload["previous"] = _previous_payload(aggregate["previous"], health, coverage, now)
     return _respond(200, "application/json; charset=utf-8",
                     json.dumps(payload, separators=(",", ":")).encode("utf-8"))
 
