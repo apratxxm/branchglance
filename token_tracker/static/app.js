@@ -472,7 +472,7 @@ function glowStyle(key) {
   return '--glow-s:'+seconds.toFixed(2)+'s;--glow-d:-'+start.toFixed(2)+'s;--glow-way:'+((hash>>>20)&1?'reverse':'normal');
 }
 function setupGlowVisibility() {
-  const sync=()=>cls(document.body,'page-hidden',Boolean(document.hidden));
+  const sync=()=>{cls(document.body,'page-hidden',Boolean(document.hidden));syncGlowBeat();};
   document.addEventListener('visibilitychange',sync);sync();
   const widget=$('.widget');
   widget.addEventListener('pointerenter',()=>{glow.inside=true;wakeGlow();});
@@ -480,10 +480,28 @@ function setupGlowVisibility() {
   wakeGlow();
 }
 // The lights cost processor time while they move, so a list left open with nobody at it holds them where they are.
-const GLOW_REST_MS=10000,glow={inside:false,timer:null};
+const GLOW_REST_MS=10000,GLOW_BEAT_MS=100,glow={inside:false,timer:null,beat:null};
 function wakeGlow(){
-  clearTimeout(glow.timer);glow.timer=null;cls(document.body,'glow-resting',false);
-  if(!glow.inside)glow.timer=setTimeout(()=>{glow.timer=null;cls(document.body,'glow-resting',true);},GLOW_REST_MS);
+  clearTimeout(glow.timer);glow.timer=null;cls(document.body,'glow-resting',false);syncGlowBeat();
+  if(!glow.inside)glow.timer=setTimeout(()=>{glow.timer=null;cls(document.body,'glow-resting',true);syncGlowBeat();},GLOW_REST_MS);
+}
+// CSS decides which lights exist, but keeps them paused. One shared beat moves them all, ten times a second: left to
+// run by themselves they redraw the window on every display frame, which was nearly all of the open list's cost.
+function moveGlow(ms){
+  const drift=document.body.matches(':hover');
+  for(const light of document.getAnimations())
+    if(light.animationName==='runway-orbit'||(drift&&light.animationName==='compact-edge-drift'))light.currentTime+=ms;
+}
+function syncGlowBeat(){
+  if(!document.getAnimations)return; // no lights to move
+  const moving=!document.hidden&&!document.body.classList.contains('glow-resting');
+  if(moving===(glow.beat!==null))return;
+  if(!moving){clearInterval(glow.beat);glow.beat=null;return;}
+  const start=performance.now();let done=0;
+  glow.beat=setInterval(()=>{
+    const beats=Math.floor((performance.now()-start)/GLOW_BEAT_MS),due=beats-done;done=beats;
+    if(due>0)moveGlow(Math.min(due,10)*GLOW_BEAT_MS);
+  },GLOW_BEAT_MS);
 }
 // One agent tree is open at a time. It follows the pointer after a short rest, keyboard focus at once, a tap on
 // touch, and the chat behind an activity pop-up. Timers run only while a hover is waiting to take effect.
@@ -805,7 +823,7 @@ function setupWindowDrag() {
     window.addEventListener('click',swallow,true);setTimeout(()=>window.removeEventListener('click',swallow,true),0);
   };
   document.addEventListener('mousedown',event=>{
-    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('input,textarea,select,[contenteditable="true"]'))return;
+    if(!widgetLock.known||widgetLock.locked||event.button!==0||gesture||!event.target?.closest?.('.compact-toolbar.pywebview-drag-region,.compact-summary.pywebview-drag-region')||event.target.closest('input,textarea,select,[contenteditable="true"],#track-claude'))return;
     const api=window.pywebview?.api;
     if(typeof api?.begin_drag!=='function'||typeof api?.end_drag!=='function')return;
     let release;
@@ -1046,7 +1064,34 @@ function jumpToWaiting() {
   };
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>requestAnimationFrame(reveal));else reveal();
 }
+// Claude tracking's own state, asked for only while no chat is active. Anything but a clear "off" shows no hint:
+// a failed request leaves null, and an off with a reason is a setup that was refused.
+const claudeTracking={state:null,checkedAt:0,sequence:0};
+const CLAUDE_TRACKING_MS=60000;
+async function loadClaudeTracking(){
+  const sequence=++claudeTracking.sequence;claudeTracking.checkedAt=Date.now();
+  let next=null;
+  try{const response=await fetch('/api/claude-collection',{cache:'no-store',signal:AbortSignal.timeout(20000)}),data=await response.json();if(response.ok&&data?.ok===true&&typeof data.state==='string')next=data.state==='off'&&data.reason?'refused':data.state;}catch{}
+  if(sequence!==claudeTracking.sequence)return;
+  claudeTracking.state=next;syncTrackHint();
+}
+const noActiveChats=()=>Boolean(state.snapshot&&notch.counts&&runwayCurrentEvidenceFresh())&&!notch.active&&!notch.counts.roots&&!notch.counts.total&&!notch.counts.waiting;
+function syncTrackHint(){
+  const hint=$('#track-claude');if(!hint)return;
+  const show=claudeTracking.state==='off'&&noActiveChats();
+  if(!show&&document.activeElement===hint)$('#dashboard-open')?.focus?.({preventScroll:true});
+  put(hint,'hidden',!show);
+}
+function pollClaudeTracking(){if(!document.hidden&&noActiveChats()&&Date.now()-claudeTracking.checkedAt>=CLAUDE_TRACKING_MS)void loadClaudeTracking();}
+// The switch is in the Resets and tracking window. The note tells that window to go to it; tracking itself is never changed here.
+async function openClaudeTracking(){
+  try{localStorage.setItem('branchglanceSettingsGoto','claude:'+Date.now());}catch{}
+  try{const api=window.pywebview?.api;if(typeof api?.open_reset_actions==='function'&&await waitForBridge(api.open_reset_actions(),10000,"Settings window could not be opened.")===true)return;}catch{}
+  try{localStorage.removeItem('branchglanceSettingsGoto');}catch{}
+  openDashboard('settings');
+}
 function renderRunwayCounts(counts) {
+  syncTrackHint();
   const nodes=[$('#notch-counts'),...[$('#compact-counts')]].filter(Boolean);if(!nodes.length)return;
   if(!counts){for(const node of nodes){if(node._runwayCountHTML!==''){node.innerHTML='';node._runwayCountHTML='';}if(node.getAttribute?.('aria-label'))node.removeAttribute?.('aria-label');}return;}
   const stale=state.runwaySnapshotPainted&&!runwayCurrentEvidenceFresh();
@@ -2938,7 +2983,7 @@ function renderLoading() {
   const greeter=$("#runway-greeter-status");if(greeter)greeter.textContent="";
 }
 function tick() {
-  syncCompactClock();
+  syncCompactClock();pollClaudeTracking();
   if(!state.snapshot){renderTitle([]);renderQuotaState();return;}
   const providers=providersFor(state.snapshot);
   renderTitle(providers);renderLimits(state.snapshot);renderChats(treeProvidersFor(state.snapshot));renderAnalytics(state.snapshot);
@@ -3371,6 +3416,9 @@ async function pollLive() {
     if(Date.now()-state.lastWatcherFetchAt>10000)void loadWatcher();
     const structural=Boolean(state.live.structureStamp&&state.snapshot?.structureStamp&&state.live.structureStamp!==state.snapshot.structureStamp);
     const fresh=result.outside.filter(([key,at])=>state.outsideSeen.get(key)!==at);
+    // A chat live no longer lists (archived, deleted) can never arrive, so it must not keep asking.
+    const listed=new Set(state.live.chats.map(chat=>chat.key));
+    for(const key of state.pendingOutside.keys())if(!listed.has(key))state.pendingOutside.delete(key);
     fresh.forEach(([key,at])=>state.pendingOutside.set(key,at));
     if((structural||fresh.length||state.pendingOutside.size)&&Date.now()-state.structuralRefreshAt>STRUCTURE_REFRESH_MS){
       state.structuralRefreshAt=Date.now();
@@ -3522,6 +3570,7 @@ function handleClick(event) {
   if(action==='fold'){if(tapped)setTree(state.openTree===key?null:key);return;}
   if(action==='widget-lock'){void toggleWidgetLock();return;}
   if(action==='open-settings'){openDashboard('settings');return;}
+  if(action==='track-claude'){void openClaudeTracking();return;}
   if(action==='jump-waiting'){jumpToWaiting();return;}
   if(action==='source'){setSource(button.dataset.source);return;}
   if(action==='dashboard'){openDashboard();return;}
@@ -3575,7 +3624,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,setTree,setupRunwayTrees,paceHTML,windowGone,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={claudeTracking,loadClaudeTracking,pollClaudeTracking,syncTrackHint,openClaudeTracking,state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,setTree,setupRunwayTrees,paceHTML,windowGone,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,
@@ -3598,4 +3647,6 @@ if(!window.__TOKEN_TRACKER_TEST__){
   $(".widget").classList.add("loading");
   setupNotch();setupWindowDrag();renderLoading();void loadProviderPolicy();void loadQuota();refresh();setInterval(tick,1000);setInterval(()=>{if(!document.hidden)refresh();},FULL_REFRESH_MS);setInterval(pollLive,LIVE_MS);setInterval(pollToday,TODAY_REFRESH_MS);
   document.addEventListener("visibilitychange",handleVisibilityChange);
+  // The settings window says when the switch was used, so the hint doesn't wait for the next check.
+  window.addEventListener?.('storage',event=>{if(event.key==='branchglanceClaudeTracking')void loadClaudeTracking();});
 }

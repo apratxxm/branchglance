@@ -225,7 +225,6 @@ def _verified_readings(monkeypatch, tmp_path, *readings):
 def test_snapshot_preserves_desktop_cache_anti_rollback(tmp_path, monkeypatch):
     from token_tracker import providers
     monkeypatch.setattr(statusline, 'sample_paths', lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, '_last_live', {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, '_usage', lambda self: ([], {}))
     monkeypatch.setattr(providers.time, 'time', lambda: 1100)
     items = iter([{**empty_desktop(), 'fiveHour': 2000, 'fiveHourPercent': 70, 'observedAt': 1050},
@@ -389,7 +388,6 @@ def test_contended_lock_respects_command_deadline(tmp_path):
 def test_snapshot_keeps_later_unknown_window_through_rollback_guard(tmp_path, monkeypatch):
     from token_tracker import providers
     monkeypatch.setattr(statusline, 'sample_paths', lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, '_last_live', {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, '_usage', lambda self: ([], {}))
     monkeypatch.setattr(providers.time, 'time', lambda: 1100)
     items = iter([{**empty_desktop(), 'fiveHour': 2000, 'fiveHourPercent': 70, 'observedAt': 1050},
@@ -407,7 +405,6 @@ def test_snapshot_keeps_later_unknown_window_through_rollback_guard(tmp_path, mo
 def test_snapshot_never_lowers_same_window_on_newer_desktop_response(tmp_path, monkeypatch):
     from token_tracker import providers
     monkeypatch.setattr(statusline, 'sample_paths', lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, '_last_live', {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, '_usage', lambda self: ([], {}))
     monkeypatch.setattr(providers.time, 'time', lambda: 1100)
     items = iter([{**empty_desktop(), 'fiveHour': 2000, 'fiveHourPercent': 70, 'observedAt': 1000},
@@ -464,7 +461,6 @@ def test_both_window_deadline_bounds_are_enforced(tmp_path):
 def test_initial_unknown_window_blocks_older_replay(tmp_path, monkeypatch):
     from token_tracker import providers
     monkeypatch.setattr(statusline, 'sample_paths', lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, '_last_live', {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, '_usage', lambda self: ([], {}))
     monkeypatch.setattr(providers.time, 'time', lambda: 1100)
     values = iter([{**empty_desktop(), 'fiveHour': 3000, 'fiveHourPercent': None, 'observedAt': 1000},
@@ -479,7 +475,6 @@ def test_initial_unknown_window_blocks_older_replay(tmp_path, monkeypatch):
 def test_weekly_refresh_cannot_erase_stale_five_hour_watermark(tmp_path, monkeypatch):
     from token_tracker import providers
     monkeypatch.setattr(statusline, 'sample_paths', lambda: [])
-    monkeypatch.setattr(providers.ClaudeLimitsProvider, '_last_live', {})
     monkeypatch.setattr(providers.ClaudeDesktopProvider, '_usage', lambda self: ([], {}))
     now = [1000]
     monkeypatch.setattr(providers.time, 'time', lambda: now[0])

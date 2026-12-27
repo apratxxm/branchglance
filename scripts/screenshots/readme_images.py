@@ -84,6 +84,13 @@ def month(range_name="30d"):
         for row in rows:
             for at in fields:
                 row[at] = None if row[at] is None else round(row[at] / SHRINK)
+    run_at = data["runs"]["columns"].index
+    for row in data["runs"]["rows"]:
+        for at in (run_at("cost"), run_at("tokens")):
+            row[at] = None if row[at] is None else round(row[at] / SHRINK)
+    if data["previous"]:
+        data["previous"]["byProvider"] = [[name, round(tokens / SHRINK), None if cost is None else round(cost / SHRINK), flags]
+                                          for name, tokens, cost, flags in data["previous"]["byProvider"]]
     peak = row_at("peak")
     for row in data["rows"]:
         if row[peak] and row[peak] > 100_000:

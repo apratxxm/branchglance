@@ -433,6 +433,10 @@ class CodexSnapshot:
     rate_limits: dict[str, Any]
     usage: dict[str, Any]
     threads: list[dict[str, Any]]
+    # Set when only the chat list failed: the limits and usage above are still good.
+    threads_error: str | None = None
+    # True when the list came from Codex reading its chat files, not only its database.
+    full_scan: bool = False
 
 
 class CodexAppServer:
@@ -669,7 +673,14 @@ class CodexAppServer:
         *,
         include_usage: bool = True,
         include_threads: bool = True,
+        full_scan: bool = True,
     ) -> CodexSnapshot:
+        """Read limits, usage and the chat list from a one-shot app server.
+
+        ``full_scan`` makes Codex re-read its chat files, which costs over a second of
+        CPU. Without it the list comes from Codex's own database, and a full scan is
+        the fallback when that fails. If only the list fails, the rest is returned.
+        """
         if not self.executable:
             raise CodexNotInstalled("Codex is not installed or is not on PATH")
 
@@ -696,7 +707,7 @@ class CodexAppServer:
                     "limit": thread_limit,
                     "sortKey": "recency_at",
                     "sortDirection": "desc",
-                    "useStateDbOnly": False,
+                    "useStateDbOnly": not full_scan,
                     "sourceKinds": THREAD_SOURCE_KINDS,
                 },
             })
@@ -735,9 +746,8 @@ class CodexAppServer:
             proc.stdin.write(json.dumps(item, separators=(",", ":")) + "\n")
             proc.stdin.flush()
 
-        def receive(expected: set[int]) -> dict[int, dict[str, Any]]:
-            found: dict[int, dict[str, Any]] = {}
-            deadline = time.monotonic() + self.timeout
+        def receive(expected: set[int], deadline: float,
+                    found: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
             while expected - found.keys():
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -757,27 +767,51 @@ class CodexAppServer:
             return found
 
         responses: dict[int, dict[str, Any]] = {}
+        scanned = False
         try:
             send(initialize)
-            init_response = receive({1})
+            init_response = receive({1}, time.monotonic() + self.timeout, {})
             if 1 not in init_response or "error" in init_response[1]:
                 raise CodexUnavailable(str(init_response.get(1, {}).get("error", "initialize failed")))
             send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+            # One deadline covers the first replies and every retry of the list.
+            deadline = time.monotonic() + self.timeout
             for request in requests:
                 send(request)
-            responses = receive(expected_ids)
-            thread_error = str((responses.get(4) or {}).get("error") or "")
-            if any(marker in thread_error for marker in ("sourceKinds", "unknown variant", "unknown field")):
-                # Older app servers reject the filter; fall back to their defaults.
-                retry = next(request for request in requests if request["id"] == 4)
-                retry_params = {key: value for key, value in retry["params"].items() if key != "sourceKinds"}
-                send({**retry, "id": 5, "params": retry_params})
-                retried = receive({5})
-                if 5 in retried:
-                    responses[4] = retried[5]
+            try:
+                receive(expected_ids, deadline, responses)
+                # Output that ended early means the process is gone: nothing to retry.
+                if include_threads and not expected_ids - responses.keys():
+                    list_params = requests[-1]["params"]
+                    for retry_id in (5, 6):
+                        error = str(responses[4].get("error") or "")
+                        if not error:
+                            break
+                        if list_params["useStateDbOnly"]:
+                            # The database is missing, locked or not supported: read the files.
+                            list_params = {**list_params, "useStateDbOnly": False}
+                        elif "sourceKinds" in list_params and any(
+                                marker in error for marker in ("sourceKinds", "unknown variant", "unknown field")):
+                            # Older app servers reject the filter; fall back to their defaults.
+                            list_params = {key: value for key, value in list_params.items() if key != "sourceKinds"}
+                        else:
+                            break
+                        send({**requests[-1], "id": retry_id, "params": list_params})
+                        retried = receive({retry_id}, deadline, {})
+                        if retry_id not in retried:
+                            break
+                        responses[4] = retried[retry_id]
+                    scanned = not list_params["useStateDbOnly"]
+            except (CodexUnavailable, OSError) as exc:
+                if not include_threads or (expected_ids - {4}) - responses.keys():
+                    raise
+                responses[4] = {"error": str(exc)}
         finally:
             if proc.stdin:
-                proc.stdin.close()
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass  # an unsent request; the process still has to be waited for
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -788,13 +822,15 @@ class CodexAppServer:
                     proc.kill()
                     proc.wait(timeout=2)
 
+        if include_threads and 4 not in responses and not (expected_ids - {4}) - responses.keys():
+            responses[4] = {"error": "Codex app server closed before answering the chat list"}
         missing = [request_id for request_id in expected_ids if request_id not in responses]
         if missing:
             stderr = proc.stderr.read().strip() if proc.stderr else ""
             detail = stderr.splitlines()[-1] if stderr else "no response"
             raise CodexUnavailable(f"Codex app server did not answer {missing}: {detail}")
 
-        for request_id in expected_ids:
+        for request_id in expected_ids - {4}:
             if "error" in responses[request_id]:
                 raise CodexUnavailable(str(responses[request_id]["error"]))
 
@@ -804,4 +840,6 @@ class CodexAppServer:
             rate_limits=responses[2].get("result") or {},
             usage=responses.get(3, {}).get("result") or {},
             threads=threads,
+            threads_error=str(responses[4]["error"]) if "error" in responses.get(4, {}) else None,
+            full_scan=scanned and "error" not in responses[4],
         )

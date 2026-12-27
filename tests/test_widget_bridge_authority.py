@@ -343,13 +343,18 @@ def test_known_queue_refusal_waits_past_three_seconds_for_current_document():
                           {"ok": False, "status": "retryable", "error": "The widget is busy. Try again."})]
 
 
-def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allowlisted(monkeypatch):
+@pytest.mark.parametrize("removal_fails", (False, True))
+def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allowlisted(monkeypatch, caplog,
+                                                                                      removal_fails):
     class NativeEvent:
         def __init__(self): self.handlers = []
         def __iadd__(self, handler): self.handlers.append(handler); return self
         def __isub__(self, handler): self.handlers.remove(handler); return self
         def fire(self, *args):
             for handler in list(self.handlers): handler(*args)
+
+    class KeptEvent(NativeEvent):
+        def __isub__(self, handler): raise RuntimeError("the listener cannot be removed")
 
     class Control:
         def __init__(self):
@@ -358,7 +363,7 @@ def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allow
             self.NavigationCompleted = NativeEvent()
             self.CoreWebView2InitializationCompleted = NativeEvent()
             self.CoreWebView2 = type("Core", (), {"Source": TRUSTED, "NewWindowRequested": NativeEvent(),
-                                                     "WebResourceResponseReceived": NativeEvent()})()
+                                                     "WebResourceResponseReceived": (KeptEvent if removal_fails else NativeEvent)()})()
 
     class Adapter:
         def __init__(self, model):
@@ -418,8 +423,10 @@ def test_native_edge_adapter_is_guarded_before_navigation_and_receipts_are_allow
     adapter.webview.CoreWebView2InitializationCompleted.fire(
         adapter.webview, SimpleNamespace(IsSuccess=True))
     assert adapter.loaded_url
-    assert adapter.webview.CoreWebView2.WebResourceResponseReceived.handlers == [], \
+    assert adapter.webview.CoreWebView2.WebResourceResponseReceived.handlers == (
+        [adapter.on_web_resource_response] if removal_fails else []), \
         "a response listener makes WebView2 keep every downloaded answer"
+    assert ("Could not remove the response listener" in caplog.text) is removal_fails
     assert authority.document_ready(model)
     assert adapter.webview.CoreWebView2.NewWindowRequested.handlers == [adapter.on_new_window_request]
 

@@ -294,12 +294,16 @@ def _read_json(path: Path) -> Any:
         return None
 
 
-def _replay_state(replay_end: int) -> dict[str, Any]:
+def _replay_state(replay_end: int, previous: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Fresh state for a source read again from its start: its counters are ambiguous up to replay_end."""
     state = _fresh_state()
     state["replay_ambiguous"] = True
     state["replay_end"] = replay_end
     state["audit"] = True
+    # What the path is does not change when it is read again, and a deleted file is never read again.
+    for name in ("thread", "sub", "agent_type", "interactive", "exec_review"):
+        if previous and previous.get(name):
+            state[name] = previous[name]
     return state
 
 
@@ -598,9 +602,11 @@ class Ingestor:
             due_entries = [due_by_id[identity] for identity in rotated_debt_ids if identity in due_by_id]
         else:
             rotated_debt_ids = []
+            due_by_id = {}
             due_entries = []
         due_keys = {(name, path) for name, path in due_entries}
-        due_identities = {(provider, self._path_key(path)) for provider, path in due_entries}
+        # From debt_ids, not looked up again: a path that has moved since would name a file outside that list.
+        due_identities = {identity for identity in rotated_debt_ids if identity in due_by_id}
         ordered = due_entries + [entry for entry in discovered if entry not in due_keys]
         self._capped_scan_used = False
         self._awaiting_slot = False
@@ -618,7 +624,13 @@ class Ingestor:
             self._refresh_pass_cursors()
             old_identity = (provider, self._path_key(path))
             identity = old_identity  # ingest_file checks the path itself, `found` the files skipped here
-            source_position = source_positions[old_identity]
+            source_position = source_positions.get(old_identity)
+            if source_position is None:
+                # Compat mode only: the path moved to a file this pass has not ordered. The next pass reads it;
+                # until then, later logs of the same Codex thread must not get ahead of it.
+                if provider == model_mod.CODEX and isinstance(hint := self._codex_thread_hint(path), str):
+                    unresolved_positions.setdefault(hint, []).insert(0, -1)
+                continue
             thread = source_threads.get(old_identity)
             prior = unresolved_positions.get(thread, []) if provider == model_mod.CODEX and thread else []
             blocked = bool(prior and bisect.bisect_left(prior, source_position) > 0)
@@ -891,7 +903,7 @@ class Ingestor:
             conn.execute("DELETE FROM ledger_omissions WHERE provider=? AND source_key=?", (provider, key))
             # The discarded tail is read again if the file reappears, as after a replacement.
             store.save_source(conn, provider, key, generation=source["generation"] + 1, byte_offset=0,
-                              head_key=None, state=_replay_state(source["byte_offset"]))
+                              head_key=None, state=_replay_state(source["byte_offset"], source.get("state")))
             store.add_gap(conn, provider, "source-missing-unverified", now, source["byte_offset"])
             store.bump_counter(conn, provider, _GAP_COUNTERS["source-missing-unverified"])
             changed = True
@@ -1104,7 +1116,7 @@ class Ingestor:
         """Observe queued Codex files without committing their counter or tag events."""
         key = self._path_key(path)
         if cursor is not None and info.st_size < cursor["byte_offset"]:
-            state = _replay_state(info.st_size)
+            state = _replay_state(info.st_size, cursor["state"])
             plan = {"generation": cursor["generation"] + 1, "offset": 0, "head_key": None,
                     "state": state, "gaps": [("truncation", cursor["byte_offset"])],
                     "facts": [], "threads": {}, "omissions": [], "unknown_tags": [],
@@ -1393,7 +1405,7 @@ class Ingestor:
                               if (reset == "replacement" and debt.get("replacement_observed")
                                   and info.st_size > int(debt.get("replacement_boundary") or 0))
                               else info.st_size)
-                state = _replay_state(replay_end)
+                state = _replay_state(replay_end, cursor and cursor.get("state"))
                 # Do not spend ingestion's record completion allowance in a verification pass.
                 if work and budget is not None:
                     return {"generation": generation, "offset": 0, "head_key": None, "state": state,

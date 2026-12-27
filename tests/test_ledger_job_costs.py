@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from test_ledger_breakdown import NOW, Db, call, utc_and_fresh_cache  # noqa: F401  (autouse fixture)
+from test_ledger_breakdown import NOW, Db, call, records, utc_and_fresh_cache  # noqa: F401  (autouse fixture)
 from test_ledger_support import HOUR_START, ledger_guard  # noqa: F401  (autouse)
 
 from token_tracker import ledger, ledger_model, ledger_store as store
@@ -53,7 +53,8 @@ def test_columns_match_the_contract(tmp_path, monkeypatch):
     payload = payload_of(Ledgerish(tmp_path / "data"), monkeypatch)
     assert payload["schemaVersion"] == 1
     assert payload["columns"] == ["h", "model", "kind", "chat", "past", "requests", "tokOut", "tokNew", "tokRead",
-                                  "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf"]
+                                  "costOut", "costNew", "costRead", "flags", "peak", "thinkTok", "thinkOf",
+                                  "type", "extra"]
     assert payload["jobColumns"] == ["h", "provider", "model", "kind", "chat", "result", "high", "medium", "low",
                                      "cost", "tokens", "flags", "end"]
     assert payload["breaks"] == {"columns": ["h", "model", "kind", "chat", "past", "tokens", "cost", "count"],
@@ -197,3 +198,26 @@ def test_staged_facts_give_the_same_payload_as_promoted_ones(tmp_path, monkeypat
     for name in ("models", "kinds", "chats", "rows", "jobs", "breaks"):
         assert staged[name] == promoted[name], name
     assert sum(item["count"] for item in table(staged, "breaks")) == 3
+
+
+def test_extra_is_what_the_long_prompt_price_added(tmp_path, monkeypatch):
+    db = Ledgerish(tmp_path / "data")
+    db.fact("Claude", "short", thread="c", model=HAIKU)
+    db.fact("Claude", "long", thread="c", model=HAIKU, prompt=150_000)  # the size sets Claude's tier
+    db.fact("Claude", "opus", thread="c", model=OPUS)
+    db.fact("Codex", "gpt", thread="x", model="gpt-6.1-terra", tier="long-context")
+    db.fact("Codex", "gpt-short", thread="x", model="gpt-6.1-terra")
+    db.fact("Codex", "unpriced", thread="x", model="no-such-model", tier="long-context")
+    found = {}
+    for row in records(payload_of(db, monkeypatch)):
+        found.setdefault(row["modelId"], []).append(row)
+    short, long = sorted(found[HAIKU], key=lambda row: row["extra"])
+    added = sum(usd(HAIKU, tier="long-context")) - sum(usd(HAIKU))
+    assert added > 0 and (short["extra"], long["extra"]) == (0, round(added * 1e6))
+    assert [row["extra"] for row in found[OPUS]] == [0]
+    gpt, = found["gpt-6.1-terra"]  # both tiers share this row
+    sums = {"input_total": 1000, "output_total": 100, "cached_read": 500}
+    long_cost, short_cost = (sum(ledger_model.price_parts("Codex", "gpt-6.1-terra", tier, sums))
+                             for tier in ("long-context", "standard"))
+    assert gpt["requests"] == 2 and gpt["extra"] == round((long_cost - short_cost) * 1e6) > 0
+    assert [row["extra"] for row in found["no-such-model"]] == [None]
