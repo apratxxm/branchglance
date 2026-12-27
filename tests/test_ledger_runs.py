@@ -199,3 +199,15 @@ def test_a_missing_prompt_size_before_hides_the_comparison(tmp_path, monkeypatch
     assert not found["byProvider"][0][3] & 16 and found["complete"] is True
     db.stage("Claude", "staged", thread="m", hour=HOUR_START - 35 * DAY, prompt=None)
     assert previous(db, monkeypatch)["complete"] is False
+
+
+def test_an_agent_type_from_a_new_source_shows_without_a_new_revision(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "x", thread="agent-x")
+    before = call(db, monkeypatch=monkeypatch)
+    with store.transaction(db.conn) as conn:
+        store.save_source(conn, "Claude", "copy", generation=1, byte_offset=0, head_key=None,
+                          state={"thread": "agent-x", "sub": True, "agent_type": "Reviewer"})
+    after = call(db, monkeypatch=monkeypatch)
+    assert after["ledgerRevision"] == before["ledgerRevision"]
+    assert ["Claude", "Reviewer", False] in after["agentTypes"]

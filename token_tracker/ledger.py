@@ -545,6 +545,8 @@ def read_breakdown(data_dir: Path | str, range_name: str, start: int, local_star
                 # The window's exact end moves within the hour the cache holds.
                 aggregate = {**aggregate, "previous": {**before, "start": previous[0], "end": previous[1],
                     "observed": all(value is not None and int(value) <= previous[0] for value in since)}}
+            # Also outside the cache: a new source can name an agent's type without a new revision.
+            aggregate = {**aggregate, "threads": store.thread_evidence(conn)}
         return revision, coverage, aggregate
     except (sqlite3.Error, OSError) as error:
         raise LedgerUnavailable("ledger database could not be read") from error
@@ -799,7 +801,7 @@ def _breakdown_aggregate(conn: sqlite3.Connection, start_hour: int, end_hour: in
                   "hours": [hour for hour, count in days.items() if count > 0], "used": sorted(used)}
     return {"previous": before, "rows": rows, "jobs": jobs, "runs": runs, "tagged": tagged or bool(jobs),
             "breaks": {key: value for key, value in breaks.items() if value[2]},
-            "tracked": tracked, "requests": claude_requests, "threads": store.thread_evidence(conn)}
+            "tracked": tracked, "requests": claude_requests}
 
 
 def _add_breakdown_row(rows: dict[tuple[Any, ...], list[Any]], key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
