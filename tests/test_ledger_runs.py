@@ -158,3 +158,59 @@ def test_past_days_use_the_offset_of_their_own_date(monkeypatch):
     midnight = datetime(2026, 10, 20, 4, tzinfo=timezone.utc).timestamp()  # 00:00 EDT, but 23:00 at EST
     found = {"start": 0, "end": 1, "observed": True, "byProvider": {}, "hours": [midnight - 7200, midnight]}
     assert ledger_service._previous_payload(found, {"state": "live"}, {}, NOW)["activeDays"] == 2
+
+
+def test_the_comparison_hides_while_bytes_are_unread(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY)
+
+    def bytes_left(pending, verifying):
+        with store.transaction(db.conn) as conn:
+            store.meta_set(conn, "pendingBytes:Claude", pending)
+            store.meta_set(conn, "verifyingBytes:Claude", verifying)
+        return previous(db, monkeypatch)["complete"]
+
+    small, large = 500, 2 * 1024 * 1024
+    assert bytes_left(large, 0) is False
+    assert bytes_left(large + 400, 400) is False
+    assert bytes_left(small, 0) is True  # the tail of a chat being written
+    assert bytes_left(large, large - small) is True
+    assert bytes_left(400, 400) is True  # only being checked again, which has its own grace
+
+
+def test_the_previous_window_follows_its_exact_end_within_an_hour(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY)
+    db.fact("Claude", "edge", thread="m", hour=NOW - 30 * DAY)
+    first = previous(db, monkeypatch)
+    later = call(db, now=NOW + 60, monkeypatch=monkeypatch)["previous"]
+    assert (first["end"], later["end"]) == (NOW - 30 * DAY, NOW - 30 * DAY + 60)
+    assert (first["byProvider"][0][1], later["byProvider"][0][1]) == (2200, 2200)  # the end's own hour, both times
+    assert call(db, now=NOW + 90, monkeypatch=monkeypatch)["previous"]["end"] == NOW - 30 * DAY + 90
+
+
+def test_a_missing_prompt_size_before_hides_the_comparison(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "now", thread="m")
+    db.fact("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY, prompt=None)
+    found = previous(db, monkeypatch)
+    assert found["byProvider"][0][3] & 16 and found["complete"] is False
+    db.stage("Claude", "then", thread="m", hour=HOUR_START - 35 * DAY, prompt=1000, merge=True)  # the size arrives
+    found = previous(db, monkeypatch)
+    assert not found["byProvider"][0][3] & 16 and found["complete"] is True
+    db.stage("Claude", "staged", thread="m", hour=HOUR_START - 35 * DAY, prompt=None)
+    assert previous(db, monkeypatch)["complete"] is False
+
+
+def test_an_agent_type_from_a_new_source_shows_without_a_new_revision(tmp_path, monkeypatch):
+    db = Db(tmp_path / "data")
+    db.fact("Claude", "x", thread="agent-x")
+    before = call(db, monkeypatch=monkeypatch)
+    with store.transaction(db.conn) as conn:
+        store.save_source(conn, "Claude", "copy", generation=1, byte_offset=0, head_key=None,
+                          state={"thread": "agent-x", "sub": True, "agent_type": "Reviewer"})
+    after = call(db, monkeypatch=monkeypatch)
+    assert after["ledgerRevision"] == before["ledgerRevision"]
+    assert ["Claude", "Reviewer", False] in after["agentTypes"]

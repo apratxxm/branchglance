@@ -685,6 +685,19 @@ body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-m
 body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .runway-count .ic{width:11px;height:11px}
 body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar .count-value{font-size:13.5px;line-height:16px;font-weight:650}
 body.runway-refined.runway-compact:is([data-notch-mode="controls"],[data-notch-mode="inspect"]):not(.phone) .widget .compact-toolbar #toolbar-clock{order:1;flex:0 0 66px;width:66px;min-width:66px;max-width:66px;white-space:nowrap;justify-content:flex-end;margin:0 0 0 auto;height:26px;font-size:13.5px;font-weight:650;line-height:26px;text-align:right;font-variant-numeric:tabular-nums;pointer-events:auto}
+/* "+ Track Claude", in the empty place of the counts: over the bar, so nothing moves when it comes or goes. */
+.track-claude{display:none}
+body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .widget .compact-toolbar .track-claude:not([hidden]){position:absolute;left:4px;top:4px;display:inline-flex;align-items:center;gap:6px;width:auto;min-width:0;height:26px;margin:0;padding:0 6px 0 8px;border:0;border-radius:4px;background:none;color:#f0986a;font-size:13.5px;line-height:16px;font-weight:650;white-space:nowrap;cursor:pointer}
+body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .widget .compact-toolbar .track-claude:hover{background:#ffffff0b;color:#ffb48c}
+body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .widget .compact-toolbar .track-claude svg{width:10px;height:10px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+body.data-stale .track-claude:not([hidden]){visibility:hidden}
+/* Narrow, it follows the smaller row labels; at the very narrowest there is no room for the plus. */
+@container page (max-width:460px){
+body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .widget .compact-toolbar .track-claude:not([hidden]){left:0;font-size:12px}
+}
+@container page (max-width:360px){
+body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .widget .compact-toolbar .track-claude svg{display:none}
+}
 /* The closed bar is a whole card: four rounded corners and a bottom line. The open one runs into the list. */
 body.runway-refined.runway-compact[data-notch-mode="controls"]:not(.phone) .widget .titlebar.compact-toolbar{border-radius:5px;box-shadow:inset 0 1px 0 rgb(81 65 118),inset 1px 0 0 rgb(57 54 77),inset -1px 0 0 rgb(52 64 92),inset 0 -1px 0 rgb(57 54 77)}
 /* Its right edge lines up with the reset times above and below. */

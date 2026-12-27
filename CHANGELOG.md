@@ -10,6 +10,9 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - **Longest** in the Chats panel ranks chats by the biggest context each one reached. Claude only.
 - Insights shows how much of your output was thinking, and what Claude sent again after breaks over 1 hour. Older use is filled in slowly from logs of the last 31 days.
 - A tick on each limit bar marks how much you would have used by now at an even pace.
+- With Claude tracking off and no chats, the widget offers **Track Claude**, which opens Settings at that switch.
+- Insights has **Agents** and **Runs** next to **Work**: what each agent used, and each single run.
+- Insights compares 30 days with the 30 days before (after about 59 days of history), marks days a limit was reached, and shows what long-prompt prices added. Switches in Settings turn these on or off.
 
 ### Changed
 
@@ -20,6 +23,14 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Branchglance's memory no longer climbs the longer it runs: the page used to keep a copy of every update it downloaded.
 - Codex is the same violet in the widget, Insights and the Resets page.
 - When a chat's context limit is unknown, its row shows only the tokens used.
+- The open chat list uses much less processor time: with the pointer on it, about 9% of one core instead of about 25%.
+- Compressed Codex chats now count in token totals, so older days can go up. The first count after a start takes longer in heavy months.
+- With Git Bash installed, Claude tracking checks every installed copy of Claude Code before choosing how its hooks start.
+- Insights tooltips are a little wider, so fewer chat names are cut.
+
+### Fixed
+
+- Usage history no longer stops when a log file moves while it is being read.
 
 ## [0.6.0] - 2026-12-25
 

@@ -110,7 +110,7 @@
     } catch(e) {
       state.claude={state:"checking",reason:"Status is not confirmed.",restartRequired:false};renderClaude();
       await loadClaude({reconcile:true});
-    } finally { state.claudeBusy=false;renderClaude(); }
+    } finally { state.claudeBusy=false;renderClaude();try{localStorage.setItem("branchglanceClaudeTracking",String(Date.now()));}catch{} }
   }
   function mode() { return document.querySelector('input[name="mode"]:checked')?.value || "off"; }
   function setEmbeddedPart(id,text,unavailable=false){if(!embedded)return;const box=$(id),key=id.replace(/-state$/,"");const message=$(key+"-message"),retry=$(key+"-retry");if(box)box.hidden=!text;if(message)message.textContent=text||"";if(retry)retry.hidden=!unavailable;}
@@ -362,6 +362,15 @@
   // The parent sizes the frame to this height, so the embedded form never scrolls on its own.
   if(embedded&&typeof ResizeObserver==="function"){const form=document.querySelector(".settings"),report=()=>window.parent.postMessage({type:"dashboard-reset-height",height:Math.ceil(form.getBoundingClientRect().height)},window.location.origin);new ResizeObserver(report).observe(form);report();}
   loadFeatures();
-  load();loadClaude();loadLedger();loadClaudeGreeting();
+  // "Track Claude" in the widget leaves a note to come straight to its section. It is used once, and only while fresh.
+  // Focus goes to the heading, not the switch: a second Enter must not turn tracking on.
+  function goToClaude() {
+    if(embedded)return;
+    try{const [target,at]=(localStorage.getItem("branchglanceSettingsGoto")||"").split(":");if(target!=="claude")return;localStorage.removeItem("branchglanceSettingsGoto");if(!(Math.abs(Date.now()-Number(at))<30000))return;}catch{return;}
+    $("#claude-collection")?.scrollIntoView?.({block:"start"});$("#claude-heading")?.focus?.({preventScroll:true});
+  }
+  window.addEventListener?.("storage",event=>{if(event.key==="branchglanceSettingsGoto"&&event.newValue)goToClaude();});
+  // After the sections above it have their final height.
+  Promise.allSettled([load(),loadClaude()]).then(goToClaude);loadLedger();loadClaudeGreeting();
   if(window.__RESET_ACTIONS_TEST__)window.__resetActionsTest={state,PAGE_SIZE,render,load,save,mode,esc,renderLastRun,loadClaude,renderClaude,toggleClaude,discardDraft,purgeClick,cancelPurge,confirmPurge,exportHistory,validSavedAction};
 })();

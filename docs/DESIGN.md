@@ -32,7 +32,7 @@ A quiet, near-black surface with light text. It sits on top of someone's work al
 
 - **None anywhere in the compact widget, closed or open, or in its question sheet (checked).** What can't be shown goes to the screen-reader label or description. A failure the user must act on is a visible line.
 - **Two lines at most:** the name with its figure in bold, then one or two facts. Commas, short words, no sentences that fit in fewer.
-- Near-black, only as wide as its text and at most 200 px. It does not cover what it describes or leave the page.
+- Near-black, only as wide as its text and at most 288 px. It does not cover what it describes or leave the page.
 - Insights and Settings use the page's own tooltip, never a `title` attribute.
 - Don't repeat what is already on screen.
 

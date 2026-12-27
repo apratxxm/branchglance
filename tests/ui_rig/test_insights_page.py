@@ -710,15 +710,27 @@ def test_a_refresh_with_the_same_figures_keeps_the_page_and_its_light(page):
         data["rigStamp"] = len(seen)
         route.fulfill(json=data)
 
+    ends = []
+
+    def later(route):
+        data = route.fetch().json()
+        ends.append(data["previous"]["end"] + 60 * len(ends))  # the window before follows the clock
+        data["previous"]["end"] = ends[-1]
+        route.fulfill(json=data)
+
     page.route("**/api/insights?*", stamped)
+    page.route("**/api/ledger/breakdown?*", later)
     open_insights(page)
     page.locator(f"{WORK} .i-h").hover()
     expect(page.locator(LIGHT).first).to_be_attached()
     page.evaluate("() => { window.__drawn = document.querySelector('#dashboard-insights .iw'); }")
-    before = len(seen)
-    page.locator("#dashboard-refresh").dispatch_event("click")
+    before, reads = len(seen), len(ends)
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/ledger/breakdown") as response:
+        page.locator("#dashboard-refresh").dispatch_event("click")
+    response.value.finished()
     page.wait_for_function("() => document.querySelector('#dashboard-refresh')?.getAttribute('aria-busy') !== 'true'")
-    assert len(seen) > before
+    page.wait_for_timeout(300)  # the page takes the ledger reply in after its own request is done
+    assert len(seen) > before and len(ends) > reads
     assert page.evaluate("() => window.__drawn === document.querySelector('#dashboard-insights .iw')")
     assert page.locator(LIGHT).count()
 
@@ -1724,6 +1736,26 @@ def test_agents_and_runs_have_their_own_views(page):
     page.locator(TABS).nth(0).click()
     expect(page.locator(HERO_VALUE)).to_have_text(total)
     expect(page.locator(f"{WORK} .lb[data-s='k:Review']")).to_have_count(1)
+
+
+def test_the_agents_view_scrolls_its_agent_column(page):
+    def one_model_many_agents(data):
+        first = len(data["agentTypes"])
+        data["agentTypes"] += [["Claude", f"Helper {i}", False] for i in range(12)]
+        at = {name: i for i, name in enumerate(data["columns"])}
+        row = data["rows"][0]
+        data["rows"] = [[*row[:at["type"]], first + i, *row[at["type"] + 1:]] for i in range(12)]
+        data.pop("agents")
+
+    patch_breakdown(page, one_model_many_agents)
+    settle(page)
+    page.locator(TABS).nth(1).click()
+    box = page.locator(f"{WORK} .sc")
+    assert box.evaluate("e => e.scrollHeight > e.clientHeight + 20")
+    box.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    page.wait_for_timeout(100)
+    under = """e => [...e.querySelectorAll('.lb[data-s^="y:"]')].pop().getBoundingClientRect().bottom - e.getBoundingClientRect().bottom"""
+    assert box.evaluate(under) <= 1, "the last agent is scrolled into view"
 
 
 def test_without_agent_types_there_are_no_tabs(page):
