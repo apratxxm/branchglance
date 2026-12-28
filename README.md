@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">Know what your agents are up to.</p>
+<p align="center"><picture><source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="docs/images/headline-phone-light.svg"><source media="(max-width: 600px)" srcset="docs/images/headline-phone-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/images/headline-light.svg"><img alt="Know what your agents are up to. Around the word agents: the Claude, OpenAI, Gemini and Grok logos" src="docs/images/headline-dark.svg" width="838"></picture></p>
 
 <!-- The launch film replaces this picture once it is approved. -->
 <p align="center">
@@ -13,44 +13,36 @@
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="docs/images/widget-phone.webp">
     <source media="(max-width: 600px)" srcset="docs/images/widget-phone.svg">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/widget.webp">
-    <img alt="The closed widget opens into cards for the running chats, and one chat's agents open under it" src="docs/images/widget.svg" width="860">
+    <img alt="The closed widget opens into cards for the running chats, and one chat's agents open under it. Will your limits last? Each bar's white mark is an even pace" src="docs/images/widget.svg" width="860">
   </picture>
 </p>
 
-<!-- This link works only once a normal release (not a pre-release) is published. Don't merge the page before that. -->
-<p align="center"><b><a href="https://github.com/apratxxm/branchglance/releases/latest/download/BranchglanceSetup.exe">Download for Windows</a></b></p>
+<p align="center"><a href="https://github.com/apratxxm/branchglance/releases/latest/download/BranchglanceSetup.exe"><img alt="Download for Windows" src="docs/images/download.webp" width="330"></a></p>
 
-<p align="center">It isn't signed yet, so <a href="docs/INSTALL.md#if-windows-warns-you">Windows may warn you</a>.</p>
-
-<p align="center">Works with Codex and Claude Code.</p>
-
-<p align="center">Yellow means a chat needs you, and the arrows show if your limits will last.</p>
+<p align="center"><b>Mac coming soon</b><br>The Windows app isn't signed yet, so <a href="docs/INSTALL.md#if-windows-warns-you">Windows may warn you</a>. Yellow&nbsp;means&nbsp;a&nbsp;chat&nbsp;needs&nbsp;you.<br>It reads Claude Code and Codex. Gemini&nbsp;and&nbsp;Grok&nbsp;aren't&nbsp;tracked&nbsp;yet.</p>
 
 <br>
 
-<h3 align="center">And see where it all went.</h3>
-
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/images/insights-phone.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/insights.webp">
-    <img alt="The whole Insights window on sample data: 30 days of cost by day, chat, model and kind of work" src="docs/images/insights.svg" width="838">
-  </picture>
-</p>
-
-<p align="center">Sample data, at API prices.</p>
+<p align="center"><picture><source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="docs/images/asktitle-phone-light.webp"><source media="(max-width: 600px)" srcset="docs/images/asktitle-phone-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/images/asktitle-light.webp"><img alt="What eats your limits? Limit days average $70, other days $35" src="docs/images/asktitle-dark.webp" width="838"></picture><br><picture><source media="(max-width: 600px)" srcset="docs/images/limit-phone.webp"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/limit.webp"><img alt="Each day and the chats, before and after clicking the days that hit a limit" src="docs/images/limit-play.webp" width="838"></picture></p>
 
 <br>
+
+<p align="center"><picture><source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="docs/images/river-phone-light.webp"><source media="(max-width: 600px)" srcset="docs/images/river-phone-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/images/river-light.webp"><img alt="Where did $1,250 go? Cost flowing from each agent to its models, then to building, reviewing, leading, research, checks and other work" src="docs/images/river-dark.webp" width="838"></picture></p>
+
+<br>
+
+<p align="center"><picture><source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="docs/images/work-phone-light.webp"><source media="(max-width: 600px)" srcset="docs/images/work-phone-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/images/work-light.webp"><img alt="Which model works where? Opus 5.6 picked in the Work panel" src="docs/images/work-dark.webp" width="416"></picture> <picture><source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="docs/images/new-phone-light.webp"><source media="(max-width: 600px)" srcset="docs/images/new-phone-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/images/new-light.webp"><img alt="What is new in 0.7.0: three measurements, to be re-measured" src="docs/images/new-dark.webp" width="416"></picture></p>
+
+<p align="center"><a href="CHANGELOG.md">Everything that changed</a>. Sample data, at API prices. The flow chart is a drawing,&nbsp;not&nbsp;a&nbsp;screenshot.</p>
 
 ## Set up
 
 1. Run `BranchglanceSetup.exe`, then open **Branchglance** from the Start menu.
 2. Using Codex? Sign in to it, and its chats show up on their own.
-3. Using Claude Code? In **Settings**, turn on **Track Claude chats**.
-4. Want chats and work in Insights? In **Settings**, turn on **Track usage by work**.
+3. Using Claude Code? In **Settings**, turn on **Track Claude chats**. For Insights, turn on **Track usage by work** too.
 
 <details>
-<summary><b>macOS 14 or later</b> (build it yourself; not yet tested on a real Mac)</summary>
+<summary><b>Mac app coming soon</b>. Until then, build it yourself on macOS 14 or later (not yet tested on a real&nbsp;Mac)</summary>
 
 You need Python 3.12 and the Xcode command line tools.
 
@@ -62,6 +54,12 @@ cd branchglance
 
 More in the [macOS guide](macos/README.md).
 </details>
+
+## Add your agent
+
+Use something else? Fork Branchglance and [add it as a provider](docs/CONTRIBUTING.md#adding-a-provider). The guide shows how.
+
+## Private by default
 
 It runs on your computer. No account, no analytics, no transcripts uploaded. [What it reads, sends and stores](docs/PRIVACY.md).
 

@@ -10,7 +10,7 @@ For the pictures in the main README, run these one after the other:
 
 ```
 python scripts/screenshots/readme_hero.py
-python scripts/screenshots/readme_images.py
+python scripts/screenshots/readme_page.py
 ```
 
-The first makes the opening animation, the second the whole Insights window: moving, still, and in its narrow layout for phones. They need Playwright, Pillow and Microsoft Edge, use fictional data, and write to `docs/images/`.
+The first makes the opening animation, the second everything else on the page: the headline, the button and what Insights answers. The panels are the real Insights page on one made-up month with a fixed date, so the numbers stay the same from run to run. The flow chart is drawn from that month. `python scripts/screenshots/readme_images.py` makes the guide's picture of the closed widget. They need Playwright, Pillow and Microsoft Edge, use fictional data, and write to `docs/images/`.
