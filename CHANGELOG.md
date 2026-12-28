@@ -27,7 +27,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Branchglance's memory no longer climbs the longer it runs: the page used to keep a copy of every update it downloaded.
 - Codex is the same violet in the widget, Insights and the Resets page.
 - When a chat's context limit is unknown, its row shows only the tokens used.
-- The open chat list uses much less processor time: with the pointer on it, about 9% of one core instead of about 25%.
+- The open chat list uses much less processor time: with the pointer on it, about 11% of one core instead of about 31% in 0.6.0.
 - Compressed Codex chats now count in token totals, so older days can go up. The first count after a start takes longer in heavy months.
 - With Git Bash installed, Claude tracking checks every installed copy of Claude Code before choosing how its hooks start.
 - Insights tooltips are a little wider, so fewer chat names are cut.
