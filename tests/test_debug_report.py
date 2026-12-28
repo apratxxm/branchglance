@@ -28,6 +28,12 @@ PRIVATE = ("SECRET-TITLE", "SECRET-PROMPT", "SECRET-QUESTION", "SECRET-OPTION", 
            "SECRET-COST", "SECRET-IDENTITY", "C:\\Users\\aprat", "/Users/aprat")
 
 
+@pytest.fixture(autouse=True)
+def _no_errors_from_other_tests(monkeypatch):
+    """The report lists the process's recent errors; ones logged by earlier tests would change its size."""
+    monkeypatch.setattr(debug_report.LOG, "records", type(debug_report.LOG.records)(maxlen=debug_report.LOG.records.maxlen))
+
+
 def _iso(seconds_ago: float) -> str:
     return datetime.fromtimestamp(NOW - seconds_ago, tz=timezone.utc).isoformat()
 
