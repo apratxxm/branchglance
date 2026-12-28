@@ -11,7 +11,7 @@ How a Branchglance release goes from a commit to a published GitHub release. The
 | New feature or visible behaviour change | minor | 0.1.0 → 0.2.0 |
 | Bug fix only | patch | 0.2.0 → 0.2.1 |
 
-Releases before 1.0 are marked **pre-release** on GitHub. Builds carry the commit after a `+`, for example `0.2.0+910b6d3`.
+From 0.7.0, releases are published as normal GitHub releases, so the latest-download link works. The workflow still drafts them as pre-releases. Builds carry the commit after a `+`, for example `0.2.0+910b6d3`.
 
 ## 1. Prepare the release commit
 
@@ -45,7 +45,7 @@ If the SignPath variables or token are not configured, signing is skipped. With 
 ## 4. Publish
 
 1. Open the draft release. Check the assets, hashes and that Setup's Authenticode publisher and version are correct.
-2. Tick **Set as a pre-release** while the version is below 1.0.
+2. Untick **Set as a pre-release** and tick **Set as the latest release**. The README's download button needs a latest release.
 3. Publish. The workflow never publishes for you.
 
 ## macOS

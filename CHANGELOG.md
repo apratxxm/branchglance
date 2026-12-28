@@ -4,6 +4,8 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
 ### Added
 
 - Insights shows the cost per finished job for each kind of work. Failed tries count towards the price, and jobs with no result are left out.
@@ -29,6 +31,7 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Compressed Codex chats now count in token totals, so older days can go up. The first count after a start takes longer in heavy months.
 - With Git Bash installed, Claude tracking checks every installed copy of Claude Code before choosing how its hooks start.
 - Insights tooltips are a little wider, so fewer chat names are cut.
+- The note that you hit a limit now appears from three such days up, when there is something to compare.
 
 ### Fixed
 
@@ -294,7 +297,8 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/apratxxm/branchglance/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apratxxm/branchglance/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apratxxm/branchglance/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apratxxm/branchglance/compare/v0.3.1...v0.4.0

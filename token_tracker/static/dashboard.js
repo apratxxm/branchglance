@@ -277,13 +277,12 @@ function weekPeak(limitDays,provider){
   const done=weeks.slice(0,-1).filter(w=>w.n>=4).map(w=>w.max).sort((a,b)=>a-b),h=done.length>>1;
   return done.length<2?null:Math.round(done.length%2?done[h]:(done[h-1]+done[h])/2);
 }
-// What the limit notes need besides the days: {read: buckets with a reading, hits: [provider, limit, bucket], today, peaks}
+// What the limit notes need besides the days: {read: buckets with a reading, hits: [provider, limit, bucket], peaks}
 function limitInfo(limitDays,M){
-  const list=Array.isArray(limitDays)?limitDays.filter(Boolean):[],at=new Map(M.hourly?[]:M.buckets.map((b,i)=>[ymdOf(b.date),i])),lastDay=M.buckets[M.buckets.length-1]?.date;
+  const list=Array.isArray(limitDays)?limitDays.filter(Boolean):[],at=new Map(M.hourly?[]:M.buckets.map((b,i)=>[ymdOf(b.date),i]));
   const names=[...new Set(list.map(e=>e.provider))];
   return{read:new Set(list.filter(e=>at.has(e.date)&&(isNum(e.fiveHour)||isNum(e.weekly))).map(e=>at.get(e.date))),
     hits:list.filter(e=>e.hit===true&&at.has(e.date)).map(e=>[e.provider,limitName(e),at.get(e.date)]),
-    today:lastDay?list.filter(e=>e.hit===true&&e.date===ymdOf(lastDay)).map(e=>[e.provider,limitName(e)]):[],
     peaks:M.range==='30d'?names.map(p=>[p,weekPeak(list,p)]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]):[]};
 }
 // The change from the 30 days before: {by, was, tokens, cause}, by as a share. Cost is compared only where both sides
@@ -605,8 +604,8 @@ const InsightsPage=(()=>{
       return [p,mine.length?`${names.size===1&&mine[0][1]?mine[0][1]+" ":""}${mine.length} ${mine.length===1?"day":"days"}${weekText(p)?",":""}`:"",weekText(p)].filter(Boolean).join(" ");
     }).slice(0,2).join("\n");
     const picks=shows("limits")&&!hourly;
-    const limitNote=hit?`<span class="red" tabindex="0" data-i="limits"${picks?` data-pick="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} ${hit>1?"days":"day"}<span class="sr-only">. ${esc(noteTip.replaceAll("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
-      :hourly&&info.today.length?`<span class="red" tabindex="0" data-i="limits" data-tip="${esc(info.today.map(([p,name])=>`${p} ${name} limit`.replace("  "," ")).slice(0,2).join("\n"))}">hit a limit today</span>`
+    // Fewer limit days than limitDaysSaid can compare say nothing useful, so the note waits for three.
+    const limitNote=hit>=3?`<span class="red" tabindex="0" data-i="limits"${picks?` data-pick="${LIMITS}" role="button"`:""} data-tip="${esc(noteTip)}">hit a limit on ${hit} days<span class="sr-only">. ${esc(noteTip.replaceAll("\n",". ").replaceAll("~","about "))}. Days Branchglance recorded a limit, earlier ones may be missing</span></span>`
       :peaks.length?`<span tabindex="0" data-i="limits" data-tip="${esc(`${peaks[0][0]} plan weeks\nusual peak of a finished week`)}">${esc(peaks[0][0])} weeks ${narrow?"":"reach "}about ${peaks[0][1]}%</span>`:"";
     // Average use on the days that hit a limit beside the other days with a reading, under the other selections.
     function limitDaysSaid(){
@@ -1308,7 +1307,7 @@ const InsightsPage=(()=>{
     pins=pins.flatMap(p=>{
       const t=kindOfSel(p);let s=p;
       if(t==="t")return [];
-      if(p===LIMITS)return !M().hourly&&view.limits.size&&shows("limits")&&valid(p)?[p]:[];
+      if(p===LIMITS)return !M().hourly&&view.limits.size>=3&&shows("limits")&&valid(p)?[p]:[];
       if(["y","e"].includes(t)&&viewNow()==="work")return [];
       if(t==="b"||t==="s"){
         const i=hourlyPins!==M().hourly?-1:M().buckets.findIndex(b=>b.date.getTime()===stamps.get(p));

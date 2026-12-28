@@ -1674,13 +1674,13 @@ def test_a_new_period_before_is_shown_after_a_refresh(page):
     expect(page.locator(CHANGE)).to_contain_text("100%")
 
 
-def with_limit_readings(page):
-    """A reading on each of the 30 days, five of them at the limit."""
+def with_limit_readings(page, hits=(3, 8, 13, 18, 22)):
+    """A reading on each of the 30 days, some of them at the limit."""
     import datetime as dt
 
     today = dt.date.today()
-    days = [{"date": (today - dt.timedelta(days=ago)).isoformat(), "provider": "Claude", "fiveHour": 100.0 if ago in (3, 8, 13, 18, 22) else 60.0,
-             "weekly": 80.0 * ((29 - ago) % 7 + 1) / 7, "hit": ago in (3, 8, 13, 18, 22)} for ago in range(29, -1, -1)]
+    days = [{"date": (today - dt.timedelta(days=ago)).isoformat(), "provider": "Claude", "fiveHour": 100.0 if ago in hits else 60.0,
+             "weekly": 80.0 * ((29 - ago) % 7 + 1) / 7, "hit": ago in hits} for ago in range(29, -1, -1)]
 
     def route(route):
         data = route.fetch().json()
@@ -1712,6 +1712,19 @@ def test_the_limit_note_picks_the_limit_days(page, key):
     # An hour has no limit days, so another range lets the selection go.
     pick_range(page, "24h")
     expect(page.locator(CHIPS)).to_have_count(0)
+
+
+@pytest.mark.parametrize("hits, noted", [((3,), False), ((3, 8), False), ((3, 8, 13), True)])
+def test_the_limit_note_waits_for_three_days(page, hits, noted):
+    with_limit_readings(page, hits)
+    settle(page)
+    note = page.locator(LIMITS)
+    if noted:
+        expect(note).to_contain_text(f"hit a limit on {len(hits)} days")
+        expect(note).to_have_attribute("role", "button")
+    else:
+        expect(note).to_contain_text("weeks reach about 80%")
+        expect(note).not_to_have_attribute("role", "button")
 
 
 def test_agents_and_runs_have_their_own_views(page):

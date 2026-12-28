@@ -4,7 +4,7 @@
 
 A guide to every part of Branchglance and how it fits a day of running several agents in parallel. It is written for power users: people who keep several chats going at once, delegate to subagents, and hit usage limits.
 
-Behaviour below matches version 0.6.0. Where Branchglance only reports what it has observed, the guide says so.
+Behaviour below matches version 0.7.0. Where Branchglance only reports what it has observed, the guide says so.
 
 ## The idea
 
@@ -130,7 +130,7 @@ Open **Insights** from the toolbar. The top line is the total for the range and 
 
 Below it are three panels:
 
-- **Each day** (or **Each hour** for This 5h and 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit. Click the red note to pick all of those days and compare them with your other days. When you hit none, it says about how full your plan weeks get.
+- **Each day** (or **Each hour** for This 5h and 24h) has one bar per day, split by provider, with a grid for the time of day. It marks days you hit a limit. From three such days up, a red note counts them: hover to see which limit, click to compare those days with your other days. With fewer, it says about how full your plan weeks get.
 - **Chats** lists your chats, biggest first. The pale end of a bar is what long prompts added, for models that charge more for them.
 - **Work** draws each model into the kinds of work it did, with how many agents did them. Where jobs were tagged, columns count how they ended, **Done**, **Partial** or **Blocked**, and one shows the cost (or tokens) per finished job. A review that asked for changes counts as done. The line above them says how many reviews asked for changes and how many problems were serious, and the jobs with no result when there are many. Work with no `kind:` line shows as **Your chats** when it came from your own chats, and as **No label** when nothing says what it was. In the same panel, **Agents** shows which agents did the work, how many runs each had and what a run cost on average, and **Runs** lists the biggest runs. Without tagged jobs only those two are there.
 

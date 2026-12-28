@@ -4,7 +4,7 @@
 
 Requirements: 64-bit Windows 10 (build 19041) or Windows 11, with Microsoft Edge WebView2 Runtime and .NET Framework 4.8 (both ship with current Windows). Codex must be signed in for Codex chats and limits. Claude Code is optional.
 
-1. Download `BranchglanceSetup.exe` from the [releases page](https://github.com/apratxxm/branchglance/releases). Releases before 1.0 are published as pre-releases.
+1. Download `BranchglanceSetup.exe` from the [releases page](https://github.com/apratxxm/branchglance/releases).
 2. Run it from File Explorer as your normal user, not as administrator.
 3. Open **Branchglance** from the Start menu. Setup doesn't open it for you.
 
