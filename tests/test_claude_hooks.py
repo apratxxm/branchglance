@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+# agent_links must load before a test sets os.name to "nt": the hook imports it late, and its Windows code can't load elsewhere.
+from token_tracker import agent_links  # noqa: F401
 from token_tracker import claude_events, claude_hook
 
 NOW = time.mktime((2026, 10, 22, 12, 0, 0, 0, 0, -1))
