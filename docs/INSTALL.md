@@ -4,11 +4,20 @@
 
 Requirements: 64-bit Windows 10 (build 19041) or Windows 11, with Microsoft Edge WebView2 Runtime and .NET Framework 4.8 (both ship with current Windows). Codex must be signed in for Codex chats and limits. Claude Code is optional.
 
-1. Download `BranchglanceSetup.exe` from the [releases page](https://github.com/apratxxm/branchglance/releases). Releases before 1.0 are published as pre-releases.
+1. Download `BranchglanceSetup.exe` from the [releases page](https://github.com/apratxxm/branchglance/releases).
 2. Run it from File Explorer as your normal user, not as administrator.
-3. Open **Branchglance** from the Start menu.
+3. Open **Branchglance** from the Start menu. Setup doesn't open it for you.
 
 Setup installs per user to `%LOCALAPPDATA%\Programs\Branchglance`, adds Start menu and Desktop shortcuts, and can start the widget at sign-in if you choose. It checks its prerequisites and stops with an explanation if one is missing.
+
+### If Windows warns you
+
+Branchglance isn't code-signed yet, and Windows is careful with new unsigned apps.
+
+- **"Windows protected your PC":** choose **More info**, then **Run anyway**. [Check the download](#verify-the-download) first if you like.
+- **Smart App Control:** if it is on, Windows 11 can block the app, and there is no way to allow just one app. Wait for a signed release, or [run it from source](CONTRIBUTING.md).
+
+The [code signing policy](CODE_SIGNING_POLICY.md) says how signing will work.
 
 ### Verify the download
 
@@ -18,7 +27,7 @@ Compare the SHA-256 hash with the `.sha256` file published next to the installer
 Get-FileHash .\BranchglanceSetup.exe -Algorithm SHA256
 ```
 
-Builds that are not yet code-signed may trigger a SmartScreen warning on first run. For signed builds, also check the signature (see the [code signing policy](CODE_SIGNING_POLICY.md)):
+For signed builds, also check the signature (see the [code signing policy](CODE_SIGNING_POLICY.md)):
 
 ```powershell
 Get-AuthenticodeSignature .\BranchglanceSetup.exe | Format-List Status, SignerCertificate

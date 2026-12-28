@@ -655,7 +655,7 @@ body:not(.phone) .popover.inline-question .q-open:hover{background:color-mix(in 
 @font-face{font-family:SFP;font-weight:650 900;src:local("SFProDisplay-Bold"),local("SF Pro Display Bold")}
 /* Lamps, pace arrows and the fold button exist in every view; only the desktop cards draw the light. */
 .runway-lamp{display:none}
-.rr-pace{display:none}
+.rr-pace,.rr-out{display:none}
 .runway-fold{display:inline-flex;flex:none;align-items:center;gap:4px;margin:0;padding:0;border:0;background:none;color:#dfe5f5;font:inherit;white-space:nowrap;cursor:default}
 .runway-fold>svg{width:10px;height:10px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform 260ms cubic-bezier(.2,.8,.2,1)}
 .runway-fold:is([aria-expanded=true],.is-open)>svg{transform:rotate(90deg)}
@@ -725,6 +725,10 @@ body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value i{
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left.last-known .rr-value i{color:var(--d-mute,var(--muted))}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-moment .rr-cd{font-size:15px;font-weight:650}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-pace{display:block;flex:none;width:21px;height:21px;margin:-2px 0 -2px 2px;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-out{display:block;flex:none;margin-left:4px;color:var(--red);font-size:13.5px;white-space:nowrap}
+/* Where the run-out time would touch the countdown or the banked reset, the arrow says it alone. */
+@container page (max-width:679px){body.runway-refined.runway-compact:not(.phone) .widget .rr:has(.rr-banked:not([hidden])) .rr-out{display:none}}
+@container page (max-width:639px){body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-out{display:none}}
 @container page (max-width:460px){
 body.runway-refined.runway-compact:not(.phone) .widget :is(.resets,.weekly-resets)::before{font-size:12px}
 body.runway-refined.runway-compact:not(.phone) .widget .rr .rr-left .rr-value b{font-size:13px}

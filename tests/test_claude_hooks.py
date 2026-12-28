@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+# agent_links must load before a test sets os.name to "nt": the hook imports it late, and its Windows code can't load elsewhere.
+from token_tracker import agent_links
 from token_tracker import claude_events, claude_hook
 
 NOW = time.mktime((2026, 10, 22, 12, 0, 0, 0, 0, -1))
@@ -217,7 +219,6 @@ def test_hook_recognizer_stops_at_unreadable_node_host():
 
 
 def test_hook_does_not_follow_inherited_claude_pid_through_codex(monkeypatch):
-    from token_tracker import agent_links
     monkeypatch.setattr(claude_hook.os, "name", "nt")
     monkeypatch.setattr(claude_hook.os, "getpid", lambda: 99)
     monkeypatch.setattr(claude_hook, "_process_table", lambda: {

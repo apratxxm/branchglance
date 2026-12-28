@@ -4131,8 +4131,12 @@ class ClaudeLimitsProvider(ClaudeDesktopProvider):
                            org_id=identity.org_id if identity else None,
                            identity_generation=epoch, identity_fingerprint=identity.fingerprint if identity else None,
                            extra_samples=[code_usage, live_usage])
+        readings = info.pop("_readings", None)
         fresh_identity = claude_identity.current_identity()
         verified = bool(verified and fresh_identity and fresh_identity.generation == epoch)
+        if verified and identity:
+            from . import limit_reset
+            limit_reset.record_claude_readings(readings, identity)
         live = info["fiveHourPercent"] is not None or info["weeklyPercent"] is not None
         five, weekly = info["fiveHourPercent"], info["weeklyPercent"]
         reset_at = info["fiveHour"]

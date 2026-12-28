@@ -56,3 +56,7 @@ This repository has no `pyproject.toml`, `setup.cfg`, `setup.py`, or `package.js
 ## JavaScript and brand artwork
 
 The static frontend and `.mjs` checks use vanilla JavaScript and Node built-ins; there is no `package.json` or third-party JavaScript package to list. `assets/brand/generate_icon.py` creates the project's SVG and icon outputs from the repository's geometry and bundled Geist font. The source and generated mark files are Branchglance artwork, subject to the repository license except where a third-party asset is identified above.
+
+## Agent logos in the README
+
+The README's headline shows the Claude, OpenAI, Gemini and Grok marks. They belong to their owners, and showing them doesn't mean the owners endorse Branchglance. The drawings in `scripts/screenshots/agent-logos/` were copied from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) and [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). Those licenses cover the drawings, not the trademarks. The app doesn't include them.

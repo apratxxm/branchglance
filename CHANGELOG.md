@@ -4,15 +4,19 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
 ### Added
 
 - Insights shows the cost per finished job for each kind of work. Failed tries count towards the price, and jobs with no result are left out.
-- **Longest** in the Chats panel ranks chats by the biggest context each one reached. Claude only.
+- Insights has **This 5h** and **This week**, which count each provider from the start of its own current limit window. A line for each says how much is used and whether it lasts until the reset.
+- Insights and the widget say when you will run out if you keep going at the same pace.
 - Insights shows how much of your output was thinking, and what Claude sent again after breaks over 1 hour. Older use is filled in slowly from logs of the last 31 days.
 - A tick on each limit bar marks how much you would have used by now at an even pace.
 - With Claude tracking off and no chats, the widget offers **Track Claude**, which opens Settings at that switch.
 - Insights has **Agents** and **Runs** next to **Work**: what each agent used, and each single run.
 - Insights compares 30 days with the 30 days before (after about 59 days of history), marks days a limit was reached, and shows what long-prompt prices added. Switches in Settings turn these on or off.
+- With usage history on, Branchglance now saves your limit readings on this computer, so a later version can show what used up a limit. Nothing shows them yet. Deleting a provider's history deletes them too; if you go back to 0.6.0, its delete leaves them. See [Privacy](docs/PRIVACY.md#what-it-stores).
 
 ### Changed
 
@@ -20,17 +24,21 @@ All notable changes to Branchglance are recorded here. The format follows [Keep 
 - Claude tracking no longer needs Git Bash on Windows with Claude Code 2.1.139 or later. Before rolling back or installing an older Branchglance, turn Claude tracking off: older versions don't recognise the new hooks.
 - On Windows, Branchglance records Claude Code events without starting Python each time.
 - **Resets, Claude and history** in Settings is now called **Resets and tracking**.
-- Branchglance's memory no longer climbs the longer it runs: the page used to keep a copy of every update it downloaded.
+- The page no longer keeps a copy of every update it downloads, which made memory climb the longer Branchglance ran.
 - Codex is the same violet in the widget, Insights and the Resets page.
 - When a chat's context limit is unknown, its row shows only the tokens used.
-- The open chat list uses much less processor time: with the pointer on it, about 9% of one core instead of about 25%.
+- The open chat list uses much less processor time: with the pointer on it, about 11% of one core instead of about 31% in 0.6.0.
 - Compressed Codex chats now count in token totals, so older days can go up. The first count after a start takes longer in heavy months.
 - With Git Bash installed, Claude tracking checks every installed copy of Claude Code before choosing how its hooks start.
 - Insights tooltips are a little wider, so fewer chat names are cut.
+- The note that you hit a limit now appears from three such days up, when there is something to compare.
 
 ### Fixed
 
 - Usage history no longer stops when a log file moves while it is being read.
+- The provider bar in Insights fills its whole width when the total is under $1.
+- Hours in Insights show their real start time in time zones that are off by half an hour, such as 10:30 instead of 10.
+- On narrow widths, the Insights ranges have their own row instead of running into the tabs.
 
 ## [0.6.0] - 2026-12-25
 
@@ -289,7 +297,8 @@ First public alpha.
 - Branchglance does not upload transcripts to a Branchglance service; an enabled greeting sends a short request through the provider's own CLI.
 - Known limitation: a concurrent Claude Code settings write can race the hook edit, because nothing serializes those writes.
 
-[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/apratxxm/branchglance/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/apratxxm/branchglance/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apratxxm/branchglance/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apratxxm/branchglance/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apratxxm/branchglance/compare/v0.3.1...v0.4.0

@@ -1314,6 +1314,7 @@ function shownLimits(snapshot,all) {
 }
 function renderLimits(snapshot) {
   const all=limitProvidersFor(snapshot,{includeUnavailable:true});
+  noteQuotaFalls(all);
   renderResets(shownLimits(snapshot,all));
 }
 function effectiveSource(snapshot) { const names=sourceNames(snapshot);return names.includes(state.source)?state.source:(names[0]||"Codex"); }
@@ -1702,6 +1703,88 @@ function watcherTone(watcher, name) {
   if(["greeting_verifying","reset_observed_sending"].includes(w.phase))return {tone:"attn",tip};
   return {tone:"live",tip};
 }
+const LIMIT_LENGTH={fiveHour:300*60000,weekly:10080*60000};
+// When one limit was read. Each window has its own sample time; the provider's is the newest of both.
+function limitSampleTime(provider,key) {
+  const own=provider._quotaWindowObservedAt;
+  return own&&Object.prototype.hasOwnProperty.call(own,key)?own[key]:provider.limitsUpdatedAt;
+}
+function limitReading(provider,key,now=Date.now()) {
+  const item=provider[key]||{},used=safeNumber(item.percent),quotaAt=limitSampleTime(provider,key);
+  // A sample stamped up to a minute ahead of this clock (clock skew, a paused page) counts as fresh, not as missing.
+  const sampled=stamp(quotaAt),rawAge=sampled?now-sampled:null,age=rawAge!=null&&rawAge<0&&rawAge>=-60000?0:rawAge;
+  const unverified=provider.name==="Claude"&&provider.identityVerified!==true;
+  const measured=!unverified&&item.lastKnown!==true&&provider.connected!==false&&used!=null&&sampled&&age!=null&&age>=0&&age<=600000;
+  return {item,used,quotaAt,sampled,age,unverified,measured};
+}
+// Where a window began and how fast it is being used, at the time of its reading. The arrow, the run-out text and Insights
+// all take these numbers. Resets arrive a few seconds either side of the minute, so they are rounded first.
+function limitPace(used,sampledAt,resetTarget,key) {
+  const length=LIMIT_LENGTH[key],reset=Math.round(resetTarget/60000)*60000,start=reset-length,gone=Math.min(100,100*(sampledAt-start)/length);
+  return {reset,start,gone,ratio:gone>0?used/gone:null};
+}
+// A percentage that falls while the reset stays put (perhaps a banked reset) makes the average since the start meaningless,
+// so no run-out time is given until the reset moves or another account signs in. Kept in memory only.
+const quotaFalls=new Map(),RESET_WOBBLE_MS=120000;
+function noteQuotaFalls(providers) {
+  for(const provider of providers)for(const key of ["fiveHour","weekly"]){
+    const {item,used,quotaAt,sampled}=limitReading(provider,key),reset=resetAt(item,quotaAt);
+    if(used==null||reset==null||!sampled)continue;
+    const id=provider.name+":"+key,last=quotaFalls.get(id),account=provider.identityGeneration??null,same=last?.account===account;
+    if(same&&sampled<last.sampled)continue;
+    if(!same||Math.abs(reset-last.reset)>RESET_WOBBLE_MS){quotaFalls.set(id,{used,reset,sampled,account,held:false});continue;}
+    if(last.used-used>=2)last.held=true;
+    last.used=used;last.sampled=sampled;
+  }
+}
+const COUNTED_STATES=new Set(["usedUp","old","live"]);
+// The first state that fits wins; only used up, old and live windows count towards a range.
+function limitState(provider,key,now) {
+  const reading=limitReading(provider,key,now),{item,used,quotaAt,sampled,age}=reading,target=resetParts(item,quotaAt,key).target;
+  let state="live";
+  // A row saved by an earlier session says nothing about the plan now.
+  if(item.absent===true&&used==null)state=provider.stale===true?"unknown":"none";
+  // Codex moves its reset along with the clock until the first message.
+  else if(used===0&&(target==null||provider.name==="Codex"&&sampled&&Math.abs(target-sampled-LIMIT_LENGTH[key])<=RESET_WOBBLE_MS))state="notStarted";
+  else if(target!=null&&target<=now)state="ended";
+  else if(used==null||target==null||!sampled||age<0)state="unknown";
+  else if(used>=100)state="usedUp";
+  else if(!reading.measured)state="old";
+  return {...reading,target,state};
+}
+// One provider's current 5 hours or week, as data. Times are epoch milliseconds.
+function limitWindow(provider,key,now=Date.now()) {
+  const own=limitState(provider,key,now),other=limitState(provider,key==="fiveHour"?"weekly":"fiveHour",now),{state,used,sampled,target}=own;
+  const counted=COUNTED_STATES.has(state),pace=target!=null&&sampled&&used!=null?limitPace(Math.min(100,used),sampled,target,key):null;
+  const week=key==="fiveHour"?other:null,weekBackAt=week&&week.used>=100&&week.target>now?Math.round(week.target/60000)*60000:null;
+  const fall=quotaFalls.get(provider.name+":"+key),held=Boolean(fall?.held&&fall.account===(provider.identityGeneration??null)&&target!=null&&Math.abs(target-fall.reset)<=RESET_WOBBLE_MS);
+  const view={name:provider.name,key,state,start:counted?pace.start:null,countedFrom:counted?Math.floor(pace.start/3600000)*3600000:null,
+    reset:target==null?null:Math.round(target/60000)*60000,used:used==null?null:Math.max(0,Math.min(100,used)),sampledAt:sampled||null,ratio:counted?pace.ratio:null,
+    verdict:null,runsOutAt:null,soon:false,weekBackAt,held,unverified:own.unverified,otherLimit:other.state==="none"?"none":other.state==="unknown"?"unread":"read"};
+  // Too early to say below 10% used, half an hour of the 5 hours or a day of the week.
+  if(state!=="live"||held||weekBackAt||used<10||!(sampled-pace.start>=(key==="fiveHour"?1800000:86400000)))return view;
+  view.verdict=pace.ratio>1.1?"fast":pace.ratio>1?"close":"lasts";
+  if(view.verdict==="lasts")return view;
+  const exact=pace.start+(sampled-pace.start)*100/used,step=key==="fiveHour"?600000:3600000,zone=new Date(exact).getTimezoneOffset()*60000;
+  view.runsOutAt=Math.floor((exact-zone)/step)*step+zone;view.soon=exact-now<step;
+  return view;
+}
+// Every provider the user allows. `dropped` marks one the widget leaves out on Auto because it has neither limit.
+function limitWindows(snapshot,now=Date.now()) {
+  const all=limitProvidersFor(snapshot,{includeUnavailable:true}),shown=new Set(shownLimits(snapshot,all).map(provider=>provider.name));
+  const rows=key=>sourceNames(snapshot).map(name=>({...limitWindow(all.find(provider=>provider.name===name)||{name},key,now),dropped:!shown.has(name)}));
+  return {fiveHour:rows("fiveHour"),weekly:rows("weekly")};
+}
+// The widget's words, only when well ahead of pace: a clock today, a weekday after that. The 5-hour one is always a clock.
+function runOutText(limit,now=Date.now()) {
+  if(limit.verdict!=="fast")return null;
+  if(limit.soon)return {short:"out soon",sentence:"About to run out."};
+  const at=new Date(limit.runsOutAt),time=compactClockFormatter.format(at).replace(/\u202f/g," ").replace(/:00(?= [AP]M)/,"");
+  if(limit.key==="fiveHour"||at.toDateString()===new Date(now).toDateString())return {short:"out "+(time.includes(":")?time.replace(/ [AP]M/,""):time),sentence:"At this pace you run out at "+time+"."};
+  return {short:"out "+at.toLocaleDateString("en-US",{weekday:"short"}),sentence:"At this pace you run out "+at.toLocaleDateString("en-US",{weekday:"long"})+" at "+time+"."};
+}
+// 99.6% isn't used up yet, so it never reads 100%.
+const wholePercent=used=>used>=100?100:Math.min(99,Math.round(used));
 // An old Claude reading says what refreshes it.
 const CLAUDE_STALE_HINT=" · Refreshes when Claude Code or live usage next reports";
 function resetView(provider, key) {
@@ -1711,12 +1794,7 @@ function resetView(provider, key) {
     if(week.measured&&week.usedPercent>=100)return {measured:false,lastKnown:false,lastKnownAge:"",expired:false,blocked:true,hasValue:false,usedPercent:null,usedLabel:"",usedText:"",resetTarget:week.resetTarget,
       tone:"err",day:week.day,time:week.time,countdown:week.countdown,due:week.due,stale:"",tip:"Weekly limit reached · 5-hour window unavailable until the weekly reset"};
   }
-  const item=provider[key]||{},used=safeNumber(item.percent);
-  const quotaAt=provider._quotaWindowObservedAt&&Object.prototype.hasOwnProperty.call(provider._quotaWindowObservedAt,key)?provider._quotaWindowObservedAt[key]:provider.limitsUpdatedAt;
-  // A sample stamped up to a minute ahead of this clock (clock skew, a paused page) counts as fresh, not as missing.
-  const sampled=stamp(quotaAt),rawAge=sampled?Date.now()-sampled:null,age=rawAge!=null&&rawAge<0&&rawAge>=-60000?0:rawAge;
-  const unverified=provider.name==="Claude"&&provider.identityVerified!==true;
-  const measured=!unverified&&item.lastKnown!==true&&provider.connected!==false&&used!=null&&sampled&&age!=null&&age>=0&&age<=600000;
+  const {item,used,quotaAt,sampled,age,unverified,measured}=limitReading(provider,key);
   const observedParts=used!=null&&sampled&&age!=null&&age>=0?resetParts(item,quotaAt,key):{day:"",time:"",countdown:"",due:false,target:null,seconds:null};
   const maxAge=key==="weekly"?7*86400000:86400000;
   const lastKnown=Boolean(!measured&&used!=null&&sampled&&age!=null&&age>=0&&(unverified?age<maxAge:item.lastKnown===true?(observedParts.target!=null&&observedParts.seconds>0):age>600000&&age<maxAge&&(observedParts.target==null||observedParts.seconds>0)));
@@ -1725,9 +1803,9 @@ function resetView(provider, key) {
   const parts=measured||lastKnown?observedParts:{day:"",time:"",countdown:"",due:false,target:null,seconds:null};
   const hasReset=Boolean((measured&&parts.target)||(lastKnown&&parts.target&&parts.seconds>0));
   const runwayCountdown=parts.seconds==null?"":parts.seconds<=0?"due":quotaCountdown(parts.seconds);
-  const usedLabel=expired?"reset":shownUsed==null?"":Math.round(shownUsed)+"%",usedText=expired?"reset":usedLabel?usedLabel+" used":"";
+  const usedLabel=expired?"reset":shownUsed==null?"":wholePercent(shownUsed)+"%",usedText=expired?"reset":usedLabel?usedLabel+" used":"";
   const lastKnownAge=lastKnown?quotaAgeLabel(sampled)+" ago":"";
-  return {measured,lastKnown,lastKnownAge,expired,hasValue:shownUsed!=null,absent:Boolean(item.absent===true&&used==null),usedPercent:shownUsed,usedLabel,usedText,resetTarget:hasReset&&parts.target!=null?Number(parts.target):null,
+  return {measured,lastKnown,lastKnownAge,expired,sampledAt:sampled||null,hasValue:shownUsed!=null,absent:Boolean(item.absent===true&&used==null),usedPercent:shownUsed,usedLabel,usedText,resetTarget:hasReset&&parts.target!=null?Number(parts.target):null,
     tone:shownUsed==null||lastKnown?"":shownUsed>80?"err":shownUsed>50?"attn":"",day:!hasReset?"":parts.day,time:!hasReset?"":parts.time,countdown:hasReset?runwayCountdown:"",due:parts.due,
     // Keep the last-known age beside each independently rendered quota value.
     stale:"",
@@ -1796,18 +1874,19 @@ function renderBankedReset(node,provider) {
   attr(node,'aria-label',usable?(view.text?'Use a '+name+' reset. '+view.tip:'Check your '+name+' reset'):view.tip);
   node.hidden=!view.text&&!usable;
 }
-const PACE_PATHS={fast:['var(--red)','M1.5 12 6 7.5l3 3L14.5 5M10.7 4.5h3.8v3.8','Too fast'],even:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','On pace'],slow:['#8fb4ff','M1.5 4 6 8.5l3-3 5.5 5.5M10.7 11.5h3.8V7.7','Slow, room to spare']};
+const PACE_PATHS={fast:['var(--red)','M1.5 12 6 7.5l3 3L14.5 5M10.7 4.5h3.8v3.8','Too fast'],even:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','On pace'],close:['#3df0a2','M1.5 8h13M11.3 4.8 14.5 8l-3.2 3.2','Close to pace'],slow:['#8fb4ff','M1.5 4 6 8.5l3-3 5.5 5.5M10.7 11.5h3.8V7.7','Slow, room to spare']};
 // Percent of the window gone, which is also the use to expect by now at an even pace. Null without a live reading.
 function windowGone(view,key) {
   if(!view.hasValue||view.lastKnown||view.blocked||view.expired||!view.resetTarget)return null;
   const length=(key==='fiveHour'?300:10080)*60000,left=view.resetTarget-clockNow();
   return left>0&&left<=length?100*(length-left)/length:null;
 }
-// Share used against share of the window gone. Under 5% of the window gone it would be a guess.
+// Share used against share of the window gone, both at the time of the reading. Under 5% of the window gone it would be a guess.
 function paceHTML(view,key) {
-  const gone=windowGone(view,key);if(gone===null||gone<5)return '';
-  const ratio=view.usedPercent/gone,[colour,path,label]=PACE_PATHS[ratio>1.1?'fast':ratio<.85?'slow':'even'];
-  const text=label+': '+Math.round(view.usedPercent)+'% used, '+Math.round(gone)+'% of the time gone';
+  if(windowGone(view,key)===null||!view.sampledAt)return '';
+  const {gone,ratio}=limitPace(view.usedPercent,view.sampledAt,view.resetTarget,key);if(gone<5)return '';
+  const [colour,path,label]=PACE_PATHS[ratio>1.1?'fast':ratio>1?'close':ratio<.85?'slow':'even'];
+  const text=label+': '+wholePercent(view.usedPercent)+'% used, '+Math.round(gone)+'% of the time gone';
   return '<svg class="rr-pace" viewBox="0 0 16 16" role="img" aria-label="'+esc(text)+'" style="stroke:'+colour+'"><path d="'+path+'"/></svg>';
 }
 // Tooltips say the one thing the strip does not show; screen readers get the full sentence.
@@ -1842,11 +1921,11 @@ function renderResets(providers) {
     const id="#r"+i+"-"+key,view=resetView(p,key),row=$(id+"-row"),hint=quotaHint(p,view);describe(row,hint);
     const set=(suffix,text)=>{const el=$(id+suffix);if(el&&el.textContent!==text)el.textContent=text;};
     const unavailable=!view.hasValue&&!view.expired&&!view.blocked,unavailableLabel=unavailable?(view.absent?'No '+(key==='fiveHour'?'5-hour':'weekly')+' limit on this plan':'No live reading for '+String(p.name||'provider')+(p.name==='Claude'?CLAUDE_STALE_HINT:'')):'';
-    const left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+Math.round(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}}
+    const out=view.hasValue&&!view.lastKnown?runOutText(limitWindow(p,key)):null,left=$(id+"-left"),readingLabel=view.hasValue?String(p.name||'Provider')+' '+(key==='fiveHour'?'5-hour':'Weekly')+': '+wholePercent(view.usedPercent)+'% used'+(view.countdown?(view.countdown==='due'?', reset due':', resets in '+view.countdown):'')+'.'+(out?' '+out.sentence:'')+(view.lastKnown?' Last reported '+view.lastKnownAge+'.'+(p.name==='Claude'?CLAUDE_STALE_HINT:''):''):'';if(left){const html=view.blocked?'<span class="rr-value"><b>blocked</b><i></i></span>':view.hasValue?'<span class="rr-value"><b>'+esc(view.usedLabel)+'</b><i>'+esc(view.lastKnown?view.lastKnownAge:'used')+'</i>'+paceHTML(view,key)+(out?'<span class="rr-out" aria-hidden="true">'+out.short+'</span>':'')+'</span>':view.expired?'<span class="rr-reset-label">reset</span>':'<span class="rr-value"><span class="rr-provider">'+esc(p.name)+'</span><b>—</b><i></i></span>';const accessible=view.blocked?String(p.name||'Provider')+' 5-hour: '+view.tip+'.':view.hasValue?readingLabel:unavailable?unavailableLabel:'',labelled=html+(accessible?'<span class="sr-only">'+esc(accessible)+'</span>':'');if(left._html!==labelled||!left.innerHTML){left.innerHTML=labelled;left._html=labelled;}}
     set("-day",view.day);set("-time",view.time);set("-cd",view.lastKnown?'':view.countdown);set("-stale",view.stale);
     put(left,"className","rr-left"+(unavailable?" is-unavailable":"")+(view.lastKnown?" last-known":"")+(view.tone?" t-"+view.tone:""));describe(left,!unavailable?hint:view.absent?unavailableLabel:p.name==='Claude'?'Waiting for Claude to report':'No live reading');
     const cd=$(id+"-cd");if(cd){put(cd,"className","rr-cd"+(view.due?" t-attn":"")+(view.lastKnown?" last-known":""));const countdownText=view.countdown||'',visibleCountdown=view.lastKnown?'':countdownText;if(cd.textContent!==visibleCountdown)cd.textContent=visibleCountdown;describe(cd,countdownText&&view.lastKnown?'Resets in '+countdownText:'');attr(cd,'aria-hidden',String(!visibleCountdown));}
-    const meter=$(id+"-meter");if(meter){const gone=windowGone(view,key);if(gone!==null)meter.style?.setProperty?.('--gone',gone.toFixed(1)+'%');put(meter,"className","meter"+(view.lastKnown?" last-known":"")+(gone!==null?" has-expected":""));if(view.blocked){meter.removeAttribute?.('aria-valuenow');attr(meter,'aria-valuetext',view.tip);meter.removeAttribute?.('aria-hidden');}else if(!view.hasValue){meter.removeAttribute?.('aria-valuenow');meter.removeAttribute?.('aria-valuetext');meter.setAttribute?.('aria-hidden','true');}else{attr(meter,"aria-valuenow",String(Math.round(view.usedPercent)));attr(meter,'aria-valuetext',(view.lastKnown?"Last known: ":"")+Math.round(view.usedPercent)+"% used");meter.removeAttribute?.('aria-hidden');}}
+    const meter=$(id+"-meter");if(meter){const gone=windowGone(view,key);if(gone!==null)meter.style?.setProperty?.('--gone',gone.toFixed(1)+'%');put(meter,"className","meter"+(view.lastKnown?" last-known":"")+(gone!==null?" has-expected":""));if(view.blocked){meter.removeAttribute?.('aria-valuenow');attr(meter,'aria-valuetext',view.tip);meter.removeAttribute?.('aria-hidden');}else if(!view.hasValue){meter.removeAttribute?.('aria-valuenow');meter.removeAttribute?.('aria-valuetext');meter.setAttribute?.('aria-hidden','true');}else{attr(meter,"aria-valuenow",String(wholePercent(view.usedPercent)));attr(meter,'aria-valuetext',(view.lastKnown?"Last known: ":"")+wholePercent(view.usedPercent)+"% used");meter.removeAttribute?.('aria-hidden');}}
     const bar=$(id+"-bar");if(bar){const width=view.blocked?"100%":(view.usedPercent??0)+"%";if(bar.style.width!==width)bar.style.width=width;put(bar,"className",view.blocked?"is-blocked":view.lastKnown?"last-known":view.tone?"t-"+view.tone:"");}
     if(key==="fiveHour"){const dot=$(id+"-greet"),w=watcherTone(state.watcher,p.name);if(dot){dot.className="greet t-"+w.tone;attr(dot,"aria-label",p.name+" auto-greet status"+(w.tip?": "+w.tip:""));}}
     else renderBankedReset($(id+"-banked"),p);
@@ -2969,7 +3048,7 @@ function render(snapshot) {
   const priorSourceSwitching=state.sourceSwitching;if(firstRunwayPaint)state.sourceSwitching=true;
   try{renderTitle(providers);renderLimits(snapshot);renderChats(chatProviders);renderTotals(providers);renderAnalytics(snapshot);}
   finally{state.sourceSwitching=priorSourceSwitching;}
-  window.TokenTrackerDashboard?.setSnapshot?.(snapshot);
+  window.TokenTrackerDashboard?.setSnapshot?.(snapshot,limitWindows(snapshot));
   syncLastKnownFollowup();
   return true;
 }
@@ -2987,7 +3066,7 @@ function tick() {
   if(!state.snapshot){renderTitle([]);renderQuotaState();return;}
   const providers=providersFor(state.snapshot);
   renderTitle(providers);renderLimits(state.snapshot);renderChats(treeProvidersFor(state.snapshot));renderAnalytics(state.snapshot);
-  window.TokenTrackerDashboard?.setSnapshot?.(state.snapshot);
+  window.TokenTrackerDashboard?.setSnapshot?.(state.snapshot,limitWindows(state.snapshot));
   syncLastKnownFollowup();
 }
 function applyQuotaSamples(samples,sequence,providers,{requireDated=false}={}) {
@@ -3020,6 +3099,8 @@ function applyQuotaSamples(samples,sequence,providers,{requireDated=false}={}) {
         if(Object.prototype.hasOwnProperty.call(sample,resetField)){
           const reset=sample[resetField];if(safeNumber(reset)!==null)next.resetAt=safeNumber(reset);
         }
+        // 0% without a reset is a window that hasn't started, so the last window's reset is over.
+        if(next.percent===0&&safeNumber(sample[resetField])===null){delete next.resetAt;delete next.reset;delete next.lastKnownResetAt;}
         provider[key]=next;
       }
       const timestamp=checkedAt!==null?sample.checkedAt:null;
@@ -3624,7 +3705,7 @@ function handleKey(event) {
 }
 function queueSelectionRefresh(){if(window.__TOKEN_TRACKER_TEST__)return;clearTimeout(state.selectionTimer);state.selectionTimer=setTimeout(()=>refresh(),250);}
 window.tokenTrackerRefresh=refresh;
-window.__tokenTrackerTest={claudeTracking,loadClaudeTracking,pollClaudeTracking,syncTrackHint,openClaudeTracking,state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,setTree,setupRunwayTrees,paceHTML,windowGone,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
+window.__tokenTrackerTest={claudeTracking,loadClaudeTracking,pollClaudeTracking,syncTrackHint,openClaudeTracking,state,coldLeft,matchesQuery,compactModeForState,render,openPopover,closePopover,parkQuestion,restoreParkedQuestion,openQuestion,dashboardState,openDashboard:tab=>openDashboard(tab),closeDashboard:()=>closeDashboard(),buildForest,visibleRoots,renderRunwayCounts,jumpToWaiting,setTree,setupRunwayTrees,paceHTML,windowGone,limitWindow,limitWindows,noteQuotaFalls,runOutText,tick,renderChats,renderResets,renderTotals,handleClick,handleKey,applyLive,pollLive,liveBase,liveBaseReset,liveSplitSample,liveRebuildDelta,liveBuildSample,liveBaseCommit,runwayRank,dataIsStale,clockNow,renderUpdatedMarker,refresh,scheduleBootstrapRetry,loadWatcher,applyWatcherLimits,applyQuotaSamples,reconcileSnapshotQuotas,acceptSnapshotCache,validateSnapshotCache,isoObservationTime,watcherLoader,statsUrl,runway:true,compact:true,keepOpenState,handleVisibilityChange,trackerSnippet,notch,widgetLock,setNotch,syncNotch,notchHeight,syncMonitors,selectMonitor,applyMonitorResult,monitorSignature,predictedInspectLayoutWidth,writeInspectLayoutWidth,applyInspectLayoutWidth,refreshInspectCssScale,noteInspectViewportResize,cancelInspectLayoutReconcile,getMonitorState:()=>monitorState,getInspectWidthState:()=>({width:inspectLayoutWidth,signature:inspectMonitorSignature,cssScale:inspectCssScaleSignature,cacheKey:inspectWidthCacheKey,generation:inspectLayoutGeneration,correctionUsed:inspectWidthCorrectionUsed,correctedWidths:new Map(correctedInspectWidths),expectedSignature:inspectExpectedSignature,requestGeneration:inspectRequestGeneration,resizeGeneration:inspectResizeGeneration,requestResizeGeneration:inspectRequestResizeGeneration,bridgeBusy:compactBridge.busy,appliedSignature:compactBridge.appliedSignature,pendingSignature:compactBridge.pending?.signature||null}),syncWidgetLock,applyWidgetLock,setWidgetLock,toggleWidgetLock,recenterWidget,syncKeepOpen,applyKeepOpen,setKeepOpen,toggleKeepOpen,runwayCurrentEvidenceFresh,RUNWAY_EVIDENCE_MAX_AGE_MS,runwayStateElapsed,runwayCounts,runwayTitle,runwayAgentHasNewMessage,runwayMessageAge,runwayQuestionPopover,runwayVisibleActive,runwayRecentlyUnavailable,runwayPatchContent,patchKeyed,isAsking,runwayWaiting,runwayExecutionView,runwayEffectiveStatus,runwayRunning,runInfo,setupWindowDrag,
   renderLoading,acceptHostOverlay,nextHostOverlayRequest,getAcceptedHostOverlay:()=>acceptedHostOverlay,
   nextWindowWithChats,parseQuery,cacheWarmth,warmthView,resetAt,resetParts,resetView,countdown,quotaCountdown,elapsedDuration,runSpan,ageShort,dayWord,providersFor,limitProvidersFor,sourceNames,effectiveSource,treeParentKey,runwayModelLabel,syncCompactClock,
   setupNotch,questionDismissToken,watcherTone,rollup,ownState,rowHTML,trayEntries,traySummaryHTML,trayState,agentStats,totalStats,statStripHTML,watcherPopoverHTML,isVisibleAgent,chatBlockHTML,

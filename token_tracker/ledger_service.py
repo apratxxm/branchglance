@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
+from . import limit_readings
 from . import product, features, insights
 from .claude_hook_install import claude_config_dir
 from .ledger import (BREAKDOWN_SCHEMA_VERSION, FLAG_SIZE_UNKNOWN, Ledger, LedgerUnavailable, assemble_breakdown, read_breakdown,
@@ -246,6 +247,13 @@ class LedgerService:
             if self._stop.is_set():
                 self._finish_purge(ticket, "cancelled", None)
                 continue
+            # Saved limit readings go first, before the database is opened. Both always run; either failing fails the ticket.
+            readings_error = None
+            try:
+                limit_readings.delete(provider)
+            except Exception as error:
+                readings_error = type(error).__name__
+            database_error = None
             try:
                 if self._ledger is None:
                     self._ledger = self._factory(self.data_dir, claude_root=self.claude_root,
@@ -254,7 +262,9 @@ class LedgerService:
             except Exception as error:
                 # Drop the writer so the next purge or pass reopens it cleanly.
                 self._close_ledger()
-                self._finish_purge(ticket, "failed", type(error).__name__)
+                database_error = type(error).__name__
+            if database_error or readings_error:
+                self._finish_purge(ticket, "failed", database_error or readings_error)
             else:
                 self._finish_purge(ticket, "done", None)
 

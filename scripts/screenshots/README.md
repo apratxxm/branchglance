@@ -9,8 +9,8 @@ For 24-hour and 30-day Insights captures only, use `python scripts/screenshots/r
 For the pictures in the main README, run these one after the other:
 
 ```
-python scripts/screenshots/readme_images.py
-python scripts/screenshots/readme_features.py
+python scripts/screenshots/readme_hero.py
+python scripts/screenshots/readme_page.py
 ```
 
-The first makes the two films and their stills, the second the feature pictures and the chart of what got lighter. Both need Playwright and Pillow, use fictional data and write to `docs/images/`. The chart's numbers are measurements typed into `LIGHTER`, each with its release and how it was measured.
+The first makes the opening animation, the second everything else on the page: the headline, the button and what Insights answers. The panels are the real Insights page on one made-up month with a fixed date, so the numbers stay the same from run to run. The flow chart is drawn from that month. `python scripts/screenshots/readme_images.py` makes the guide's picture of the closed widget. They need Playwright, Pillow and Microsoft Edge, use fictional data, and write to `docs/images/`.

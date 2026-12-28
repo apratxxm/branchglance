@@ -631,7 +631,7 @@ console.log("unified agent tree contract checks passed");
   const failed=T.runwayTelemetryHTML({...claudeParent,provider:'Claude',status:'failed',stateDetail:'errored'},false);
   assert.match(failed,/runway-lamp runway-wash cl"/,'a failed card has no live light');
 
-  const hour=3600000,view=(usedPercent,left,extra={})=>({hasValue:true,usedPercent,resetTarget:fixedNow+left,...extra});
+  const hour=3600000,view=(usedPercent,left,extra={})=>({hasValue:true,usedPercent,resetTarget:fixedNow+left,sampledAt:fixedNow,...extra});
   assert.match(T.paceHTML(view(80,2.5*hour),'fiveHour'),/aria-label="Too fast: 80% used, 50% of the time gone"/);
   assert.match(T.paceHTML(view(50,2.5*hour),'fiveHour'),/aria-label="On pace/);
   assert.match(T.paceHTML(view(10,2.5*hour),'fiveHour'),/aria-label="Slow/);
