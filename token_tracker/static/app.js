@@ -1724,15 +1724,15 @@ function limitPace(used,sampledAt,resetTarget,key) {
   return {reset,start,gone,ratio:gone>0?used/gone:null};
 }
 // A percentage that falls while the reset stays put (perhaps a banked reset) makes the average since the start meaningless,
-// so no run-out time is given until the reset moves. Kept in memory only.
+// so no run-out time is given until the reset moves or another account signs in. Kept in memory only.
 const quotaFalls=new Map(),RESET_WOBBLE_MS=120000;
 function noteQuotaFalls(providers) {
   for(const provider of providers)for(const key of ["fiveHour","weekly"]){
     const {item,used,quotaAt,sampled}=limitReading(provider,key),reset=resetAt(item,quotaAt);
     if(used==null||reset==null||!sampled)continue;
-    const id=provider.name+":"+key,last=quotaFalls.get(id);
-    if(last&&sampled<last.sampled)continue;
-    if(!last||Math.abs(reset-last.reset)>RESET_WOBBLE_MS){quotaFalls.set(id,{used,reset,sampled,held:false});continue;}
+    const id=provider.name+":"+key,last=quotaFalls.get(id),account=provider.identityGeneration??null,same=last?.account===account;
+    if(same&&sampled<last.sampled)continue;
+    if(!same||Math.abs(reset-last.reset)>RESET_WOBBLE_MS){quotaFalls.set(id,{used,reset,sampled,account,held:false});continue;}
     if(last.used-used>=2)last.held=true;
     last.used=used;last.sampled=sampled;
   }
@@ -1757,7 +1757,7 @@ function limitWindow(provider,key,now=Date.now()) {
   const own=limitState(provider,key,now),other=limitState(provider,key==="fiveHour"?"weekly":"fiveHour",now),{state,used,sampled,target}=own;
   const counted=COUNTED_STATES.has(state),pace=target!=null&&sampled&&used!=null?limitPace(Math.min(100,used),sampled,target,key):null;
   const week=key==="fiveHour"?other:null,weekBackAt=week&&week.used>=100&&week.target>now?Math.round(week.target/60000)*60000:null;
-  const fall=quotaFalls.get(provider.name+":"+key),held=Boolean(fall?.held&&target!=null&&Math.abs(target-fall.reset)<=RESET_WOBBLE_MS);
+  const fall=quotaFalls.get(provider.name+":"+key),held=Boolean(fall?.held&&fall.account===(provider.identityGeneration??null)&&target!=null&&Math.abs(target-fall.reset)<=RESET_WOBBLE_MS);
   const view={name:provider.name,key,state,start:counted?pace.start:null,countedFrom:counted?Math.floor(pace.start/3600000)*3600000:null,
     reset:target==null?null:Math.round(target/60000)*60000,used:used==null?null:Math.max(0,Math.min(100,used)),sampledAt:sampled||null,ratio:counted?pace.ratio:null,
     verdict:null,runsOutAt:null,soon:false,weekBackAt,held,unverified:own.unverified,otherLimit:other.state==="none"?"none":other.state==="unknown"?"unread":"read"};

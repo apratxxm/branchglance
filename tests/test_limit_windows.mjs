@@ -149,6 +149,13 @@ const state=(...args)=>five(...args).state;
   process.env.TZ="America/New_York";
 }
 
+// Another account's lower use is not a fall, and going back to the first account starts fresh too.
+{
+  const {T}=boot(),reset=now+2.5*HOUR,read=(used,account)=>{const provider=row("Claude",band(used,reset),okWeek(),{identityGeneration:account});T.noteQuotaFalls([provider]);const view=T.limitWindow(provider,"fiveHour");now+=1000;return view;};
+  read(80,"a");assert.equal(read(60,"b").held,false,"account b has not fallen");
+  assert.equal(read(50,"b").held,true,"its own fall still counts");
+  assert.equal(read(80,"a").held,false);
+}
 // A fall while the reset stays put: 1 point is noise, 2 hides the run-out until the reset moves.
 {
   const {T}=boot(),reset=now+2.5*HOUR,read=(used,at=reset)=>{const provider=row("Codex",band(used,at),okWeek());T.noteQuotaFalls([provider]);const view=T.limitWindow(provider,"fiveHour");now+=1000;return view;};

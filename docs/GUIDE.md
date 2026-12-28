@@ -146,7 +146,7 @@ How to use it:
 - Usage history is kept in whole hours, so these two ranges can include up to 59 minutes from before the window began.
 - The dollars are all the usage recorded on this computer, whichever account it was on. The percentage is for the account you are signed in to. A provider you have hidden isn't counted.
 - A provider with no current reading, or without that limit on its plan, isn't counted, and its line says so. **This 5h** is hidden when none of your providers has a 5-hour limit.
-- In these two ranges, **Runs** lists whole runs by when they began. A run that began before the window isn't listed.
+- In these two ranges, **Runs** lists whole runs by when they began. A run that began before the hour the window starts in isn't listed.
 - Click a provider, day, chat, model or kind of work to filter the rest. Picks of the same type add up ("or"); different types narrow ("only"). **Clear**, or Escape, removes them.
 - Point at anything for its numbers. **Replay** builds the period up again.
 - **Settings > Insights** turns these extra figures off one by one: the change from the 30 days before, how full plan weeks get, limit days against other days, the extra cost of long prompts and the cost of unfinished jobs. The totals stay the same.

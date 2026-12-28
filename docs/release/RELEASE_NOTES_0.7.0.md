@@ -8,8 +8,8 @@ Insights now follows your real limit windows: how much of this 5 hours or this w
 - **When you will run out.** Insights and the widget say when a limit ends if you keep going at the same pace. A tick on each limit bar marks an even pace.
 - **Agents and Runs.** Next to Work, see what each agent used, and each single run.
 - **Cost per finished job.** Failed tries count towards the price; jobs with no result are left out.
-- **What was different on limit days.** Once you have hit a limit on three days or more, click the red note to compare them with your other days.
-- **Lighter.** The open chat list uses much less processor time, and memory no longer climbs the longer it runs.
+- **What was different on limit days.** Once you have hit a limit on three days or more, and have at least five other days with a reading, click the red note to compare them with your other days.
+- **Lighter.** The open chat list uses much less processor time, and the page no longer keeps a copy of every update it downloads.
 - **No Git Bash needed.** Claude tracking on Windows works without it from Claude Code 2.1.139.
 
 **Before going back to an older version:** turn Claude tracking off first. Older versions don't recognise the new hooks.

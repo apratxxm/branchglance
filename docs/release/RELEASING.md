@@ -45,7 +45,7 @@ If the SignPath variables or token are not configured, signing is skipped. With 
 ## 4. Publish
 
 1. Open the draft release. Check the assets, hashes and that Setup's Authenticode publisher and version are correct.
-2. Untick **Set as a pre-release** and tick **Set as the latest release**. The README's download button needs a latest release.
+2. For a final version, untick **Set as a pre-release** and tick **Set as the latest release**. The README's download button needs a latest release. Leave a release candidate, such as `0.8.0-rc.1`, as a pre-release.
 3. Publish. The workflow never publishes for you.
 
 ## macOS
