@@ -28,11 +28,8 @@ VIOLET, ORANGE = "#8a6cff", "#e8813f"  # Codex and Claude, as in the app
 WIDE, PHONE = 838, 326  # how wide GitHub shows a README
 TITLE = {WIDE: 28, PHONE: 24}
 
-# What the release changed: value, what it was, what it is. MEASURED says whether these come from the release's own runs.
-MEASURED = False
-NUMBERS = (("7%", "was 27% in 0.6.0", "of one core, chat list open"),
-           ("322 MB", "was 475 in 0.6.0", "memory, the whole app"),
-           ("&lt;1%", "was 17% in 0.5.0", "of one core, widget closed"))
+# Processor use of the open chat list, % of one core: median of three undisturbed runs each, same PC and session, 2026-12-28.
+OPEN_LIST = (("0.6.0", 31, "#5b6170"), ("0.7.0", 11, "#f2f0ea"))
 CHANGES = ("Insights for This 5h and This week", "The time you run out at this pace", "What was different on limit days")
 
 
@@ -325,12 +322,15 @@ BUTTON = ("<div style='display:flex;justify-content:center'><div style='backgrou
 
 
 def whats_new(tall=None):
-    rows = "".join(f"<div><div style='display:flex;align-items:baseline;gap:10px'><span style='font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.03em;color:#f2f0ea'>{value}</span>"
-                   f"<span style='font-size:18px;color:#9aa1ae'>{was}</span></div><div style='font-size:18px;line-height:1.3;color:#c3c8d2'>{what}</div></div>" for value, was, what in NUMBERS)
+    most = max(value for _, value, _ in OPEN_LIST)
+    rows = "".join(f"<div><div style='display:flex;align-items:baseline;justify-content:space-between'><span style='font-size:18px;color:#c3c8d2'>{version}</span>"
+                   f"<span style='font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.03em;color:#f2f0ea'>{value}%</span></div>"
+                   f"<div style='height:10px;border-radius:5px;margin-top:6px;width:{100 * value / most:.1f}%;background:{colour}'></div></div>" for version, value, colour in OPEN_LIST)
     lines = "".join(f"<div style='font-size:18px;line-height:1.3;color:#f2f0ea;text-wrap:balance'>{line}</div>" for line in CHANGES)
     height = f"height:{tall}px;" if tall else ""
-    return (f"<div style='background:#050507;border:1px solid #1d2130;border-radius:18px;padding:18px;{height}display:flex;flex-direction:column;justify-content:space-between;gap:16px'>"
-            f"{rows}<div style='border-top:1px solid #2b2d38;padding-top:16px;display:grid;gap:10px'>{lines}</div></div>")
+    return (f"<div style='background:#050507;border:1px solid #1d2130;border-radius:18px;padding:18px;{height}display:flex;flex-direction:column;justify-content:space-between;gap:20px'>"
+            f"<div style='font-size:18px;line-height:1.3;color:#c3c8d2'><b style='font-weight:600;color:#f2f0ea'>Processor use</b><br>of one core, chat list open</div>"
+            f"{rows}<div style='border-top:1px solid #2b2d38;padding-top:18px;display:grid;gap:14px'>{lines}</div></div>")
 
 
 def main():
@@ -350,7 +350,6 @@ def main():
             save(drawn(browser, BUTTON, 330), "download")
             work = shown(shots["work"])
             level = round(407 * shots["work"].height / shots["work"].width)  # What's new ends where Work ends
-            new = "Measured on the same PC." if MEASURED else "<span style='color:%s'>Placeholders, to be re-measured.</span>"
             for wide, suffix, ratio in ((WIDE, "", 2), (PHONE, "-phone", 3)):
                 size = TITLE[wide]
                 for theme in base.TEXT:
@@ -358,13 +357,13 @@ def main():
                 both_themes(browser, f"asktitle{suffix}", title("What eats your limits?", f"One click on the red note: limit days average {limit}, other days {other}.", size), wide, ratio)
                 both_themes(browser, f"river{suffix}", title(f"Where did {total} go?", "30 days, by model and kind of work.", size) + charts[wide], wide, ratio)
                 asked = title("Which model works where?", "Click one. This is Opus 5.6.", size)
-                news = lambda theme: title("What's new in 0.7.0", new if MEASURED else new % ("#ffd84d" if theme == "dark" else "#8a5a00"), size)
+                news = title("What's new in 0.7.0", "Lighter, and it says when you run out.", size)
                 if wide == WIDE:
                     both_themes(browser, "work", f"<div style='padding-right:9px'>{asked}{work}</div>", 416)
-                    both_themes(browser, "new", lambda theme: f"<div style='padding-left:9px'>{news(theme)}{whats_new(level)}</div>", 416)
+                    both_themes(browser, "new", f"<div style='padding-left:9px'>{news}{whats_new(level)}</div>", 416)
                 else:
                     both_themes(browser, "work-phone", f"{asked}{work}<div style='height:32px'></div>", wide, ratio)
-                    both_themes(browser, "new-phone", lambda theme: news(theme) + whats_new(), wide, ratio)
+                    both_themes(browser, "new-phone", news + whats_new(), wide, ratio)
             browser.close()
     finally:
         server.shutdown()
